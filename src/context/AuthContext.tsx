@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { signInWithPopup, signOut } from 'firebase/auth';
 import type { User } from '../types/index.ts';
 import { api } from '../services/api.ts';
+import { auth, googleAuthProvider } from '../lib/firebase.ts';
 
 interface LoginParams {
   identifier: string;
@@ -27,6 +29,7 @@ interface AuthContextType {
   activeCompanyId: string | null;
   setActiveCompanyId: (id: string | null) => void;
   login: (params: LoginParams) => Promise<void>;
+  loginWithGoogle: (params?: { companySlug?: string; companyCode?: string }) => Promise<void>;
   logout: () => Promise<void>;
   hasRole: (roles: Array<User['role']>) => boolean;
   isSystemDeveloper: boolean;
@@ -139,9 +142,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
+  const loginWithGoogle = async (params?: { companySlug?: string; companyCode?: string }) => {
+    const cred = await signInWithPopup(auth, googleAuthProvider);
+    const idToken = await cred.user.getIdToken();
+    const res = await api.firebaseLogin({
+      idToken,
+      companySlug: params?.companySlug,
+      companyCode: params?.companyCode,
+    });
+    localStorage.setItem('zb_auth_token', res.token);
+    if (res.user.companyId && !isUserSystemDev(res.user)) {
+      localStorage.setItem('zb_active_company_id', res.user.companyId);
+      setActiveCompanyIdState(res.user.companyId);
+    } else {
+      localStorage.removeItem('zb_active_company_id');
+      setActiveCompanyIdState(null);
+    }
+    setToken(res.token);
+    setUser(res.user);
+  };
+
   const logout = async () => {
     try {
       await api.logout();
+      await signOut(auth).catch(() => {});
     } finally {
       localStorage.removeItem('zb_auth_token');
       localStorage.removeItem('zb_active_company_id');
@@ -196,6 +220,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         activeCompanyId,
         setActiveCompanyId,
         login,
+        loginWithGoogle,
         logout,
         hasRole,
         isSystemDeveloper,

@@ -196,6 +196,33 @@ export const api = {
     return result;
   },
 
+  async firebaseLogin(params: {
+    idToken: string;
+    companySlug?: string;
+    companyCode?: string;
+  }): Promise<{ success: boolean; token: string; user: User; company?: Company }> {
+    await api.ensureServerHydrated(true);
+    const res = await fetch(`${API_BASE}/auth/firebase-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const result = await handleResponse<{ success: boolean; token: string; user: User; company?: Company }>(res);
+    if (result.success) {
+      if (
+        result.user?.companyId &&
+        result.user?.role !== 'system_developer' &&
+        result.user?.role !== 'super_admin'
+      ) {
+        await browserDb.purgeOrphanedRecords([result.user.companyId], []).catch(() => {});
+      }
+      setTimeout(() => {
+        api.syncVaultSnapshot({ force: true }).catch(() => {});
+      }, 100);
+    }
+    return result;
+  },
+
   async updateOwnCredentials(params: {
     currentSecret?: string;
     currentPin?: string;

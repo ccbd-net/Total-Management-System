@@ -2,8 +2,9 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { db, normalizeUserRole } from './db.ts';
+import { db, normalizeUserRole, type StoredUser } from './db.ts';
 import type { User, UserRole } from '../src/types/index.ts';
+import { adminAuth } from '../src/lib/firebase-admin.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
@@ -99,31 +100,7 @@ export function verifySignedTokenPayload(token?: string): { uid: string; lid?: s
   return null;
 }
 
-export function getSessionUser(token?: string): User | null {
-  if (!token) return null;
-
-  let targetUserId: string | null = null;
-
-  // A. Check signed stateless HMAC token
-  const payload = verifySignedTokenPayload(token);
-  if (payload) {
-    targetUserId = payload.uid;
-  }
-
-  // B. Fallback to persisted session map (for legacy tokens)
-  if (!targetUserId) {
-    const session = memorySessions.get(token);
-    if (session && session.expiresAt > Date.now()) {
-      targetUserId = session.userId;
-    }
-  }
-
-  if (!targetUserId) return null;
-
-  // Retrieve fresh user object from DB
-  const rawUser = db.getUsers().find((u) => u.id === targetUserId && u.status === 'active');
-  if (!rawUser) return null;
-
+export function buildSafeSessionUser(rawUser: StoredUser): User {
   const counter = rawUser.counterId ? db.getCounters().find((c) => c.id === rawUser.counterId) : undefined;
   const assignedCompanyId = rawUser.companyId || counter?.companyId;
   const company = assignedCompanyId ? db.getCompanies().find((c) => c.id === assignedCompanyId) : undefined;
@@ -131,7 +108,7 @@ export function getSessionUser(token?: string): User | null {
   const usingDefaultWeakPin =
     canonicalRole === 'system_developer' && !rawUser.passwordHash;
 
-  const user: User = {
+  return {
     id: rawUser.id,
     loginId: rawUser.loginId,
     email: rawUser.email,
@@ -157,7 +134,7 @@ export function getSessionUser(token?: string): User | null {
     counterName: counter?.name || rawUser.counterName,
     counterCode: counter?.code || rawUser.counterCode,
     counterColor: counter?.seatColor || rawUser.counterColor,
-    counterType: counter?.counterType || rawUser.counterType || (userCounterFallback(rawUser.counterId)),
+    counterType: counter?.counterType || rawUser.counterType || userCounterFallback(rawUser.counterId),
     phone: rawUser.phone,
     status: rawUser.status,
     hasPassword: Boolean(rawUser.passwordHash),
@@ -165,8 +142,59 @@ export function getSessionUser(token?: string): User | null {
     needsCredentialSetup: usingDefaultWeakPin,
     createdAt: rawUser.createdAt,
   };
+}
 
-  return user;
+export function getSessionUser(token?: string): User | null {
+  if (!token) return null;
+
+  let targetUserId: string | null = null;
+
+  // A. Check signed stateless HMAC token
+  const payload = verifySignedTokenPayload(token);
+  if (payload) {
+    targetUserId = payload.uid;
+  }
+
+  // B. Fallback to persisted session map (for legacy tokens)
+  if (!targetUserId) {
+    const session = memorySessions.get(token);
+    if (session && session.expiresAt > Date.now()) {
+      targetUserId = session.userId;
+    }
+  }
+
+  if (!targetUserId) return null;
+
+  // Retrieve fresh user object from DB
+  const rawUser = db.getUsers().find((u) => u.id === targetUserId && u.status === 'active');
+  if (!rawUser) return null;
+
+  return buildSafeSessionUser(rawUser);
+}
+
+export async function getSessionUserAsync(token?: string): Promise<User | null> {
+  if (!token) return null;
+  const syncUser = getSessionUser(token);
+  if (syncUser) return syncUser;
+
+  try {
+    const decoded = await adminAuth.verifyIdToken(token);
+    const cleanEmail = decoded.email?.trim().toLowerCase();
+    const rawUser = db
+      .getUsers()
+      .find(
+        (u) =>
+          u.status === 'active' &&
+          (u.uid === decoded.uid || (cleanEmail && u.email?.toLowerCase() === cleanEmail))
+      );
+    if (!rawUser) return null;
+    if (rawUser.uid !== decoded.uid) {
+      db.linkFirebaseUid(rawUser.id, decoded.uid);
+    }
+    return buildSafeSessionUser(rawUser);
+  } catch {
+    return null;
+  }
 }
 
 function userCounterFallback(counterId?: string): 'master_booking' | 'road_booking' {
@@ -184,14 +212,14 @@ export interface AuthenticatedRequest extends Request {
   user?: User;
 }
 
-export function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+export async function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'অনুগ্রহ করে সিস্টেমে লগইন করুন!' });
   }
 
   const token = authHeader.split(' ')[1];
-  const user = getSessionUser(token);
+  const user = await getSessionUserAsync(token);
   if (!user) {
     return res.status(401).json({ error: 'লগইন সেশনের মেয়াদ শেষ হয়েছে। আবার লগইন করুন।' });
   }

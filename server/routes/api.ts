@@ -19,12 +19,15 @@ import {
   generateBrandAssetsFromBuffer,
   restoreDefaultBrandAssets,
 } from '../brandAssets.ts';
+import { adminAuth } from '../../src/lib/firebase-admin.ts';
+import { getOrCreateFirebaseUser } from '../../src/db/users.ts';
 import {
   createSession,
   destroySession,
   authMiddleware,
   requireRole,
   verifySignedTokenPayload,
+  buildSafeSessionUser,
   type AuthenticatedRequest,
 } from '../auth.ts';
 import type {
@@ -45,6 +48,45 @@ import {
 } from '../../src/utils/seatPlan.ts';
 
 export const apiRouter = express.Router();
+
+// Ensure container memory is synchronized with Cloud SQL PostgreSQL before handling requests
+apiRouter.use(async (req, res, next) => {
+  try {
+    const isWriteMethod = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS';
+    await db.ensureSqlSynced(isWriteMethod);
+    next();
+  } catch (err) {
+    console.error('Cloud SQL sync middleware error:', err);
+    return res.status(503).json({ error: 'ডাটাবেইজ সংযোগ সাময়িকভাবে পাওয়া যাচ্ছে না। অনুগ্রহ করে আবার চেষ্টা করুন।' });
+  }
+});
+
+// Flush any pending Cloud SQL transaction before sending write responses
+apiRouter.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const origJson = res.json.bind(res);
+  let flushed = false;
+  res.json = ((body?: any) => {
+    if (flushed) {
+      return origJson(body);
+    }
+    flushed = true;
+    db.flushToSql()
+      .then(() => {
+        origJson(body);
+      })
+      .catch((err) => {
+        console.error('Failed flushing mutation to Cloud SQL:', err);
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'ডাটা স্থায়ীভাবে সংরক্ষণ করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।' });
+        }
+      });
+    return res;
+  }) as any;
+  next();
+});
 
 function toBnDigits(num: number | string): string {
   const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -422,6 +464,128 @@ apiRouter.post('/auth/login', (req, res) => {
     token,
     user: sanitizedUser,
     company: companyObj,
+  });
+});
+
+// Firebase Google Sign-In Verification & Session Exchange
+apiRouter.post('/auth/firebase-login', async (req, res) => {
+  const { idToken, companySlug, companyCode } = req.body || {};
+  if (!idToken || typeof idToken !== 'string') {
+    return res.status(400).json({ error: 'Google/Firebase টোকেন পাওয়া যায়নি।' });
+  }
+
+  let decoded;
+  try {
+    decoded = await adminAuth.verifyIdToken(idToken);
+  } catch (err) {
+    console.error('Firebase ID token verification failed:', err);
+    return res.status(401).json({ error: 'Google লগইন যাচাইকরণ ব্যর্থ হয়েছে। আবার চেষ্টা করুন।' });
+  }
+
+  const uid = decoded.uid;
+  const cleanEmail = decoded.email?.trim().toLowerCase() || '';
+
+  let portalCompany: StoredCompany | undefined;
+  if (companySlug && String(companySlug).trim()) {
+    const rawSlug = String(companySlug).trim();
+    const lowerSlug = rawSlug.toLowerCase();
+    const upperSlug = rawSlug.toUpperCase();
+    portalCompany = db
+      .getCompanies()
+      .find(
+        (c) =>
+          c.slug?.toLowerCase() === lowerSlug ||
+          c.id === rawSlug ||
+          c.companyCode?.toUpperCase() === upperSlug
+      );
+    if (!portalCompany) {
+      return res.status(404).json({ error: 'এই কোম্পানির লগইন পোর্টাল খুঁজে পাওয়া যায়নি।' });
+    }
+  }
+
+  const allUsers = db.getUsers();
+  const matchingUsers = allUsers.filter(
+    (u) =>
+      u.status === 'active' &&
+      (u.uid === uid || (cleanEmail && u.email?.toLowerCase() === cleanEmail))
+  );
+
+  let user: StoredUser | undefined;
+  if (portalCompany) {
+    user = matchingUsers.find((u) => {
+      const counter = u.counterId ? db.getCounters().find((c) => c.id === u.counterId) : undefined;
+      const effectiveCmpId = u.companyId || counter?.companyId;
+      return effectiveCmpId === portalCompany!.id;
+    });
+    if (!user && matchingUsers.some((u) => isSystemDeveloperRole(u))) {
+      return res.status(403).json({
+        error: 'সিস্টেম ডেভেলপার অ্যাকাউন্ট কোম্পানির নিজস্ব পোর্টাল থেকে লগইন করা যাবে না।',
+      });
+    }
+  } else {
+    user = matchingUsers[0];
+  }
+
+  if (!user) {
+    if (cleanEmail) {
+      try {
+        await getOrCreateFirebaseUser(uid, cleanEmail, decoded.name);
+      } catch (err) {
+        console.error('Error registering Firebase user in Cloud SQL:', err);
+      }
+    }
+    return res.status(403).json({
+      error: cleanEmail
+        ? portalCompany
+          ? `"${portalCompany.name}" পোর্টালে আপনার Google ইমেইল (${cleanEmail}) এখনো যুক্ত করা হয়নি। অনুগ্রহ করে কোম্পানির ম্যানেজারকে ইমেইলটি যুক্ত করতে বলুন অথবা আইডি ও পাসওয়ার্ড দিয়ে লগইন করুন।`
+          : `আপনার Google ইমেইল (${cleanEmail}) এখনো কোনো কোম্পানি বা ডেভেলপার অ্যাকাউন্টের সাথে যুক্ত নয়। ডেভেলপার/ম্যানেজার আপনার ইমেইল যুক্ত করলে Google দিয়ে প্রবেশ করতে পারবেন, অথবা আইডি ও পাসওয়ার্ড দিয়ে লগইন করুন।`
+        : 'আপনার Google অ্যাকাউন্টে ইমেইল পাওয়া যায়নি।',
+    });
+  }
+
+  const normalizedRole = normalizeUserRole(user.role, user.companyId, user.loginId);
+  if (portalCompany && normalizedRole === 'system_developer') {
+    return res.status(403).json({
+      error: 'সিস্টেম ডেভেলপার অ্যাকাউন্ট কোম্পানির নিজস্ব পোর্টাল থেকে লগইন করা যাবে না।',
+    });
+  }
+
+  if (user.uid !== uid) {
+    db.linkFirebaseUid(user.id, uid);
+  }
+
+  const sanitizedUser = buildSafeSessionUser(user);
+  const company = sanitizedUser.companyId
+    ? db.getCompanies().find((c) => c.id === sanitizedUser.companyId)
+    : undefined;
+
+  if (!portalCompany && company?.loginConfig?.requireCompanyCodeOnGlobal && normalizedRole !== 'system_developer') {
+    const providedCode = (companyCode || '').toString().trim().toUpperCase();
+    if (!providedCode || providedCode !== (company.companyCode || '').toUpperCase()) {
+      return res.status(401).json({
+        error: 'গ্লোবাল পোর্টাল থেকে প্রবেশের জন্য সঠিক কোম্পানি কোড প্রদান করুন অথবা কোম্পানির নিজস্ব লিংক ব্যবহার করুন।',
+      });
+    }
+  }
+
+  const token = createSession(sanitizedUser);
+
+  db.logAudit({
+    companyId: sanitizedUser.companyId,
+    userId: sanitizedUser.id,
+    userName: sanitizedUser.name,
+    role: sanitizedUser.role,
+    actionType: 'LOGIN',
+    entityType: 'USER',
+    entityId: sanitizedUser.id,
+    details: `${sanitizedUser.name} Google অ্যাকাউন্টের মাধ্যমে সিস্টেমে প্রবেশ করেছেন।`,
+  });
+
+  return res.json({
+    success: true,
+    token,
+    user: sanitizedUser,
+    company: buildSafeCompanyObj(company),
   });
 });
 
@@ -3551,6 +3715,7 @@ apiRouter.post(
 
       await generateBrandAssetsFromBuffer(imgBuffer);
       const nextVersion = db.bumpBrandAssetVersion();
+      await db.syncBrandAssetsToSql();
 
       db.logAudit({
         companyId: getRequestCompanyId(req),
@@ -3583,6 +3748,7 @@ apiRouter.post(
     try {
       await restoreDefaultBrandAssets();
       const nextVersion = db.bumpBrandAssetVersion();
+      await db.syncBrandAssetsToSql();
 
       db.logAudit({
         companyId: getRequestCompanyId(req),

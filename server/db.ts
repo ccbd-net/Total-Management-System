@@ -20,12 +20,26 @@ import type {
   FuelSettings,
 } from '../src/types/index.ts';
 import { generateValidSeatList } from '../src/utils/seatPlan.ts';
+import { isSqlConfigured } from '../src/db/index.ts';
+import {
+  getRemoteSqlRevision,
+  loadFullSnapshotFromSql,
+  persistFullSnapshotToSql,
+  saveBrandAssetsToSql,
+  getSqlSyncState,
+  markSqlStateLoaded,
+} from '../src/db/postgresStore.ts';
+import {
+  readBrandAssetsAsBase64Map,
+  restoreBrandAssetsFromBase64Map,
+} from './brandAssets.ts';
 export { generateValidSeatList };
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 export type StoredUser = User & {
+  uid?: string;
   pinHash: string;
   pinSalt: string;
   passwordHash?: string;
@@ -270,6 +284,10 @@ class Database {
   private data: DatabaseSchema;
   private saveTimer: NodeJS.Timeout | null = null;
   private lock: boolean = false;
+  private sqlDirty: boolean = false;
+  private sqlSaveQueue: Promise<void> = Promise.resolve();
+  private sqlSyncLock: Promise<void> | null = null;
+  private lastRevisionCheckAt: number = 0;
 
   constructor() {
     this.ensureDataDir();
@@ -417,8 +435,144 @@ class Database {
   }
 
   public save() {
-    // Immediate synchronous save to guarantee ACID persistence across restarts
+    // Immediate synchronous local snapshot + serialized Cloud SQL PostgreSQL persistence
     this.persistSync(this.data);
+    if (isSqlConfigured()) {
+      this.sqlDirty = true;
+      this.sqlSaveQueue = this.sqlSaveQueue
+        .catch(() => {})
+        .then(async () => {
+          if (!this.sqlDirty) return;
+          this.sqlDirty = false;
+          const rev = await persistFullSnapshotToSql(this.data, false);
+          markSqlStateLoaded(rev);
+          this.lastRevisionCheckAt = Date.now();
+        });
+    }
+  }
+
+  public async flushToSql(): Promise<void> {
+    if (!isSqlConfigured()) return;
+    if (this.sqlDirty) {
+      this.sqlDirty = false;
+      this.sqlSaveQueue = this.sqlSaveQueue
+        .catch(() => {})
+        .then(async () => {
+          const rev = await persistFullSnapshotToSql(this.data, false);
+          markSqlStateLoaded(rev);
+          this.lastRevisionCheckAt = Date.now();
+        });
+    }
+    await this.sqlSaveQueue;
+  }
+
+  public async syncBrandAssetsToSql(): Promise<void> {
+    if (!isSqlConfigured()) return;
+    const assets = readBrandAssetsAsBase64Map();
+    if (Object.keys(assets).length > 0) {
+      await saveBrandAssetsToSql(assets);
+    }
+  }
+
+  public async ensureSqlSynced(forceCheck: boolean = false): Promise<void> {
+    if (!isSqlConfigured()) return;
+    // Wait for any in-flight SQL write from this container first
+    await this.sqlSaveQueue.catch(() => {});
+
+    const now = Date.now();
+    const { localRevision, loadedOnce } = getSqlSyncState();
+    if (!forceCheck && loadedOnce && now - this.lastRevisionCheckAt < 1500) {
+      return;
+    }
+
+    if (this.sqlSyncLock) {
+      await this.sqlSyncLock;
+      return;
+    }
+
+    this.sqlSyncLock = (async () => {
+      try {
+        const remoteRevision = await getRemoteSqlRevision();
+        this.lastRevisionCheckAt = Date.now();
+
+        if (!remoteRevision) {
+          // Brand new Cloud SQL database: seed with current initial/local data once
+          const rev = await persistFullSnapshotToSql(this.data, true);
+          markSqlStateLoaded(rev);
+          const customAssets = readBrandAssetsAsBase64Map();
+          if (Object.keys(customAssets).length > 0) {
+            await saveBrandAssetsToSql(customAssets);
+          }
+          return;
+        }
+
+        if (!loadedOnce || remoteRevision !== localRevision) {
+          const loaded = await loadFullSnapshotFromSql();
+          const hydrated = this.normalizeLoadedSchema(loaded.snapshot);
+          this.data = hydrated;
+          this.persistSync(hydrated);
+          if (loaded.brandAssets && Object.keys(loaded.brandAssets).length > 0) {
+            restoreBrandAssetsFromBase64Map(loaded.brandAssets);
+          }
+        }
+      } finally {
+        this.sqlSyncLock = null;
+      }
+    })();
+
+    await this.sqlSyncLock;
+  }
+
+  private normalizeLoadedSchema(parsed: any): DatabaseSchema {
+    if (!parsed.companies) parsed.companies = [];
+    if (!Array.isArray(parsed.deletedCompanyIds)) parsed.deletedCompanyIds = [];
+    if (!parsed.supervisors) parsed.supervisors = [];
+    if (!parsed.drivers) parsed.drivers = [];
+    if (!parsed.counters) parsed.counters = [];
+    if (!parsed.vehicles) parsed.vehicles = [];
+    if (!parsed.routes) parsed.routes = [];
+    if (!parsed.schedules) parsed.schedules = [];
+    if (!parsed.bookings) parsed.bookings = [];
+    if (!parsed.reconciliations) parsed.reconciliations = [];
+    if (!parsed.auditLogs) parsed.auditLogs = [];
+    if (!parsed.fuelEntries) parsed.fuelEntries = [];
+    if (!parsed.fuelSettings) parsed.fuelSettings = {};
+    if (!parsed.companySettings) parsed.companySettings = {};
+
+    parsed.users = (parsed.users || []).map((u: any) => ({
+      ...u,
+      role: normalizeUserRole(u.role, u.companyId, u.loginId),
+    }));
+
+    if (!parsed.users.some((u: any) => isSystemDeveloperRole(u) && u.status === 'active')) {
+      const devSalt = generateSalt();
+      parsed.users.unshift({
+        id: 'usr-01',
+        loginId: 'admin',
+        name: 'সিস্টেম ডেভেলপার (Data&Code)',
+        role: 'system_developer',
+        phone: '01700-000000',
+        status: 'active',
+        pinHash: hashPin('1234', devSalt),
+        pinSalt: devSalt,
+        createdAt: '2026-01-01T08:00:00Z',
+      });
+    }
+
+    parsed.companies.forEach((c: StoredCompany) => {
+      if (!c.slug) {
+        c.slug = generateUniqueCompanySlug(c.name, parsed.companies, c.id);
+      }
+      if (!c.companyCode) {
+        c.companyCode = generateUniqueCompanyCode(c.name, parsed.companies, c.id);
+      }
+      c.loginConfig = {
+        ...getDefaultCompanyLoginConfig(),
+        ...(c.loginConfig || {}),
+      };
+    });
+
+    return parsed as DatabaseSchema;
   }
 
   // Companies
@@ -991,6 +1145,18 @@ class Database {
     this.data.users.splice(index, 1);
     this.save();
     return user;
+  }
+
+  public linkFirebaseUid(userId: string, uid: string) {
+    const user = this.data.users.find((u) => u.id === userId);
+    if (!user || !uid || user.uid === uid) return;
+    for (const other of this.data.users) {
+      if (other.id !== userId && other.uid === uid) {
+        other.uid = undefined;
+      }
+    }
+    user.uid = uid;
+    this.save();
   }
 
   public updateOwnCredentials(

@@ -240,3 +240,38 @@ export async function restoreDefaultBrandAssets(): Promise<void> {
   const buffer = fs.readFileSync(DEFAULT_SOURCE_IMAGE);
   await generateBrandAssetsFromBuffer(buffer);
 }
+
+export function readBrandAssetsAsBase64Map(): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const fname of BRAND_ASSET_FILENAMES) {
+    const customPath = path.join(BRAND_DATA_DIR, fname);
+    if (fs.existsSync(customPath)) {
+      try {
+        result[fname] = fs.readFileSync(customPath).toString('base64');
+      } catch {
+        // ignore read error
+      }
+    }
+  }
+  return result;
+}
+
+export function restoreBrandAssetsFromBase64Map(assets: Record<string, string>): void {
+  if (!assets || typeof assets !== 'object') return;
+  const entries = Object.entries(assets).filter(([, b64]) => typeof b64 === 'string' && b64.length > 0);
+  if (entries.length === 0) return;
+
+  ensureBrandDir();
+  for (const [fname, b64] of entries) {
+    if (!(BRAND_ASSET_FILENAMES as readonly string[]).includes(fname)) continue;
+    try {
+      const targetPath = path.join(BRAND_DATA_DIR, fname);
+      const buf = Buffer.from(b64, 'base64');
+      fs.writeFileSync(targetPath, buf);
+      syncFileToDestinations(targetPath, fname as BrandAssetFilename);
+    } catch {
+      // ignore restore error
+    }
+  }
+}
+

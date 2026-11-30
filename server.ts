@@ -28,7 +28,8 @@ async function startServer() {
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
   // Explicitly serve /sw.js with dynamic brand version so SW updates propagate automatically
-  app.get('/sw.js', (_req, res) => {
+  app.get('/sw.js', async (_req, res) => {
+    await db.ensureSqlSynced().catch(() => {});
     const version = db.getBrandAssetVersion();
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
     res.setHeader('Service-Worker-Allowed', '/');
@@ -46,7 +47,8 @@ async function startServer() {
   });
 
   // Explicitly serve dynamic manifest with current brand asset version (?v=...) and optional company portal (?company=slug)
-  app.get(['/manifest.json', '/manifest.webmanifest'], (req, res) => {
+  app.get(['/manifest.json', '/manifest.webmanifest'], async (req, res) => {
+    await db.ensureSqlSynced().catch(() => {});
     const version = db.getBrandAssetVersion();
     const baseManifest = getDynamicManifest(version);
     const rawCompany = typeof req.query.company === 'string' ? req.query.company.trim() : '';
@@ -79,7 +81,8 @@ async function startServer() {
 
   // Serve brand icons/favicons/logos with instant revalidation (supports live uploaded icons)
   const assetRoutes = BRAND_ASSET_FILENAMES.map((f) => `/${f}`);
-  app.get(assetRoutes, (req, res, next) => {
+  app.get(assetRoutes, async (req, res, next) => {
+    await db.ensureSqlSynced().catch(() => {});
     const filename = req.path.replace(/^\//, '') as BrandAssetFilename;
     const filePath = resolveBrandAssetFile(filename);
     if (!fs.existsSync(filePath)) {
