@@ -4,11 +4,10 @@ import fs from 'fs';
 import path from 'path';
 import { db, normalizeUserRole, type StoredUser } from './db.ts';
 import type { User, UserRole } from '../src/types/index.ts';
-import { adminAuth } from '../src/lib/firebase-admin.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
-const SECRET_KEY = process.env.SESSION_SECRET || 'zb-bus-counter-secure-key-2026-data-and-code';
+const SECRET_KEY = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 // 30 days session duration so logins never randomly expire
 const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000;
@@ -174,27 +173,7 @@ export function getSessionUser(token?: string): User | null {
 
 export async function getSessionUserAsync(token?: string): Promise<User | null> {
   if (!token) return null;
-  const syncUser = getSessionUser(token);
-  if (syncUser) return syncUser;
-
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const cleanEmail = decoded.email?.trim().toLowerCase();
-    const rawUser = db
-      .getUsers()
-      .find(
-        (u) =>
-          u.status === 'active' &&
-          (u.uid === decoded.uid || (cleanEmail && u.email?.toLowerCase() === cleanEmail))
-      );
-    if (!rawUser) return null;
-    if (rawUser.uid !== decoded.uid) {
-      db.linkFirebaseUid(rawUser.id, decoded.uid);
-    }
-    return buildSafeSessionUser(rawUser);
-  } catch {
-    return null;
-  }
+  return getSessionUser(token);
 }
 
 function userCounterFallback(counterId?: string): 'master_booking' | 'road_booking' {

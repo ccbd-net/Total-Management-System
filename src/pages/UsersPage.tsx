@@ -25,9 +25,23 @@ import {
   Mail,
 } from 'lucide-react';
 
-export const UsersPage: React.FC = () => {
+export const UsersPage: React.FC<{
+  subTab?: 'users' | 'supervisors' | 'drivers';
+  onSubTabChange?: (tab: 'users' | 'supervisors' | 'drivers') => void;
+}> = ({ subTab, onSubTabChange }) => {
   const { user: currentUser, isMasterAdmin, isSystemDeveloper, activeCompanyId } = useAuth();
-  const [activeTab, setActiveTab] = useState<'users' | 'supervisors' | 'drivers'>('users');
+  const [activeTab, setActiveTabState] = useState<'users' | 'supervisors' | 'drivers'>(subTab || 'users');
+
+  useEffect(() => {
+    if (subTab && subTab !== activeTab) {
+      setActiveTabState(subTab);
+    }
+  }, [subTab]);
+
+  const setActiveTab = (tab: 'users' | 'supervisors' | 'drivers') => {
+    setActiveTabState(tab);
+    onSubTabChange?.(tab);
+  };
   const [users, setUsers] = useState<User[]>([]);
   const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);

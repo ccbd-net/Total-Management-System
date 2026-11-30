@@ -71,7 +71,7 @@ export function buildOwnerWhatsAppMessage(
     `*${companyName || 'পরিবহন সার্ভিস'}*`,
     `${title}`,
     `তারিখ: ${dateLabel}`,
-    `মালিক: ${item.ownerName}`,
+    `শেয়ারহোল্ডার: ${item.ownerName}`,
     `গাড়ি: ${item.vehicles.join(', ')}`,
     `-------------------------`,
     `মোট ট্রিপ: ${toBn(item.tripCount)} টি`,

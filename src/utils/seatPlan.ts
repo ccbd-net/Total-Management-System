@@ -23,8 +23,8 @@ export function normalizeSeatCapacity(value: unknown, fallback: SeatCapacity = 4
   return fallback;
 }
 
-export function supportsEngineCover(capacity: SeatCapacity): boolean {
-  return capacity === 44 || capacity === 45 || capacity === 46;
+export function supportsEngineCover(_capacity: SeatCapacity): boolean {
+  return true;
 }
 
 export function hasEx1Seat(capacity: SeatCapacity): boolean {

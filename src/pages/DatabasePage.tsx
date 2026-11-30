@@ -18,6 +18,7 @@ import {
 import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
+import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import {
   Database,
   Calendar,
@@ -47,6 +48,7 @@ export interface DatabaseRow {
   operationalDate: string; // The date when the trip is counted
   isNightHold: boolean;
   vehicleRegNo: string;
+  seatCapacityLabel: string;
   vehicleOwnerName?: string;
   vehicleOwnerPhone?: string;
   upTime: string;
@@ -63,18 +65,22 @@ export interface DatabaseRow {
   upSeatFare: number;
   upCargoFare: number;
   upFare: number;
-  upCheckerDisplay?: string;
   downSeatsAndFare: string;
   downBookedSeats: number;
   downSeatFare: number;
   downCargoFare: number;
   downFare: number;
-  downCheckerDisplay?: string;
   totalSeatsAndFare: string;
   combinedSeats: number;
   combinedSeatFare: number;
   combinedCargoFare: number;
   combinedFare: number;
+  upVehicleRent: number;
+  downVehicleRent: number;
+  totalVehicleRent: number;
+  fuelExpectedLiters: number;
+  fuelActualLiters: number;
+  fuelLiterDiff: number | null;
   fuelExpectedCost: number;
   fuelActualCost: number;
   fuelCostDiff: number | null;
@@ -221,14 +227,21 @@ function getScheduleFareBreakdown(s?: Schedule): { seat: number; cargo: number; 
   return { seat, cargo, total: seat + cargo };
 }
 
-function formatCheckerSummary(s?: Schedule): string | undefined {
-  if (!s) return undefined;
-  const hasCounter = s.checkerCounterSeats !== undefined && s.checkerCounterSeats !== null;
-  const hasRoad = s.checkerRoadSeats !== undefined && s.checkerRoadSeats !== null;
-  if (!hasCounter && !hasRoad) return undefined;
-  const c = Math.max(0, Number(s.checkerCounterSeats) || 0);
-  const r = Math.max(0, Number(s.checkerRoadSeats) || 0);
-  return `চেকার: কাউন্টার ${toBengaliDigits(c)} · রোড ${toBengaliDigits(r)} (মোট ${toBengaliDigits(c + r)})`;
+function formatSignedFuelLitersDiff(diff?: number | null): string {
+  if (diff === null || diff === undefined || Number.isNaN(diff)) return '-';
+  const rounded = Math.round(diff * 10) / 10;
+  if (rounded > 0) return `+${toBengaliDigits(rounded.toFixed(1))} লিঃ`;
+  if (rounded < 0) return `-${toBengaliDigits(Math.abs(rounded).toFixed(1))} লিঃ`;
+  return `০ লিঃ`;
+}
+
+function getFuelDiffTone(literDiff: number | null, costDiff: number | null): 'MORE' | 'EQUAL' | 'LESS' | 'NONE' {
+  if (literDiff === null && costDiff === null) return 'NONE';
+  const roundedL = literDiff !== null ? Math.round(literDiff * 10) / 10 : 0;
+  const roundedC = costDiff !== null ? Math.round(costDiff) : 0;
+  if (roundedL > 0 || roundedC > 0) return 'MORE';
+  if (roundedL < 0 || roundedC < 0) return 'LESS';
+  return 'EQUAL';
 }
 
 export const DatabasePage: React.FC = () => {
@@ -305,28 +318,53 @@ export const DatabasePage: React.FC = () => {
       vehicleByReg.set(normalizeRegNo(v.regNo), v);
     });
 
+    const routeRentMap = new Map<string, number>();
+    routes.forEach((r) => {
+      routeRentMap.set(r.id, Number(r.baseFare) || 0);
+    });
+
     const getFuelForVehicleOnDate = (vehReg: string, targetDate: string) => {
       const normReg = normalizeRegNo(vehReg);
       const matched = fuelEntries.filter(
         (f) => normalizeRegNo(f.vehicleRegNo) === normReg && f.date === targetDate
       );
       if (matched.length === 0) {
-        return { expectedCost: 0, actualCost: 0, costDiff: null as number | null };
+        return {
+          expectedLiters: 0,
+          actualLiters: 0,
+          literDiff: null as number | null,
+          expectedCost: 0,
+          actualCost: 0,
+          costDiff: null as number | null,
+        };
       }
+      let expectedLiters = 0;
+      let actualLiters = 0;
       let expectedCost = 0;
       let actualCost = 0;
       matched.forEach((f) => {
         const rate = Number(f.fuelRatePerLiter) || fuelSettings.fuelPricePerLiter || 135.4;
-        const exp =
+        const expL = Number(f.expectedFuelLiters) || 0;
+        const actL = Number(f.actualFuelLiters) || 0;
+        const expC =
           f.expectedFuelCost !== undefined && f.expectedFuelCost !== null
             ? Math.round(Number(f.expectedFuelCost))
-            : Math.round((Number(f.expectedFuelLiters) || 0) * rate);
-        const act =
-          Number(f.totalCost) || Math.round((Number(f.actualFuelLiters) || 0) * rate);
-        expectedCost += exp;
-        actualCost += act;
+            : Math.round(expL * rate);
+        const actC =
+          Number(f.totalCost) || Math.round(actL * rate);
+        expectedLiters += expL;
+        actualLiters += actL;
+        expectedCost += expC;
+        actualCost += actC;
       });
-      return { expectedCost, actualCost, costDiff: expectedCost - actualCost };
+      return {
+        expectedLiters,
+        actualLiters,
+        literDiff: Number((actualLiters - expectedLiters).toFixed(2)),
+        expectedCost,
+        actualCost,
+        costDiff: actualCost - expectedCost,
+      };
     };
 
     // Group schedules by vehicle
@@ -440,6 +478,13 @@ export const DatabasePage: React.FC = () => {
         }
 
         const matchedVeh = vehicleByReg.get(normalizeRegNo(vehReg));
+        const seatCap = matchedVeh?.seatCapacity || upTrip.seatCapacity || downTrip?.seatCapacity || 42;
+        const hasEC = Boolean(matchedVeh?.hasEngineCoverSeats ?? upTrip.hasEngineCoverSeats ?? downTrip?.hasEngineCoverSeats);
+        const effSeats = getEffectiveSeatCapacity(seatCap, hasEC);
+        const seatCapacityLabel = `${toBengaliDigits(effSeats)} আসন${hasEC ? ' (ইঞ্জিনসহ)' : ''}`;
+        const upVehicleRent = Number(upTrip.vehicleRent ?? routeRentMap.get(upTrip.routeId) ?? 0);
+        const downVehicleRent = downTrip ? Number(downTrip.vehicleRent ?? routeRentMap.get(downTrip.routeId) ?? 0) : 0;
+        const totalVehicleRent = upVehicleRent + downVehicleRent;
         const owner = upTrip.vehicleOwnerName || downTrip?.vehicleOwnerName || matchedVeh?.ownerName || 'সাধারণ';
         const fuelInfo = getFuelForVehicleOnDate(vehReg, date);
 
@@ -450,6 +495,7 @@ export const DatabasePage: React.FC = () => {
           operationalDate: date,
           isNightHold: true,
           vehicleRegNo: vehReg,
+          seatCapacityLabel,
           vehicleOwnerName: owner,
           vehicleOwnerPhone: matchedVeh?.ownerPhone,
           upTime,
@@ -466,18 +512,22 @@ export const DatabasePage: React.FC = () => {
           upSeatFare: upFares.seat,
           upCargoFare: upFares.cargo,
           upFare: upFares.total,
-          upCheckerDisplay: formatCheckerSummary(upTrip),
           downSeatsAndFare,
           downBookedSeats,
           downSeatFare: downFares.seat,
           downCargoFare: downFares.cargo,
           downFare: downFares.total,
-          downCheckerDisplay: formatCheckerSummary(downTrip),
           totalSeatsAndFare,
           combinedSeats,
           combinedSeatFare,
           combinedCargoFare,
           combinedFare,
+          upVehicleRent,
+          downVehicleRent,
+          totalVehicleRent,
+          fuelExpectedLiters: fuelInfo.expectedLiters,
+          fuelActualLiters: fuelInfo.actualLiters,
+          fuelLiterDiff: fuelInfo.literDiff,
           fuelExpectedCost: fuelInfo.expectedCost,
           fuelActualCost: fuelInfo.actualCost,
           fuelCostDiff: fuelInfo.costDiff,
@@ -555,6 +605,13 @@ export const DatabasePage: React.FC = () => {
         }
 
         const matchedVeh = vehicleByReg.get(normalizeRegNo(vehReg));
+        const seatCap = matchedVeh?.seatCapacity || upTrip?.seatCapacity || downTrip?.seatCapacity || 42;
+        const hasEC = Boolean(matchedVeh?.hasEngineCoverSeats ?? upTrip?.hasEngineCoverSeats ?? downTrip?.hasEngineCoverSeats);
+        const effSeats = getEffectiveSeatCapacity(seatCap, hasEC);
+        const seatCapacityLabel = `${toBengaliDigits(effSeats)} আসন${hasEC ? ' (ইঞ্জিনসহ)' : ''}`;
+        const upVehicleRent = upTrip ? Number(upTrip.vehicleRent ?? routeRentMap.get(upTrip.routeId) ?? 0) : 0;
+        const downVehicleRent = downTrip ? Number(downTrip.vehicleRent ?? routeRentMap.get(downTrip.routeId) ?? 0) : 0;
+        const totalVehicleRent = upVehicleRent + downVehicleRent;
         const owner = upTrip?.vehicleOwnerName || downTrip?.vehicleOwnerName || matchedVeh?.ownerName || 'সাধারণ';
         const fuelInfo = getFuelForVehicleOnDate(vehReg, date);
 
@@ -565,6 +622,7 @@ export const DatabasePage: React.FC = () => {
           operationalDate: date,
           isNightHold: false,
           vehicleRegNo: vehReg,
+          seatCapacityLabel,
           vehicleOwnerName: owner,
           vehicleOwnerPhone: matchedVeh?.ownerPhone,
           upTime,
@@ -581,18 +639,22 @@ export const DatabasePage: React.FC = () => {
           upSeatFare: upFares.seat,
           upCargoFare: upFares.cargo,
           upFare: upFares.total,
-          upCheckerDisplay: formatCheckerSummary(upTrip),
           downSeatsAndFare,
           downBookedSeats,
           downSeatFare: downFares.seat,
           downCargoFare: downFares.cargo,
           downFare: downFares.total,
-          downCheckerDisplay: formatCheckerSummary(downTrip),
           totalSeatsAndFare,
           combinedSeats,
           combinedSeatFare,
           combinedCargoFare,
           combinedFare,
+          upVehicleRent,
+          downVehicleRent,
+          totalVehicleRent,
+          fuelExpectedLiters: fuelInfo.expectedLiters,
+          fuelActualLiters: fuelInfo.actualLiters,
+          fuelLiterDiff: fuelInfo.literDiff,
           fuelExpectedCost: fuelInfo.expectedCost,
           fuelActualCost: fuelInfo.actualCost,
           fuelCostDiff: fuelInfo.costDiff,
@@ -631,6 +693,11 @@ export const DatabasePage: React.FC = () => {
         const totalSeatsAndFare = `${toBengaliDigits(upBookedSeats)} সিট | ${formatTaka(upFares.total)}`;
 
         const matchedVeh = vehicleByReg.get(normalizeRegNo(vehReg));
+        const seatCap = matchedVeh?.seatCapacity || upTrip.seatCapacity || 42;
+        const hasEC = Boolean(matchedVeh?.hasEngineCoverSeats ?? upTrip.hasEngineCoverSeats);
+        const effSeats = getEffectiveSeatCapacity(seatCap, hasEC);
+        const seatCapacityLabel = `${toBengaliDigits(effSeats)} আসন${hasEC ? ' (ইঞ্জিনসহ)' : ''}`;
+        const upVehicleRent = Number(upTrip.vehicleRent ?? routeRentMap.get(upTrip.routeId) ?? 0);
         const fuelInfo = getFuelForVehicleOnDate(vehReg, date);
 
         rows.push({
@@ -640,6 +707,7 @@ export const DatabasePage: React.FC = () => {
           operationalDate: date,
           isNightHold: true,
           vehicleRegNo: vehReg,
+          seatCapacityLabel,
           vehicleOwnerName: upTrip.vehicleOwnerName || matchedVeh?.ownerName || 'সাধারণ',
           vehicleOwnerPhone: matchedVeh?.ownerPhone,
           upTime,
@@ -656,18 +724,22 @@ export const DatabasePage: React.FC = () => {
           upSeatFare: upFares.seat,
           upCargoFare: upFares.cargo,
           upFare: upFares.total,
-          upCheckerDisplay: formatCheckerSummary(upTrip),
           downSeatsAndFare,
           downBookedSeats: 0,
           downSeatFare: 0,
           downCargoFare: 0,
           downFare: 0,
-          downCheckerDisplay: undefined,
           totalSeatsAndFare,
           combinedSeats: upBookedSeats,
           combinedSeatFare: upFares.seat,
           combinedCargoFare: upFares.cargo,
           combinedFare: upFares.total,
+          upVehicleRent,
+          downVehicleRent: 0,
+          totalVehicleRent: upVehicleRent,
+          fuelExpectedLiters: fuelInfo.expectedLiters,
+          fuelActualLiters: fuelInfo.actualLiters,
+          fuelLiterDiff: fuelInfo.literDiff,
           fuelExpectedCost: fuelInfo.expectedCost,
           fuelActualCost: fuelInfo.actualCost,
           fuelCostDiff: fuelInfo.costDiff,
@@ -695,8 +767,7 @@ export const DatabasePage: React.FC = () => {
       row.vehicleRegNo.toLowerCase().includes(term) ||
       row.routeMerged.toLowerCase().includes(term) ||
       row.supervisorDisplay.toLowerCase().includes(term) ||
-      row.driverDisplay.toLowerCase().includes(term) ||
-      (row.vehicleOwnerName && row.vehicleOwnerName.toLowerCase().includes(term))
+      row.driverDisplay.toLowerCase().includes(term)
     );
   });
 
@@ -737,6 +808,11 @@ export const DatabasePage: React.FC = () => {
         acc.totalSeatFare += r.combinedSeatFare;
         acc.totalCargoFare += r.combinedCargoFare;
         acc.totalFare += r.combinedFare;
+        acc.totalVehicleRent += r.totalVehicleRent;
+        if (r.fuelLiterDiff !== null) {
+          acc.fuelLiterDiff += r.fuelLiterDiff;
+          acc.hasFuelData = true;
+        }
         if (r.fuelCostDiff !== null) {
           acc.fuelDiff += r.fuelCostDiff;
           acc.hasFuelData = true;
@@ -754,6 +830,8 @@ export const DatabasePage: React.FC = () => {
         totalSeatFare: 0,
         totalCargoFare: 0,
         totalFare: 0,
+        totalVehicleRent: 0,
+        fuelLiterDiff: 0,
         fuelDiff: 0,
         hasFuelData: false,
       }
@@ -828,25 +906,27 @@ export const DatabasePage: React.FC = () => {
     }));
   }, [filteredRows]);
 
-  // Export CSV with UTF-8 BOM containing Seat + Cargo + Total + Fuel +/- মূল্য columns
+  // Export CSV with UTF-8 BOM
   const handleExportCSV = () => {
     const headers = [
       'সিরিয়াল',
       'তারিখ',
       'গাড়ি নাম্বার',
+      'আসন সংখ্যা',
       'নাইট হোল্ড',
       'আপ ট্রিপ সময়',
       'ডাউন ট্রিপ সময়',
       'সময় ব্যবধান (আপ-ডাউন)',
       'রুট (আপ ট্রিপ + ডাউন ট্রিপ)',
-      'মোট দূরত্ব (কিমি)',
       'আপ ট্রিপ সিট বুকিং ও ভাড়া',
       'ডাউন ট্রিপ সিট বুকিং ও ভাড়া',
-      'মোট সিট সংখ্যা',
       'সিট বুকিং টাকা (৳)',
       'মালের ভাড়া (৳)',
       'মোট টাকা (সিট+মাল) (৳)',
-      'ফুয়েল +/- মূল্য (৳)',
+      'গাড়ি ভাড়া (আপ+ডাউন) (৳)',
+      'দূরত্ব (কিমি)',
+      'ফুয়েল (+/- লিঃ)',
+      'ফুয়েল (+/- ৳)',
       'সুপারভাইজার',
       'ড্রাইভার',
       'স্ট্যাটাস',
@@ -856,18 +936,20 @@ export const DatabasePage: React.FC = () => {
       r.autoSerial,
       r.dateDisplay,
       r.vehicleRegNo,
+      `"${r.seatCapacityLabel}"`,
       r.isNightHold ? 'হ্যাঁ' : 'না',
       r.upTime,
       r.downTime,
       r.timeDiffDisplay,
       `"${r.routeMerged}"`,
-      `"${r.distanceKmDisplay}"`,
-      `"${r.upSeatsAndFare}${r.upCheckerDisplay ? ` [${r.upCheckerDisplay}]` : ''}"`,
-      `"${r.downSeatsAndFare}${r.downCheckerDisplay ? ` [${r.downCheckerDisplay}]` : ''}"`,
-      r.combinedSeats,
+      `"${r.upSeatsAndFare}"`,
+      `"${r.downSeatsAndFare}"`,
       r.combinedSeatFare,
       r.combinedCargoFare,
       r.combinedFare,
+      r.totalVehicleRent,
+      `"${r.distanceKmDisplay}"`,
+      r.fuelLiterDiff !== null ? r.fuelLiterDiff : '-',
       r.fuelCostDiff !== null ? r.fuelCostDiff : '-',
       `"${r.supervisorDisplay}"`,
       `"${r.driverDisplay}"`,
@@ -952,10 +1034,10 @@ export const DatabasePage: React.FC = () => {
               type="button"
               onClick={() => setShowWhatsAppModal(true)}
               className="px-2.5 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
-              title="মালিকদের মোবাইল নম্বরে হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
+              title="শেয়ারহোল্ডারদের মোবাইল নম্বরে হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              <span>WA মালিক</span>
+              <span>WA শেয়ারহোল্ডার</span>
             </button>
 
             <button
@@ -1240,190 +1322,191 @@ export const DatabasePage: React.FC = () => {
                 <tr>
                   <th className="px-2.5 py-2.5 text-center w-10 border-r border-blue-600/60">ক্রমিক</th>
                   <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[120px]">তারিখ</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[130px]">গাড়ি নাম্বার</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[130px]">গাড়ি ও আসন সংখ্যা</th>
                   <th className="px-2.5 py-2.5 text-center border-r border-blue-600/60 min-w-[80px]">নাইট হোল্ড</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[110px]">আপ ট্রিপ সময়</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[110px]">ডাউন ট্রিপ সময়</th>
-                  <th className="px-2.5 py-2.5 text-center border-r border-blue-600/60 min-w-[110px]">সময় ব্যবধান (আপ-ডাউন)</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[200px]">রুট (আপ + ডাউন)</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[130px]">মোট দূরত্ব (কিমি)</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[130px] bg-[#1e40af]">আপ সিট ও ভাড়া</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[130px] bg-[#1e40af]">ডাউন সিট ও ভাড়া</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[110px] text-right bg-[#1e40af]">সিট বুকিং টাকা</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[100px] text-right bg-[#1e40af]">মালের ভাড়া</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[115px] text-right bg-[#1e3a8a] font-black">মোট টাকা</th>
-                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[105px] text-right bg-[#1e40af]">ফুয়েল +/- মূল্য</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[105px]">আপ ট্রিপ সময়</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[105px]">ডাউন ট্রিপ সময়</th>
+                  <th className="px-2.5 py-2.5 text-center border-r border-blue-600/60 min-w-[105px]">সময় ব্যবধান</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[190px]">রুট (আপ + ডাউন)</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[125px] bg-[#1e40af]">আপ সিট ও ভাড়া</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[125px] bg-[#1e40af]">ডাউন সিট ও ভাড়া</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[100px] text-right bg-[#1e40af]">সিট বুকিং টাকা</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[95px] text-right bg-[#1e40af]">মালের ভাড়া</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[110px] text-right bg-[#1e3a8a] font-black">মোট টাকা</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[110px] text-right bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
+                  <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[180px] bg-[#1e40af]">দুরত্ব / ফুয়েল / মূল্য (কিমি / লিটার / টাকা)</th>
                   <th className="px-2.5 py-2.5 border-r border-blue-600/60 min-w-[100px]">সুপারভাইজার</th>
                   <th className="px-2.5 py-2.5 min-w-[100px]">ড্রাইভার</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-medium">
-                {filteredRows.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors"
-                  >
-                    {/* 1. ক্রমিক */}
-                    <td className="px-2.5 py-2 text-center font-bold text-[#1e3a8a] border-r border-slate-200">
-                      <span className="w-5 h-5 rounded bg-[#eff6ff] text-[#1e3a8a] border border-[#bfdbfe] inline-flex items-center justify-center font-mono text-[11px]">
-                        {toBengaliDigits(row.autoSerial)}
-                      </span>
-                    </td>
+                {filteredRows.map((row) => {
+                  const fuelTone = getFuelDiffTone(row.fuelLiterDiff, row.fuelCostDiff);
+                  const fuelBadgeClass =
+                    fuelTone === 'MORE'
+                      ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                      : fuelTone === 'LESS'
+                      ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
+                      : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]';
 
-                    {/* 2. তারিখ */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className="font-bold text-slate-900 leading-tight">{row.dateDisplay}</div>
-                      {row.isNightHold && (
-                        <span className="inline-flex items-center gap-0.5 text-[9.5px] text-white font-bold bg-[#1e3a8a] px-1 rounded mt-0.5">
-                          <Moon className="w-2.5 h-2.5 text-[#93c5fd]" />
-                          <span>নাইট হোল্ড রিটার্ন</span>
+                  return (
+                    <tr
+                      key={row.id}
+                      className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors"
+                    >
+                      {/* 1. ক্রমিক */}
+                      <td className="px-2.5 py-2 text-center font-bold text-[#1e3a8a] border-r border-slate-200">
+                        <span className="w-5 h-5 rounded bg-[#eff6ff] text-[#1e3a8a] border border-[#bfdbfe] inline-flex items-center justify-center font-mono text-[11px]">
+                          {toBengaliDigits(row.autoSerial)}
                         </span>
-                      )}
-                    </td>
+                      </td>
 
-                    {/* 3. গাড়ি নাম্বার */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className="font-black text-slate-900 font-mono flex items-center gap-1">
-                        <Bus className="w-3 h-3 text-[#1d4ed8]" />
-                        <span>{row.vehicleRegNo}</span>
-                      </div>
-                      <div className="text-[10px] text-slate-500">
-                        মালিক: <span className="font-semibold text-slate-700">{row.vehicleOwnerName || 'সাধারণ'}</span>
-                      </div>
-                    </td>
+                      {/* 2. তারিখ */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className="font-bold text-slate-900 leading-tight">{row.dateDisplay}</div>
+                        {row.isNightHold && (
+                          <span className="inline-flex items-center gap-0.5 text-[9.5px] text-white font-bold bg-[#1e3a8a] px-1 rounded mt-0.5">
+                            <Moon className="w-2.5 h-2.5 text-[#93c5fd]" />
+                            <span>নাইট হোল্ড রিটার্ন</span>
+                          </span>
+                        )}
+                      </td>
 
-                    {/* 4. নাইট হোল্ড */}
-                    <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                      {row.isNightHold ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#1e3a8a] text-white shadow-2xs">
-                          <Moon className="w-3 h-3 text-[#93c5fd]" />
-                          <span>হ্যাঁ</span>
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 text-xs font-semibold">না</span>
-                      )}
-                    </td>
-
-                    {/* 5. আপ ট্রিপ সময় */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className="font-bold text-[#1e3a8a]">{row.upTime}</div>
-                      {row.upTripNo && (
-                        <div className="text-[10px] text-[#1d4ed8] font-mono">{row.upTripNo}</div>
-                      )}
-                    </td>
-
-                    {/* 6. ডাউন ট্রিপ সময় */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className={`font-bold ${row.downTime.includes('অপেক্ষমাণ') || row.downTime.includes('আগামীকাল') ? 'text-[#1e3a8a]' : 'text-[#1d4ed8]'}`}>
-                        {row.downTime}
-                      </div>
-                      {row.downTripNo && (
-                        <div className="text-[10px] text-[#1d4ed8] font-mono">{row.downTripNo}</div>
-                      )}
-                    </td>
-
-                    {/* 7. সময় ব্যবধান (আপ সময় - ডাউন সময়) */}
-                    <td className="px-2.5 py-2 text-center border-r border-slate-200">
-                      <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#eff6ff] text-[#1e3a8a] font-bold text-[11px] border border-[#bfdbfe]">
-                        <Clock className="w-3 h-3 text-[#1d4ed8] shrink-0" />
-                        <span>{row.timeDiffDisplay}</span>
-                      </div>
-                    </td>
-
-                    {/* 8. রুট (আপ ট্রিপ রুট + ডাউন ট্রিপ রুট) */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className="font-semibold text-slate-900 text-[11px] leading-snug">
-                        {row.routeMerged}
-                      </div>
-                    </td>
-
-                    {/* 9. মোট দূরত্ব (আপ রুট কিমি + ডাউন ট্রিপ কিমি) */}
-                    <td className="px-2.5 py-2 border-r border-slate-200 font-semibold text-slate-800">
-                      <div className="flex items-center gap-1 font-mono text-[11px]">
-                        <RouteIcon className="w-3 h-3 text-[#1d4ed8] shrink-0" />
-                        <span>{row.distanceKmDisplay}</span>
-                      </div>
-                    </td>
-
-                    {/* 10. আপ ট্রিপ সিট বুকিং সংখ্যা + মোট ভাড়া */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className="font-bold text-[#1e3a8a] text-xs">{row.upSeatsAndFare}</div>
-                      {row.upCargoFare > 0 && (
-                        <div className="text-[10px] text-slate-600 font-semibold">
-                          সিট: {formatTaka(row.upSeatFare)} | মাল: {formatTaka(row.upCargoFare)}
+                      {/* 3. গাড়ি নাম্বার ও আসন সংখ্যা */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className="font-black text-slate-900 font-mono flex items-center gap-1">
+                          <Bus className="w-3 h-3 text-[#1d4ed8]" />
+                          <span>{row.vehicleRegNo}</span>
                         </div>
-                      )}
-                      {row.upCheckerDisplay && (
-                        <div className="text-[10px] text-[#1d4ed8] font-bold mt-0.5 tabular-nums">
-                          {row.upCheckerDisplay}
+                        <div className="text-[10px] text-[#1d4ed8] font-bold">
+                          আসন: {row.seatCapacityLabel}
                         </div>
-                      )}
-                    </td>
+                      </td>
 
-                    {/* 11. ডাউন ট্রিপ সিট বুকিং সংখ্যা + মোট ভাড়া */}
-                    <td className="px-2.5 py-2 border-r border-slate-200">
-                      <div className="font-bold text-[#1d4ed8] text-xs">{row.downSeatsAndFare}</div>
-                      {row.downCargoFare > 0 && (
-                        <div className="text-[10px] text-slate-600 font-semibold">
-                          সিট: {formatTaka(row.downSeatFare)} | মাল: {formatTaka(row.downCargoFare)}
+                      {/* 4. নাইট হোল্ড */}
+                      <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                        {row.isNightHold ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-[#1e3a8a] text-white shadow-2xs" title="নাইট হোল্ড">
+                            <Moon className="w-3.5 h-3.5 text-[#fde68a]" />
+                            <span>হ্যাঁ</span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 text-xs font-semibold">না</span>
+                        )}
+                      </td>
+
+                      {/* 5. আপ ট্রিপ সময় */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className="font-bold text-[#1e3a8a]">{row.upTime}</div>
+                        {row.upTripNo && (
+                          <div className="text-[10px] text-[#1d4ed8] font-mono">{row.upTripNo}</div>
+                        )}
+                      </td>
+
+                      {/* 6. ডাউন ট্রিপ সময় */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className={`font-bold ${row.downTime.includes('অপেক্ষমাণ') || row.downTime.includes('আগামীকাল') ? 'text-[#1e3a8a]' : 'text-[#1d4ed8]'}`}>
+                          {row.downTime}
                         </div>
-                      )}
-                      {row.downCheckerDisplay && (
-                        <div className="text-[10px] text-[#1e3a8a] font-bold mt-0.5 tabular-nums">
-                          {row.downCheckerDisplay}
+                        {row.downTripNo && (
+                          <div className="text-[10px] text-[#1d4ed8] font-mono">{row.downTripNo}</div>
+                        )}
+                      </td>
+
+                      {/* 7. সময় ব্যবধান (আপ সময় - ডাউন সময়) */}
+                      <td className="px-2.5 py-2 text-center border-r border-slate-200">
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#eff6ff] text-[#1e3a8a] font-bold text-[11px] border border-[#bfdbfe]">
+                          <Clock className="w-3 h-3 text-[#1d4ed8] shrink-0" />
+                          <span>{row.timeDiffDisplay}</span>
                         </div>
-                      )}
-                    </td>
+                      </td>
 
-                    {/* 12. সিট বুকিং টাকা */}
-                    <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
-                      <div className="font-bold text-[#1e3a8a] text-xs">{formatTaka(row.combinedSeatFare)}</div>
-                      <div className="text-[10px] text-slate-500">{toBengaliDigits(row.combinedSeats)} সিট</div>
-                    </td>
+                      {/* 8. রুট (আপ ট্রিপ রুট + ডাউন ট্রিপ রুট) */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className="font-semibold text-slate-900 text-[11px] leading-snug">
+                          {row.routeMerged}
+                        </div>
+                      </td>
 
-                    {/* 13. মালের ভাড়া */}
-                    <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
-                      <div className="font-bold text-[#1e3a8a] text-xs">{formatTaka(row.combinedCargoFare)}</div>
-                    </td>
+                      {/* 9. আপ ট্রিপ সিট বুকিং সংখ্যা + মোট ভাড়া */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className="font-bold text-[#1d4ed8] text-xs">{row.upSeatsAndFare}</div>
+                        {row.upCargoFare > 0 && (
+                          <div className="text-[10px] text-slate-600 font-semibold">
+                            সিট: {formatTaka(row.upSeatFare)} | মাল: {formatTaka(row.upCargoFare)}
+                          </div>
+                        )}
+                      </td>
 
-                    {/* 14. মোট টাকা (সিট + মাল) */}
-                    <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
-                      <div className="font-black text-[#1d4ed8] text-xs">{formatTaka(row.combinedFare)}</div>
-                    </td>
+                      {/* 10. ডাউন ট্রিপ সিট বুকিং সংখ্যা + মোট ভাড়া */}
+                      <td className="px-2.5 py-2 border-r border-slate-200">
+                        <div className="font-bold text-[#1d4ed8] text-xs">{row.downSeatsAndFare}</div>
+                        {row.downCargoFare > 0 && (
+                          <div className="text-[10px] text-slate-600 font-semibold">
+                            সিট: {formatTaka(row.downSeatFare)} | মাল: {formatTaka(row.downCargoFare)}
+                          </div>
+                        )}
+                      </td>
 
-                    {/* 15. ফুয়েল +/- মূল্য */}
-                    <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
-                      {row.fuelCostDiff !== null ? (
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded font-bold text-[11px] border ${
-                            row.fuelCostDiff > 0
-                              ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
-                              : row.fuelCostDiff < 0
-                              ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                              : 'bg-[#f8fafc] text-[#1e3a8a] border-slate-200'
-                          }`}
-                        >
-                          {formatSignedFuelCostDiff(row.fuelCostDiff)}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 text-xs">-</span>
-                      )}
-                    </td>
+                      {/* 11. সিট বুকিং টাকা */}
+                      <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                        <div className="font-bold text-[#16a34a] text-xs">{formatTaka(row.combinedSeatFare)}</div>
+                      </td>
 
-                    {/* 16. সুপারভাইজার */}
-                    <td className="px-2.5 py-2 border-r border-slate-200 font-semibold text-slate-800">
-                      <div className="flex items-center gap-1">
-                        <User className="w-3 h-3 text-[#1d4ed8] shrink-0" />
-                        <span>{row.supervisorDisplay}</span>
-                      </div>
-                    </td>
+                      {/* 12. মালের ভাড়া */}
+                      <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                        <div className="font-bold text-[#1d4ed8] text-xs">{formatTaka(row.combinedCargoFare)}</div>
+                      </td>
 
-                    {/* 17. ড্রাইভার */}
-                    <td className="px-2.5 py-2 font-semibold text-slate-800">
-                      <span>{row.driverDisplay}</span>
-                    </td>
-                  </tr>
-                ))}
+                      {/* 13. মোট টাকা (সিট + মাল) */}
+                      <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                        <div className="font-black text-[#16a34a] text-xs">{formatTaka(row.combinedFare)}</div>
+                      </td>
+
+                      {/* 14. গাড়ি ভাড়া (আপ + ডাউন) */}
+                      <td className="px-2.5 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                        <div className="font-black text-[#1d4ed8] text-xs">{formatTaka(row.totalVehicleRent)}</div>
+                        {(row.upVehicleRent > 0 || row.downVehicleRent > 0) && (
+                          <div className="text-[9.5px] text-slate-500">
+                            {formatTaka(row.upVehicleRent)}+{formatTaka(row.downVehicleRent)}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* 15. দুরত্ব / ফুয়েল / মূল্য (কিমি / লিটার / টাকা) */}
+                      <td className="px-2.5 py-2 border-r border-slate-200 tabular-nums">
+                        <div className="flex items-center gap-1 font-mono text-[10.5px] font-semibold text-slate-800">
+                          <RouteIcon className="w-3 h-3 text-[#1d4ed8] shrink-0" />
+                          <span>{row.distanceKmDisplay}</span>
+                        </div>
+                        {fuelTone !== 'NONE' ? (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded font-bold text-[10.5px] border ${fuelBadgeClass}`}
+                            >
+                              {formatSignedFuelLitersDiff(row.fuelLiterDiff)} / {formatSignedFuelCostDiff(row.fuelCostDiff)}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-slate-400 mt-0.5">ফুয়েল: -</div>
+                        )}
+                      </td>
+
+                      {/* 16. সুপারভাইজার */}
+                      <td className="px-2.5 py-2 border-r border-slate-200 font-semibold text-slate-800">
+                        <div className="flex items-center gap-1">
+                          <User className="w-3 h-3 text-[#1d4ed8] shrink-0" />
+                          <span>{row.supervisorDisplay}</span>
+                        </div>
+                      </td>
+
+                      {/* 17. ড্রাইভার */}
+                      <td className="px-2.5 py-2 font-semibold text-slate-800">
+                        <span>{row.driverDisplay}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
 
               {/* Table Summary Footer */}
@@ -1437,28 +1520,41 @@ export const DatabasePage: React.FC = () => {
                   <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-center">-</td>
                   <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-center">-</td>
                   <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-center">-</td>
-                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] font-mono text-[#1e3a8a]">
-                    {toBengaliDigits(filteredTotals.distance)} কিমি
-                  </td>
-                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-[#1e3a8a]">
+                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-[#1d4ed8]">
                     {toBengaliDigits(filteredTotals.upSeats)} সিট | {formatTaka(filteredTotals.upFare)}
                   </td>
                   <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-[#1d4ed8]">
                     {toBengaliDigits(filteredTotals.downSeats)} সিট | {formatTaka(filteredTotals.downFare)}
                   </td>
-                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#1e3a8a] tabular-nums whitespace-nowrap">
+                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#16a34a] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredTotals.totalSeatFare)}
                   </td>
-                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#1e3a8a] tabular-nums whitespace-nowrap">
+                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#1d4ed8] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredTotals.totalCargoFare)}
                   </td>
-                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#1d4ed8] font-black tabular-nums whitespace-nowrap">
+                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#16a34a] font-black tabular-nums whitespace-nowrap">
                     {formatTaka(filteredTotals.totalFare)}
                   </td>
-                  <td className={`px-2.5 py-2.5 border-r border-[#bfdbfe] text-right font-black tabular-nums whitespace-nowrap ${
-                    filteredTotals.fuelDiff > 0 ? 'text-[#1d4ed8]' : filteredTotals.fuelDiff < 0 ? 'text-white bg-[#1e3a8a]' : 'text-[#1e3a8a]'
-                  }`}>
-                    {filteredTotals.hasFuelData ? formatSignedFuelCostDiff(filteredTotals.fuelDiff) : '-'}
+                  <td className="px-2.5 py-2.5 border-r border-[#bfdbfe] text-right text-[#1d4ed8] font-black tabular-nums whitespace-nowrap">
+                    {formatTaka(filteredTotals.totalVehicleRent)}
+                  </td>
+                  <td
+                    className={`px-2.5 py-2.5 border-r border-[#bfdbfe] font-black tabular-nums ${
+                      filteredTotals.hasFuelData
+                        ? getFuelDiffTone(filteredTotals.fuelLiterDiff, filteredTotals.fuelDiff) === 'MORE'
+                          ? 'text-[#dc2626]'
+                          : getFuelDiffTone(filteredTotals.fuelLiterDiff, filteredTotals.fuelDiff) === 'LESS'
+                          ? 'text-[#16a34a]'
+                          : 'text-[#1d4ed8]'
+                        : 'text-[#1e3a8a]'
+                    }`}
+                  >
+                    <div className="font-mono text-[#1e3a8a] text-[11px]">{toBengaliDigits(filteredTotals.distance)} কিমি</div>
+                    {filteredTotals.hasFuelData && (
+                      <div className="text-[11px] mt-0.5">
+                        {formatSignedFuelLitersDiff(filteredTotals.fuelLiterDiff)} / {formatSignedFuelCostDiff(filteredTotals.fuelDiff)}
+                      </div>
+                    )}
                   </td>
                   <td colSpan={2} className="px-3 py-2.5 text-center text-[11px] text-[#1e3a8a]">
                     সমন্বয় সম্পন্ন
@@ -1500,7 +1596,7 @@ export const DatabasePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Print 17-Column Compressed Table with Separate Borders & Generous Line Height */}
+        {/* Print 17-Column Compressed Table with Zebra Striping (#ffffff / #f1f5f9) */}
         <table
           className="report-table recon-compact-table"
           style={{
@@ -1510,143 +1606,160 @@ export const DatabasePage: React.FC = () => {
             borderSpacing: 0,
             borderTop: '1px solid #475569',
             borderLeft: '1px solid #475569',
-            fontSize: '9.5px',
-            lineHeight: 1.6,
+            fontSize: '9.2px',
+            lineHeight: 1.55,
             backgroundColor: '#ffffff',
             color: '#0f172a',
           }}
         >
           <colgroup>
-            <col style={{ width: '2.8%' }} />
-            <col style={{ width: '5.5%' }} />
-            <col style={{ width: '6%' }} />
-            <col style={{ width: '4%' }} />
-            <col style={{ width: '5.2%' }} />
-            <col style={{ width: '5.2%' }} />
-            <col style={{ width: '5.5%' }} />
-            <col style={{ width: '12%' }} />
-            <col style={{ width: '5.5%' }} />
-            <col style={{ width: '7.5%' }} />
-            <col style={{ width: '7.5%' }} />
-            <col style={{ width: '5.5%' }} />
-            <col style={{ width: '5%' }} />
-            <col style={{ width: '6%' }} />
-            <col style={{ width: '5.8%' }} />
-            <col style={{ width: '5.5%' }} />
-            <col style={{ width: '5.5%' }} />
+            <col style={{ width: '2.6%' }} />
+            <col style={{ width: '5.4%' }} />
+            <col style={{ width: '6.4%' }} />
+            <col style={{ width: '3.8%' }} />
+            <col style={{ width: '5.0%' }} />
+            <col style={{ width: '5.0%' }} />
+            <col style={{ width: '5.4%' }} />
+            <col style={{ width: '11.4%' }} />
+            <col style={{ width: '7.0%' }} />
+            <col style={{ width: '7.0%' }} />
+            <col style={{ width: '5.0%' }} />
+            <col style={{ width: '4.6%' }} />
+            <col style={{ width: '5.6%' }} />
+            <col style={{ width: '5.4%' }} />
+            <col style={{ width: '10.4%' }} />
+            <col style={{ width: '5.0%' }} />
+            <col style={{ width: '5.0%' }} />
           </colgroup>
           <thead>
             <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 700, textAlign: 'center' }}>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>ক্র.</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>তারিখ</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>গাড়ি</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>নাইট</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>আপ</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>ডাউন</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>ব্যবধান</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>রুট</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>কিমি</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>আপ সিট/ভাড়া</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>ডাউন সিট/ভাড়া</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5, textAlign: 'right' }}>সিট</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5, textAlign: 'right' }}>মাল</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5, textAlign: 'right' }}>মোট টাকা</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5, textAlign: 'right' }}>ফুয়েল +/-</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>সুপারভাইজার</th>
-              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.5 }}>ড্রাইভার</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>ক্র.</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>তারিখ</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>গাড়ি ও আসন</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>নাইট</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>আপ</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>ডাউন</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>ব্যবধান</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>রুট</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>আপ সিট/ভাড়া</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>ডাউন সিট/ভাড়া</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4, textAlign: 'right' }}>সিট</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4, textAlign: 'right' }}>মাল</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4, textAlign: 'right' }}>মোট টাকা</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4, textAlign: 'right' }}>গাড়ি ভাড়া</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>দুরত্ব/ফুয়েল/মূল্য</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>সুপারভাইজার</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.4 }}>ড্রাইভার</th>
             </tr>
           </thead>
           <tbody>
-            {filteredRows.map((row, idx) => (
-              <tr key={row.id} style={{ backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center', fontWeight: 700 }}>
-                  {toBengaliDigits(row.autoSerial)}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center', fontWeight: 600 }}>
-                  {row.dateDisplay}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, fontWeight: 800 }}>
-                  {row.vehicleRegNo}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center', fontWeight: 700 }}>
-                  {row.isNightHold ? 'হ্যাঁ' : 'না'}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center' }}>{row.upTime}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center' }}>{row.downTime}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center', fontWeight: 700 }}>{row.timeDiffDisplay}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, fontWeight: 600 }}>{row.routeMerged}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center' }}>{row.distanceKmDisplay}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>
-                  <div>{row.upSeatsAndFare}</div>
-                  {row.upCheckerDisplay && (
-                    <div style={{ fontSize: '8.5px', color: '#1d4ed8', fontWeight: 700 }}>{row.upCheckerDisplay}</div>
-                  )}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>
-                  <div>{row.downSeatsAndFare}</div>
-                  {row.downCheckerDisplay && (
-                    <div style={{ fontSize: '8.5px', color: '#1e3a8a', fontWeight: 700 }}>{row.downCheckerDisplay}</div>
-                  )}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTaka(row.combinedSeatFare)}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTaka(row.combinedCargoFare)}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{formatTaka(row.combinedFare)}</td>
-                <td
-                  style={{
-                    borderRight: '1px solid #475569',
-                    borderBottom: '1px solid #475569',
-                    padding: '7px 4px',
-                    lineHeight: 1.6,
-                    textAlign: 'right',
-                    fontWeight: 700,
-                    fontVariantNumeric: 'tabular-nums',
-                    color: row.fuelCostDiff && row.fuelCostDiff > 0 ? '#065f46' : row.fuelCostDiff && row.fuelCostDiff < 0 ? '#b91c1c' : '#0f172a',
-                  }}
-                >
-                  {formatSignedFuelCostDiff(row.fuelCostDiff)}
-                </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>{row.supervisorDisplay}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>{row.driverDisplay}</td>
-              </tr>
-            ))}
+            {filteredRows.map((row, idx) => {
+              const fuelTone = getFuelDiffTone(row.fuelLiterDiff, row.fuelCostDiff);
+              const fuelColor =
+                fuelTone === 'MORE' ? '#dc2626' : fuelTone === 'LESS' ? '#16a34a' : '#1d4ed8';
+
+              return (
+                <tr key={row.id} style={{ backgroundColor: idx % 2 === 1 ? '#f1f5f9' : '#ffffff' }}>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'center', fontWeight: 700 }}>
+                    {toBengaliDigits(row.autoSerial)}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'center', fontWeight: 600 }}>
+                    {row.dateDisplay}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5 }}>
+                    <div style={{ fontWeight: 800, color: '#0f172a' }}>{row.vehicleRegNo}</div>
+                    <div style={{ fontSize: '8px', color: '#1d4ed8', fontWeight: 700 }}>{row.seatCapacityLabel}</div>
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'center', fontWeight: 700 }}>
+                    {row.isNightHold ? '🌙 হ্যাঁ' : 'না'}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'center' }}>{row.upTime}</td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'center' }}>{row.downTime}</td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'center', fontWeight: 700 }}>{row.timeDiffDisplay}</td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, fontWeight: 600 }}>{row.routeMerged}</td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, color: '#1d4ed8', fontWeight: 700 }}>
+                    {row.upSeatsAndFare}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, color: '#1d4ed8', fontWeight: 700 }}>
+                    {row.downSeatsAndFare}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'right', fontWeight: 700, color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(row.combinedSeatFare)}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'right', fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(row.combinedCargoFare)}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'right', fontWeight: 800, color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(row.combinedFare)}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, textAlign: 'right', fontWeight: 800, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(row.totalVehicleRent)}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5, fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{row.distanceKmDisplay}</div>
+                    {fuelTone !== 'NONE' && (
+                      <div style={{ fontWeight: 800, color: fuelColor }}>
+                        {formatSignedFuelLitersDiff(row.fuelLiterDiff)} / {formatSignedFuelCostDiff(row.fuelCostDiff)}
+                      </div>
+                    )}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5 }}>{row.supervisorDisplay}</td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '6px 3px', lineHeight: 1.5 }}>{row.driverDisplay}</td>
+                </tr>
+              );
+            })}
           </tbody>
           <tfoot>
             <tr style={{ backgroundColor: '#e2e8f0', fontWeight: 800 }}>
-              <td colSpan={3} style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 5px', lineHeight: 1.6, textAlign: 'left' }}>
+              <td colSpan={3} style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.5, textAlign: 'left' }}>
                 মোট: {toBengaliDigits(filteredTotals.fullTrips)} টি ট্রিপ
               </td>
-              <td colSpan={6} style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 5px', lineHeight: 1.6, textAlign: 'right' }}>
-                দূরত্ব: {toBengaliDigits(filteredTotals.distance)} কিমি
+              <td colSpan={5} style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.5, textAlign: 'right' }}>
+                সর্বমোট
               </td>
-              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.6 }}>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, color: '#1d4ed8' }}>
                 {toBengaliDigits(filteredTotals.upSeats)} সিট | {formatTaka(filteredTotals.upFare)}
               </td>
-              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.6 }}>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, color: '#1d4ed8' }}>
                 {toBengaliDigits(filteredTotals.downSeats)} সিট | {formatTaka(filteredTotals.downFare)}
               </td>
-              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.6, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, textAlign: 'right', color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
                 {formatTaka(filteredTotals.totalSeatFare)}
               </td>
-              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.6, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, textAlign: 'right', color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
                 {formatTaka(filteredTotals.totalCargoFare)}
               </td>
-              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.6, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, textAlign: 'right', color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
                 {formatTaka(filteredTotals.totalFare)}
+              </td>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, textAlign: 'right', color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
+                {formatTaka(filteredTotals.totalVehicleRent)}
               </td>
               <td
                 style={{
                   borderRight: '1px solid #475569',
                   borderBottom: '1px solid #475569',
-                  padding: '8px 4px',
-                  lineHeight: 1.6,
-                  textAlign: 'right',
+                  padding: '7px 3px',
+                  lineHeight: 1.5,
                   fontVariantNumeric: 'tabular-nums',
-                  color: filteredTotals.fuelDiff > 0 ? '#065f46' : filteredTotals.fuelDiff < 0 ? '#b91c1c' : '#0f172a',
+                  color:
+                    filteredTotals.hasFuelData
+                      ? getFuelDiffTone(filteredTotals.fuelLiterDiff, filteredTotals.fuelDiff) === 'MORE'
+                        ? '#dc2626'
+                        : getFuelDiffTone(filteredTotals.fuelLiterDiff, filteredTotals.fuelDiff) === 'LESS'
+                        ? '#16a34a'
+                        : '#1d4ed8'
+                      : '#0f172a',
                 }}
               >
-                {filteredTotals.hasFuelData ? formatSignedFuelCostDiff(filteredTotals.fuelDiff) : '-'}
+                <div style={{ color: '#0f172a' }}>{toBengaliDigits(filteredTotals.distance)} কিমি</div>
+                {filteredTotals.hasFuelData && (
+                  <div>
+                    {formatSignedFuelLitersDiff(filteredTotals.fuelLiterDiff)} / {formatSignedFuelCostDiff(filteredTotals.fuelDiff)}
+                  </div>
+                )}
               </td>
-              <td colSpan={2} style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 4px', lineHeight: 1.6, textAlign: 'center' }}>
+              <td colSpan={2} style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 3px', lineHeight: 1.5, textAlign: 'center' }}>
                 অডিট সম্পন্ন
               </td>
             </tr>

@@ -19,8 +19,6 @@ import {
   generateBrandAssetsFromBuffer,
   restoreDefaultBrandAssets,
 } from '../brandAssets.ts';
-import { adminAuth } from '../../src/lib/firebase-admin.ts';
-import { getOrCreateFirebaseUser } from '../../src/db/users.ts';
 import {
   createSession,
   destroySession,
@@ -467,125 +465,10 @@ apiRouter.post('/auth/login', (req, res) => {
   });
 });
 
-// Firebase Google Sign-In Verification & Session Exchange
-apiRouter.post('/auth/firebase-login', async (req, res) => {
-  const { idToken, companySlug, companyCode } = req.body || {};
-  if (!idToken || typeof idToken !== 'string') {
-    return res.status(400).json({ error: 'Google/Firebase টোকেন পাওয়া যায়নি।' });
-  }
-
-  let decoded;
-  try {
-    decoded = await adminAuth.verifyIdToken(idToken);
-  } catch (err) {
-    console.error('Firebase ID token verification failed:', err);
-    return res.status(401).json({ error: 'Google লগইন যাচাইকরণ ব্যর্থ হয়েছে। আবার চেষ্টা করুন।' });
-  }
-
-  const uid = decoded.uid;
-  const cleanEmail = decoded.email?.trim().toLowerCase() || '';
-
-  let portalCompany: StoredCompany | undefined;
-  if (companySlug && String(companySlug).trim()) {
-    const rawSlug = String(companySlug).trim();
-    const lowerSlug = rawSlug.toLowerCase();
-    const upperSlug = rawSlug.toUpperCase();
-    portalCompany = db
-      .getCompanies()
-      .find(
-        (c) =>
-          c.slug?.toLowerCase() === lowerSlug ||
-          c.id === rawSlug ||
-          c.companyCode?.toUpperCase() === upperSlug
-      );
-    if (!portalCompany) {
-      return res.status(404).json({ error: 'এই কোম্পানির লগইন পোর্টাল খুঁজে পাওয়া যায়নি।' });
-    }
-  }
-
-  const allUsers = db.getUsers();
-  const matchingUsers = allUsers.filter(
-    (u) =>
-      u.status === 'active' &&
-      (u.uid === uid || (cleanEmail && u.email?.toLowerCase() === cleanEmail))
-  );
-
-  let user: StoredUser | undefined;
-  if (portalCompany) {
-    user = matchingUsers.find((u) => {
-      const counter = u.counterId ? db.getCounters().find((c) => c.id === u.counterId) : undefined;
-      const effectiveCmpId = u.companyId || counter?.companyId;
-      return effectiveCmpId === portalCompany!.id;
-    });
-    if (!user && matchingUsers.some((u) => isSystemDeveloperRole(u))) {
-      return res.status(403).json({
-        error: 'সিস্টেম ডেভেলপার অ্যাকাউন্ট কোম্পানির নিজস্ব পোর্টাল থেকে লগইন করা যাবে না।',
-      });
-    }
-  } else {
-    user = matchingUsers[0];
-  }
-
-  if (!user) {
-    if (cleanEmail) {
-      try {
-        await getOrCreateFirebaseUser(uid, cleanEmail, decoded.name);
-      } catch (err) {
-        console.error('Error registering Firebase user in Cloud SQL:', err);
-      }
-    }
-    return res.status(403).json({
-      error: cleanEmail
-        ? portalCompany
-          ? `"${portalCompany.name}" পোর্টালে আপনার Google ইমেইল (${cleanEmail}) এখনো যুক্ত করা হয়নি। অনুগ্রহ করে কোম্পানির ম্যানেজারকে ইমেইলটি যুক্ত করতে বলুন অথবা আইডি ও পাসওয়ার্ড দিয়ে লগইন করুন।`
-          : `আপনার Google ইমেইল (${cleanEmail}) এখনো কোনো কোম্পানি বা ডেভেলপার অ্যাকাউন্টের সাথে যুক্ত নয়। ডেভেলপার/ম্যানেজার আপনার ইমেইল যুক্ত করলে Google দিয়ে প্রবেশ করতে পারবেন, অথবা আইডি ও পাসওয়ার্ড দিয়ে লগইন করুন।`
-        : 'আপনার Google অ্যাকাউন্টে ইমেইল পাওয়া যায়নি।',
-    });
-  }
-
-  const normalizedRole = normalizeUserRole(user.role, user.companyId, user.loginId);
-  if (portalCompany && normalizedRole === 'system_developer') {
-    return res.status(403).json({
-      error: 'সিস্টেম ডেভেলপার অ্যাকাউন্ট কোম্পানির নিজস্ব পোর্টাল থেকে লগইন করা যাবে না।',
-    });
-  }
-
-  if (user.uid !== uid) {
-    db.linkFirebaseUid(user.id, uid);
-  }
-
-  const sanitizedUser = buildSafeSessionUser(user);
-  const company = sanitizedUser.companyId
-    ? db.getCompanies().find((c) => c.id === sanitizedUser.companyId)
-    : undefined;
-
-  if (!portalCompany && company?.loginConfig?.requireCompanyCodeOnGlobal && normalizedRole !== 'system_developer') {
-    const providedCode = (companyCode || '').toString().trim().toUpperCase();
-    if (!providedCode || providedCode !== (company.companyCode || '').toUpperCase()) {
-      return res.status(401).json({
-        error: 'গ্লোবাল পোর্টাল থেকে প্রবেশের জন্য সঠিক কোম্পানি কোড প্রদান করুন অথবা কোম্পানির নিজস্ব লিংক ব্যবহার করুন।',
-      });
-    }
-  }
-
-  const token = createSession(sanitizedUser);
-
-  db.logAudit({
-    companyId: sanitizedUser.companyId,
-    userId: sanitizedUser.id,
-    userName: sanitizedUser.name,
-    role: sanitizedUser.role,
-    actionType: 'LOGIN',
-    entityType: 'USER',
-    entityId: sanitizedUser.id,
-    details: `${sanitizedUser.name} Google অ্যাকাউন্টের মাধ্যমে সিস্টেমে প্রবেশ করেছেন।`,
-  });
-
-  return res.json({
-    success: true,
-    token,
-    user: sanitizedUser,
-    company: buildSafeCompanyObj(company),
+// Google/Firebase Sign-In disabled for tenant & system security
+apiRouter.post('/auth/firebase-login', (_req, res) => {
+  return res.status(403).json({
+    error: 'নিরাপত্তার স্বার্থে Google অ্যাকাউন্ট দিয়ে লগইন বন্ধ করা হয়েছে। শুধুমাত্র নির্ধারিত লগইন আইডি ও পাসওয়ার্ড/পিন দিয়ে প্রবেশ করুন।',
   });
 });
 
@@ -1342,18 +1225,24 @@ apiRouter.post(
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী গাড়ি যুক্ত করতে পারেন।' });
     }
     const { regNo, seatCapacity, hasEngineCoverSeats, ownerName, ownerPhone, driverName, model, notes } = req.body;
-    if (!regNo || !regNo.trim()) {
+    if (!regNo || !String(regNo).trim()) {
       return res.status(400).json({ error: 'গাড়ির নম্বর আবশ্যক।' });
     }
-    if (!ownerName || !ownerName.trim()) {
-      return res.status(400).json({ error: 'গাড়ির মালিকের নাম আবশ্যক।' });
+    if (!ownerName || !String(ownerName).trim()) {
+      return res.status(400).json({ error: 'শেয়ারহোল্ডারের নাম আবশ্যক।' });
     }
 
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
-    const cleanReg = regNo.trim();
-    const existing = db.getVehicles(companyId).find((v) => v.regNo.toLowerCase() === cleanReg.toLowerCase());
-    if (existing) {
-      return res.status(400).json({ error: 'এই গাড়ি নম্বরটি ইতিমধ্যেই নিবন্ধিত রয়েছে।' });
+    const parsedRegs = Array.from(
+      new Set(
+        String(regNo)
+          .split(/[,،\n]+/)
+          .map((r) => r.trim())
+          .filter(Boolean)
+      )
+    );
+    if (parsedRegs.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি সঠিক গাড়ির নম্বর লিখুন।' });
     }
 
     if (seatCapacity !== undefined && !isValidSeatCapacity(seatCapacity)) {
@@ -1362,22 +1251,48 @@ apiRouter.post(
     const capacity: SeatCapacity = normalizeSeatCapacity(seatCapacity, 42);
     const engineCover = supportsEngineCover(capacity) ? Boolean(hasEngineCoverSeats) : false;
 
-    const newVehicle: Vehicle = {
-      id: `veh-${Date.now()}`,
-      companyId,
-      regNo: cleanReg,
-      seatCapacity: capacity,
-      hasEngineCoverSeats: engineCover,
-      ownerName: ownerName.trim(),
-      ownerPhone: ownerPhone?.trim() || '',
-      driverName: driverName?.trim() || '',
-      model: model?.trim() || '',
-      status: 'active',
-      notes: notes?.trim() || '',
-      createdAt: new Date().toISOString(),
-    };
+    const existingRegs = new Set(
+      db.getVehicles(companyId).map((v) => v.regNo.trim().toLowerCase())
+    );
 
-    db.getVehicles().push(newVehicle);
+    const created: Vehicle[] = [];
+    const skippedRegs: string[] = [];
+    const baseTs = Date.now();
+    const nowIso = new Date().toISOString();
+
+    parsedRegs.forEach((cleanReg, idx) => {
+      if (existingRegs.has(cleanReg.toLowerCase())) {
+        skippedRegs.push(cleanReg);
+        return;
+      }
+      existingRegs.add(cleanReg.toLowerCase());
+      const newVehicle: Vehicle = {
+        id: `veh-${baseTs}-${idx}-${Math.floor(Math.random() * 1000)}`,
+        companyId,
+        regNo: cleanReg,
+        seatCapacity: capacity,
+        hasEngineCoverSeats: engineCover,
+        ownerName: String(ownerName).trim(),
+        ownerPhone: ownerPhone ? String(ownerPhone).trim() : '',
+        driverName: driverName ? String(driverName).trim() : '',
+        model: model ? String(model).trim() : '',
+        status: 'active',
+        notes: notes ? String(notes).trim() : '',
+        createdAt: nowIso,
+      };
+      db.getVehicles().push(newVehicle);
+      created.push(newVehicle);
+    });
+
+    if (created.length === 0) {
+      return res.status(400).json({
+        error:
+          skippedRegs.length === 1
+            ? `গাড়ি নম্বর "${skippedRegs[0]}" ইতিমধ্যেই নিবন্ধিত রয়েছে।`
+            : 'প্রদত্ত সকল গাড়ি নম্বর ইতিমধ্যেই নিবন্ধিত রয়েছে।',
+      });
+    }
+
     db.save();
 
     db.logAudit({
@@ -1386,11 +1301,20 @@ apiRouter.post(
       role: req.user!.role,
       actionType: 'CREATE_VEHICLE',
       entityType: 'VEHICLE',
-      entityId: newVehicle.id,
-      details: `নতুন গাড়ি "${newVehicle.regNo}" (${newVehicle.seatCapacity} সিট${engineCover ? ' + ৬ ইঞ্জিন কাভার সিট' : ''}, মালিক: ${newVehicle.ownerName}${newVehicle.driverName ? `, ড্রাইভার: ${newVehicle.driverName}` : ''}) যুক্ত করা হয়েছে।`,
+      entityId: created[0].id,
+      details:
+        created.length === 1
+          ? `নতুন গাড়ি "${created[0].regNo}" (${created[0].seatCapacity} সিট${engineCover ? ' + ৬ ইঞ্জিন কাভার সিট' : ''}, শেয়ারহোল্ডার: ${created[0].ownerName}${created[0].driverName ? `, ড্রাইভার: ${created[0].driverName}` : ''}) যুক্ত করা হয়েছে।`
+          : `শেয়ারহোল্ডার "${created[0].ownerName}" এর অধীনে একসাথে ${created.length}টি গাড়ি (${created.map((v) => v.regNo).join(', ')}) যুক্ত করা হয়েছে।`,
     });
 
-    res.json({ success: true, vehicle: newVehicle });
+    res.json({
+      success: true,
+      vehicle: created[0],
+      vehicles: created,
+      createdCount: created.length,
+      skippedRegs,
+    });
   }
 );
 
@@ -1988,6 +1912,7 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
     return {
       ...s,
       routeNumber: s.routeNumber ?? linkedRoute?.routeNumber,
+      vehicleRent: s.vehicleRent ?? linkedRoute?.baseFare ?? 0,
       totalSeatCollection: col.seatCollection,
       totalCargoCollection: col.cargoCollection,
       totalCollection: col.totalCollection,
@@ -2076,14 +2001,15 @@ apiRouter.post(
           destination: direction === 'UP' ? 'ঢাকা' : 'টার্মিনাল',
           intermediateStops: [],
           direction: direction as 'UP' | 'DOWN',
-          baseFare: 550,
+          baseFare: 0,
           status: 'active',
           createdAt: new Date().toISOString(),
         };
       }
     }
 
-    const effectiveFare = fare && Number(fare) > 0 ? Number(fare) : (route.baseFare || 550);
+    const effectiveFare = fare && Number(fare) > 0 ? Number(fare) : 0;
+    const vehicleRent = Number(route.baseFare || 0);
 
     // Check existing trips for this vehicle on this operational date
     const existingTripsForVehicle = db
@@ -2166,6 +2092,7 @@ apiRouter.post(
       driver: driver ? driver.trim() : (parentTrip?.driver || ''),
       direction: direction as 'UP' | 'DOWN',
       fare: effectiveFare,
+      vehicleRent,
       isNightHold: Boolean(isNightHold),
       nightHoldNextDate,
       status: 'scheduled',
@@ -2198,7 +2125,7 @@ apiRouter.post(
       entityType: 'SCHEDULE',
       entityId: newSchedule.id,
       tripIdAffected: newSchedule.id,
-      details: `নতুন ${direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} (${newSchedule.tripNo}) তৈরি করা হয়েছে। গাড়ি: ${vehicle.regNo}${tripSequenceLabel ? ` (${tripSequenceLabel})` : ''}, সময়: ${departureTime}, ভাড়া: ৳${fare}`,
+      details: `নতুন ${direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} (${newSchedule.tripNo}) তৈরি করা হয়েছে। গাড়ি: ${vehicle.regNo}${tripSequenceLabel ? ` (${tripSequenceLabel})` : ''}, সময়: ${departureTime}, গাড়ি ভাড়া: ৳${vehicleRent}`,
       newValues: newSchedule,
     });
 
@@ -2316,7 +2243,8 @@ apiRouter.post(
         supervisorPhone: src.supervisorPhone || '',
         driver: src.driver || '',
         direction: 'UP',
-        fare: src.fare,
+        fare: 0,
+        vehicleRent: Number(linkedRoute?.baseFare ?? src.vehicleRent ?? 0),
         isNightHold: Boolean(src.isNightHold),
         nightHoldNextDate,
         status: 'scheduled',
@@ -2537,6 +2465,7 @@ apiRouter.put(
         schedule.routeId = rt.id;
         schedule.routeNumber = rt.routeNumber;
         schedule.routeName = rt.name;
+        schedule.vehicleRent = Number(rt.baseFare || 0);
       }
     }
 
@@ -2802,6 +2731,9 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
     totalSeatCollection: number;
     totalCargoCollection: number;
     combinedCollection: number;
+    upVehicleRent: number;
+    downVehicleRent: number;
+    totalVehicleRent: number;
     isNightHoldMatch: boolean;
     reconciliationStatus: 'reconciled' | 'ready' | 'incomplete';
     existingReconciliation?: Reconciliation;
@@ -2867,6 +2799,9 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
       const downRoute = downTrip ? routes.find((r) => r.id === downTrip.routeId) : undefined;
       const upDist = upRoute?.distanceKm || 75;
       const downDist = downRoute?.distanceKm || 75;
+      const upVehicleRent = upTrip ? Number(upTrip.vehicleRent ?? upRoute?.baseFare ?? 0) : 0;
+      const downVehicleRent = downTrip ? Number(downTrip.vehicleRent ?? downRoute?.baseFare ?? 0) : 0;
+      const totalVehicleRent = upVehicleRent + downVehicleRent;
 
       pairs.push({
         vehicleId: veh.id,
@@ -2890,6 +2825,9 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
         totalSeatCollection,
         totalCargoCollection,
         combinedCollection,
+        upVehicleRent,
+        downVehicleRent,
+        totalVehicleRent,
         isNightHoldMatch: Boolean(upTrip && upTrip.date !== targetDate),
         reconciliationStatus: status,
         existingReconciliation: existing,
@@ -2953,6 +2891,13 @@ apiRouter.post(
       combinedRoute = upTrip?.routeName || downTrip?.routeName || 'রুট';
     }
 
+    const routesList = db.getRoutes(companyId);
+    const upRouteObj = upTrip ? routesList.find((r) => r.id === upTrip.routeId) : undefined;
+    const downRouteObj = downTrip ? routesList.find((r) => r.id === downTrip.routeId) : undefined;
+    const upVehicleRent = upTrip ? Number(upTrip.vehicleRent ?? upRouteObj?.baseFare ?? 0) : 0;
+    const downVehicleRent = downTrip ? Number(downTrip.vehicleRent ?? downRouteObj?.baseFare ?? 0) : 0;
+    const totalVehicleRent = upVehicleRent + downVehicleRent;
+
     const newRecon: Reconciliation = {
       id: `rec-${Date.now()}`,
       companyId,
@@ -2976,6 +2921,9 @@ apiRouter.post(
       totalSeatCollection,
       totalCargoCollection,
       combinedCollection,
+      upVehicleRent,
+      downVehicleRent,
+      totalVehicleRent,
       status: 'completed',
       isNightHoldMatch: Boolean(upTrip && upTrip.date !== operationalDate),
       notes: notes?.trim() || '',
@@ -3076,6 +3024,13 @@ apiRouter.post(
         }
         const combinedRoute = `${upTrip.routeName} + ${downTrip.routeName} = ${fullChain.join(' - ')} (১টি পূর্ণাঙ্গ ট্রিপ)`;
 
+        const routesList = db.getRoutes(companyId);
+        const upRouteObj = routesList.find((r) => r.id === upTrip.routeId);
+        const downRouteObj = routesList.find((r) => r.id === downTrip.routeId);
+        const upVehicleRent = Number(upTrip.vehicleRent ?? upRouteObj?.baseFare ?? 0);
+        const downVehicleRent = Number(downTrip.vehicleRent ?? downRouteObj?.baseFare ?? 0);
+        const totalVehicleRent = upVehicleRent + downVehicleRent;
+
         const newRecon: Reconciliation = {
           id: `rec-${Date.now()}-${createdCount}`,
           companyId,
@@ -3099,6 +3054,9 @@ apiRouter.post(
           totalSeatCollection,
           totalCargoCollection,
           combinedCollection,
+          upVehicleRent,
+          downVehicleRent,
+          totalVehicleRent,
           status: 'completed',
           isNightHoldMatch: Boolean(upTrip.date !== operationalDate),
           notes: 'এক ক্লিকে সকল ট্রিপ সমন্বয় সম্পন্ন',
@@ -3982,7 +3940,7 @@ apiRouter.delete(
 
 apiRouter.get('/sync/status', (_req, res) => {
   res.json({
-    isEmptyFreshState: db.isEmptyFreshState(),
+    isEmptyFreshState: db.isSqlBacked() ? false : db.isEmptyFreshState(),
     deletedCompanyIds: db.getDeletedCompanyIds(),
   });
 });
@@ -4006,11 +3964,12 @@ apiRouter.post('/sync/rehydrate', (req, res) => {
   const authHeader = req.headers.authorization;
   const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : undefined;
   const verifiedPayload = verifySignedTokenPayload(token);
-  const isFresh = db.isEmptyFreshState();
+  const isFresh = db.isSqlBacked() ? false : db.isEmptyFreshState();
+  const isDevToken = Boolean(verifiedPayload && verifiedPayload.role === 'system_developer' && !verifiedPayload.cid);
 
-  // Security check: Only allow rehydration when server is fresh/empty OR caller has a valid HMAC-signed session token
-  if (!isFresh && !verifiedPayload) {
-    return res.status(401).json({ error: 'অবৈধ বা অনুমোদনহীন সিঙ্ক অনুরোধ।' });
+  // Security check: Only allow rehydration when non-SQL server is fresh OR caller is authenticated system_developer
+  if (!isFresh && !isDevToken) {
+    return res.status(403).json({ error: 'অননুমোদিত সিঙ্ক অনুরোধ বাতিল করা হয়েছে।' });
   }
 
   const vault = req.body?.vault || req.body;

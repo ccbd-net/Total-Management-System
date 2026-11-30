@@ -32,7 +32,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   counters: 'কাউন্টার ব্যবস্থাপনা',
   vehicles: 'গাড়ি ব্যবস্থাপনা',
   routes: 'রুট ব্যবস্থাপনা',
-  users: 'ইউজার ও সুপারভাইজার',
+  users: 'ইউজার ব্যবস্থাপনা',
   database: 'ডাটাবেইজ — ট্রিপ ও রুট সমন্বয় রেকর্ড',
   settings: 'সিস্টেম সেটিংস',
 };
@@ -50,6 +50,7 @@ function MainLayout() {
     return 'dashboard';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [usersSubTab, setUsersSubTab] = useState<'users' | 'supervisors' | 'drivers'>('users');
 
   React.useEffect(() => {
     if (user?.company?.slug) {
@@ -154,7 +155,7 @@ function MainLayout() {
       case 'routes':
         return <RoutesPage />;
       case 'users':
-        return <UsersPage />;
+        return <UsersPage subTab={usersSubTab} onSubTabChange={setUsersSubTab} />;
       case 'database':
         return <DatabasePage />;
       case 'settings':
@@ -170,6 +171,8 @@ function MainLayout() {
       <Sidebar
         currentTab={effectiveTab}
         onSelectTab={setCurrentTab}
+        usersSubTab={usersSubTab}
+        onSelectUsersSubTab={setUsersSubTab}
         isOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />

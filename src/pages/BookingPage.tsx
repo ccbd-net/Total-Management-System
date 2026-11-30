@@ -154,7 +154,7 @@ export const BookingPage: React.FC = () => {
       setCheckerCounterInput(
         currentSchedule.checkerCounterSeats !== undefined
           ? String(currentSchedule.checkerCounterSeats)
-          : ''
+          : String(currentSchedule.totalBookedSeats || 0)
       );
       setCheckerRoadInput(
         currentSchedule.checkerRoadSeats !== undefined
@@ -165,7 +165,12 @@ export const BookingPage: React.FC = () => {
       setCheckerCounterInput('');
       setCheckerRoadInput('');
     }
-  }, [currentSchedule?.id, currentSchedule?.checkerCounterSeats, currentSchedule?.checkerRoadSeats]);
+  }, [
+    currentSchedule?.id,
+    currentSchedule?.checkerCounterSeats,
+    currentSchedule?.checkerRoadSeats,
+    currentSchedule?.totalBookedSeats,
+  ]);
 
   // Real-time synchronization across pages and tabs
   useDataSync(
@@ -559,7 +564,7 @@ export const BookingPage: React.FC = () => {
                     )}
                   </div>
                   <p className="text-xs text-slate-500">
-                    {currentSchedule.vehicleOwnerName ? `মালিক: ${currentSchedule.vehicleOwnerName} | ` : ''}
+                    {currentSchedule.vehicleOwnerName ? `শেয়ারহোল্ডার: ${currentSchedule.vehicleOwnerName} | ` : ''}
                     {toBengaliDigits(currentSchedule.seatCapacity)} সিট
                     {currentSchedule.hasEngineCoverSeats && supportsEngineCover(currentSchedule.seatCapacity)
                       ? ' + ৬ ইঞ্জিন'
@@ -575,83 +580,102 @@ export const BookingPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Checker Role Panel: Counter Booking & Road Booking Manual Count above Seat Plan */}
-              {canEditCheckerCounts && (
-                <form
-                  onSubmit={handleSaveCheckerCounts}
-                  className="w-full mb-4 p-3 bg-[#f8fafc] rounded-xl border border-[#bfdbfe] space-y-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-extrabold text-[#1e3a8a]">
-                      চেকার যাত্রী হিসাব · {currentSchedule.vehicleRegNo} (
-                      {currentSchedule.direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'})
+              {/* Checker Role Panel: Total Seats, Counter Booking Sum, Road Booking & Remaining Formula */}
+              {canEditCheckerCounts && (() => {
+                const effectiveTotalSeats = getEffectiveSeatCapacity(
+                  currentSchedule.seatCapacity,
+                  currentSchedule.hasEngineCoverSeats
+                );
+                const counterVal = Math.max(
+                  0,
+                  Number(checkerCounterInput !== '' ? checkerCounterInput : currentSchedule.totalBookedSeats || 0) || 0
+                );
+                const roadVal = Math.max(0, Number(checkerRoadInput || 0) || 0);
+                const remainingSeats = effectiveTotalSeats - (counterVal + roadVal);
+
+                return (
+                  <form
+                    onSubmit={handleSaveCheckerCounts}
+                    className="w-full mb-4 p-3 bg-[#f8fafc] rounded-xl border border-[#bfdbfe] space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-extrabold text-[#1e3a8a]">
+                        চেকার হিসাব · {currentSchedule.vehicleRegNo} (
+                        {currentSchedule.direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'})
+                      </div>
+                      <div className="px-2 py-0.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] text-[11px] font-black text-[#1d4ed8] tabular-nums">
+                        গাড়ির মোট সিট: {toBengaliDigits(effectiveTotalSeats)} টি
+                        {currentSchedule.hasEngineCoverSeats ? ' (ইঞ্জিন কাভারসহ)' : ''}
+                      </div>
                     </div>
-                    {(currentSchedule.checkerCounterSeats !== undefined ||
-                      currentSchedule.checkerRoadSeats !== undefined) && (
-                      <div className="text-[11px] font-bold text-[#1d4ed8] tabular-nums">
-                        জমাকৃত: কাউন্টার {toBengaliDigits(currentSchedule.checkerCounterSeats || 0)} · রোড{' '}
-                        {toBengaliDigits(currentSchedule.checkerRoadSeats || 0)} (মোট{' '}
-                        {toBengaliDigits(
-                          (currentSchedule.checkerCounterSeats || 0) +
-                            (currentSchedule.checkerRoadSeats || 0)
-                        )}{' '}
-                        জন)
+
+                    {checkerErrorMsg && (
+                      <div className="p-2 bg-red-50 border border-red-200 rounded-lg text-[11px] font-bold text-red-700">
+                        {checkerErrorMsg}
                       </div>
                     )}
-                  </div>
+                    {checkerSuccessMsg && (
+                      <div className="p-2 bg-[#eff6ff] border border-[#93c5fd] rounded-lg text-[11px] font-bold text-[#1e3a8a]">
+                        {checkerSuccessMsg}
+                      </div>
+                    )}
 
-                  {checkerErrorMsg && (
-                    <div className="p-2 bg-red-50 border border-red-200 rounded-lg text-[11px] font-bold text-red-700">
-                      {checkerErrorMsg}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                      <div className="sm:col-span-4">
+                        <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                          কাউন্টার বুকিং (সকল কাউন্টার)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="200"
+                          value={checkerCounterInput}
+                          onChange={(e) => setCheckerCounterInput(e.target.value)}
+                          placeholder={String(currentSchedule.totalBookedSeats || 0)}
+                          className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                          রোড বুকিং (ম্যানুয়াল)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="200"
+                          value={checkerRoadInput}
+                          onChange={(e) => setCheckerRoadInput(e.target.value)}
+                          placeholder="০"
+                          className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <button
+                          type="submit"
+                          disabled={checkerSaving}
+                          className="w-full min-h-[38px] px-3 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {checkerSaving ? 'জমা হচ্ছে...' : 'সাবমিট করুন'}
+                        </button>
+                      </div>
                     </div>
-                  )}
-                  {checkerSuccessMsg && (
-                    <div className="p-2 bg-[#eff6ff] border border-[#93c5fd] rounded-lg text-[11px] font-bold text-[#1e3a8a]">
-                      {checkerSuccessMsg}
-                    </div>
-                  )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                    <div className="sm:col-span-4">
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        কাউন্টার বুকিং (জন)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="200"
-                        value={checkerCounterInput}
-                        onChange={(e) => setCheckerCounterInput(e.target.value)}
-                        placeholder="যেমন: 32"
-                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
-                      />
+                    <div
+                      className={`px-3 py-2 rounded-lg border text-xs font-extrabold tabular-nums flex flex-wrap items-center justify-between gap-2 ${
+                        remainingSeats < 0
+                          ? 'bg-red-50 border-red-200 text-red-700'
+                          : 'bg-white border-[#bfdbfe] text-[#1e3a8a]'
+                      }`}
+                    >
+                      <span>বুকিং বাকি:</span>
+                      <span>
+                        {toBengaliDigits(effectiveTotalSeats)} - ({toBengaliDigits(counterVal)} +{' '}
+                        {toBengaliDigits(roadVal)}) = {toBengaliDigits(remainingSeats)} সিট বুকিং বাকি
+                      </span>
                     </div>
-                    <div className="sm:col-span-4">
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        রোড বুকিং (জন)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="200"
-                        value={checkerRoadInput}
-                        onChange={(e) => setCheckerRoadInput(e.target.value)}
-                        placeholder="যেমন: 14"
-                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
-                      />
-                    </div>
-                    <div className="sm:col-span-4">
-                      <button
-                        type="submit"
-                        disabled={checkerSaving}
-                        className="w-full min-h-[38px] px-3 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        {checkerSaving ? 'জমা হচ্ছে...' : 'সাবমিট করুন'}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              )}
+                  </form>
+                );
+              })()}
 
               <SeatMap
                 seatCapacity={currentSchedule.seatCapacity}
@@ -800,30 +824,17 @@ export const BookingPage: React.FC = () => {
                           placeholder={
                             selectedSeats.length === 0
                               ? 'সিট নিলে চালু হবে'
-                              : `যেমন: ${selectedSeats.length * (currentSchedule.fare || 550)}`
+                              : 'সিট ভাড়া লিখুন'
                           }
                           className="w-full pl-8 pr-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-sm font-bold text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none disabled:opacity-60 disabled:cursor-not-allowed tabular-nums"
                         />
                       </div>
 
-                      {currentSchedule.fare > 0 && selectedSeats.length > 0 && (
-                        <div className="flex items-center justify-between gap-2 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const refFare = currentSchedule.fare * selectedSeats.length;
-                              setManualFare(String(refFare));
-                            }}
-                            className="px-2.5 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1e3a8a] border border-[#bfdbfe] rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
-                            title="রেফারেন্স বেস ভাড়া স্বয়ংক্রিয়ভাবে ইনপুট বক্সে বসান"
-                          >
-                            রেফারেন্স: {formatTaka(currentSchedule.fare * selectedSeats.length)}
-                          </button>
-                          {manualFare !== '' && (
-                            <span className="text-[11px] text-slate-600 tabular-nums">
-                              গড়: <strong className="text-[#1d4ed8]">{formatTaka(Math.round(parsedSeatFare / selectedSeats.length))}</strong>
-                            </span>
-                          )}
+                      {selectedSeats.length > 0 && manualFare !== '' && (
+                        <div className="flex items-center justify-end gap-2 pt-0.5">
+                          <span className="text-[11px] text-slate-600 tabular-nums">
+                            গড়: <strong className="text-[#1d4ed8]">{formatTaka(Math.round(parsedSeatFare / selectedSeats.length))}</strong>
+                          </span>
                         </div>
                       )}
                     </div>

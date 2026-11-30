@@ -138,6 +138,9 @@ export const ReconciliationPage: React.FC = () => {
       'সিট ভাড়া আদায় (৳)',
       'মালের ভাড়া (৳)',
       'মোট টাকা (সিট+মাল) (৳)',
+      'আপ গাড়ি ভাড়া (৳)',
+      'ডাউন গাড়ি ভাড়া (৳)',
+      'মোট গাড়ি ভাড়া (৳)',
       'সুপারভাইজার',
       'ড্রাইভার',
     ];
@@ -162,6 +165,9 @@ export const ReconciliationPage: React.FC = () => {
         pf.totalSeat,
         pf.totalCargo,
         pf.combinedTotal,
+        pf.upRent,
+        pf.downRent,
+        pf.totalRent,
         `"${p.supervisor || ''}"`,
         `"${p.driver || p.upTrip?.driver || p.downTrip?.driver || '-'}"`,
       ].join(',');
@@ -198,13 +204,30 @@ export const ReconciliationPage: React.FC = () => {
     const totalSeat = upSeat + downSeat;
     const totalCargo = upCargo + downCargo;
     const combinedTotal = totalSeat + totalCargo;
-    return { upSeat, upCargo, upTotal: upSeat + upCargo, downSeat, downCargo, downTotal: downSeat + downCargo, totalSeat, totalCargo, combinedTotal };
+    const upRent = Number(p.upVehicleRent ?? p.existingReconciliation?.upVehicleRent ?? p.upTrip?.vehicleRent ?? 0);
+    const downRent = Number(p.downVehicleRent ?? p.existingReconciliation?.downVehicleRent ?? p.downTrip?.vehicleRent ?? 0);
+    const totalRent = Number(p.totalVehicleRent ?? p.existingReconciliation?.totalVehicleRent ?? (upRent + downRent));
+    return {
+      upSeat,
+      upCargo,
+      upTotal: upSeat + upCargo,
+      downSeat,
+      downCargo,
+      downTotal: downSeat + downCargo,
+      totalSeat,
+      totalCargo,
+      combinedTotal,
+      upRent,
+      downRent,
+      totalRent,
+    };
   };
 
   // Grand totals & status counts
   const totalSeatCollection = pairs.reduce((sum, p) => sum + getPairFares(p).totalSeat, 0);
   const totalCargoCollection = pairs.reduce((sum, p) => sum + getPairFares(p).totalCargo, 0);
   const totalCombinedCollection = totalSeatCollection + totalCargoCollection;
+  const totalAllVehicleRent = pairs.reduce((sum, p) => sum + getPairFares(p).totalRent, 0);
   const totalUpCollection = pairs.reduce((sum, p) => sum + getPairFares(p).upTotal, 0);
   const totalDownCollection = pairs.reduce((sum, p) => sum + getPairFares(p).downTotal, 0);
   const reconciledCount = pairs.filter((p) => p.reconciliationStatus === 'reconciled').length;
@@ -286,7 +309,7 @@ export const ReconciliationPage: React.FC = () => {
 
       const routeLine = combineRouteNames(p.upRouteName, p.downRouteName);
       entry.customLines?.push(
-        `${p.vehicleRegNo}: ${routeLine} | আপ: ${p.upTrip?.departureTime ? formatTime12Hour(p.upTrip.departureTime) : '-'}, ডাউন: ${p.downTrip?.departureTime ? formatTime12Hour(p.downTrip.departureTime) : '-'} (${formatTaka(pf.combinedTotal)})`
+        `${p.vehicleRegNo}: ${routeLine} | আদায়: ${formatTaka(pf.combinedTotal)} | গাড়ি ভাড়া: ${formatTaka(pf.totalRent)} (আপ ${formatTaka(pf.upRent)} + ডাঃ ${formatTaka(pf.downRent)})`
       );
 
       const fuelSum = fuelByReg.get(normalizeRegNo(p.vehicleRegNo));
@@ -403,19 +426,20 @@ export const ReconciliationPage: React.FC = () => {
           }}
         >
           <colgroup>
-            <col style={{ width: '3.5%' }} />
-            <col style={{ width: '6.5%' }} />
-            <col style={{ width: '7.5%' }} />
+            <col style={{ width: '3.2%' }} />
+            <col style={{ width: '6%' }} />
             <col style={{ width: '7%' }} />
-            <col style={{ width: '9%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '14.5%' }} />
-            <col style={{ width: '9%' }} />
-            <col style={{ width: '7.5%' }} />
-            <col style={{ width: '7%' }} />
+            <col style={{ width: '6.8%' }} />
             <col style={{ width: '8.5%' }} />
             <col style={{ width: '6.5%' }} />
+            <col style={{ width: '13.5%' }} />
+            <col style={{ width: '8.5%' }} />
+            <col style={{ width: '6.8%' }} />
             <col style={{ width: '6.5%' }} />
+            <col style={{ width: '7.5%' }} />
+            <col style={{ width: '7.2%' }} />
+            <col style={{ width: '6%' }} />
+            <col style={{ width: '6%' }} />
           </colgroup>
           <thead>
             <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a', textAlign: 'center', fontWeight: 800 }}>
@@ -430,6 +454,7 @@ export const ReconciliationPage: React.FC = () => {
               <th style={{ ...headerCellStyle, textAlign: 'right' }}>সিট ভাড়া</th>
               <th style={{ ...headerCellStyle, textAlign: 'right' }}>মালের ভাড়া</th>
               <th style={{ ...headerCellStyle, textAlign: 'right' }}>মোট টাকা</th>
+              <th style={{ ...headerCellStyle, textAlign: 'right' }}>গাড়ি ভাড়া</th>
               <th style={headerCellStyle}>সুপারভাইজার</th>
               <th style={headerCellStyle}>ড্রাইভার</th>
             </tr>
@@ -448,7 +473,7 @@ export const ReconciliationPage: React.FC = () => {
               return (
                 <tr
                   key={p.vehicleId}
-                  style={{ backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff', color: '#0f172a' }}
+                  style={{ backgroundColor: idx % 2 === 1 ? '#f1f5f9' : '#ffffff', color: '#0f172a' }}
                 >
                   <td style={{ ...cellBorderStyle, textAlign: 'center', fontWeight: 700 }}>
                     {toBengaliDigits(idx + 1)}
@@ -466,16 +491,16 @@ export const ReconciliationPage: React.FC = () => {
                         padding: '3px 6px',
                         lineHeight: 1.4,
                         borderRadius: '4px',
-                        backgroundColor: p.isNightHoldMatch ? '#f3e8ff' : '#f1f5f9',
-                        color: p.isNightHoldMatch ? '#581c87' : '#334155',
+                        backgroundColor: p.isNightHoldMatch ? '#eff6ff' : '#f1f5f9',
+                        color: p.isNightHoldMatch ? '#1e3a8a' : '#334155',
                       }}
                     >
-                      {p.isNightHoldMatch ? 'নাইট হোল্ড' : 'রেগুলার'}
+                      {p.isNightHoldMatch ? '🌙 নাইট হোল্ড' : 'রেগুলার'}
                     </span>
                   </td>
                   <td style={{ ...cellBorderStyle, fontWeight: 700 }}>
                     <div style={{ color: '#1e3a8a', marginBottom: '2px' }}>আপ: {upTime}</div>
-                    <div style={{ color: '#064e3b' }}>ডা: {downTime}</div>
+                    <div style={{ color: '#16a34a' }}>ডা: {downTime}</div>
                   </td>
                   <td style={{ ...cellBorderStyle, textAlign: 'center', fontWeight: 700 }}>
                     {timeDiff}
@@ -486,14 +511,20 @@ export const ReconciliationPage: React.FC = () => {
                   <td style={{ ...cellBorderStyle, textAlign: 'center', fontWeight: 700 }}>
                     {toBengaliDigits(upDist)}+{toBengaliDigits(downDist)}={toBengaliDigits(totalKm)}
                   </td>
-                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 700, color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
                     {formatTaka(pf.totalSeat)}
                   </td>
-                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
                     {formatTaka(pf.totalCargo)}
                   </td>
-                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 800, color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
                     {formatTaka(pf.combinedTotal)}
+                  </td>
+                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
+                    <div>{formatTaka(pf.totalRent)}</div>
+                    <div style={{ fontSize: '8.5px', color: '#475569', fontWeight: 600 }}>
+                      {formatTaka(pf.upRent)}+{formatTaka(pf.downRent)}
+                    </div>
                   </td>
                   <td style={{ ...cellBorderStyle, fontWeight: 600 }}>
                     {p.supervisor || '-'}
@@ -508,7 +539,7 @@ export const ReconciliationPage: React.FC = () => {
             {pairs.length === 0 && (
               <tr>
                 <td
-                  colSpan={13}
+                  colSpan={14}
                   style={{
                     ...cellBorderStyle,
                     padding: '18px',
@@ -526,16 +557,19 @@ export const ReconciliationPage: React.FC = () => {
             <tfoot>
               <tr style={{ backgroundColor: '#e2e8f0', fontWeight: 800, color: '#0f172a' }}>
                 <td colSpan={8} style={{ ...cellBorderStyle, padding: '8px 6px', textAlign: 'right', backgroundColor: '#e2e8f0' }}>
-                  সর্বমোট আদায় (সিট + মাল):
+                  সর্বমোট আদায় ও গাড়ি ভাড়া:
                 </td>
-                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#16a34a', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
                   {formatTaka(totalSeatCollection)}
                 </td>
-                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
                   {formatTaka(totalCargoCollection)}
                 </td>
-                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#16a34a', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
                   {formatTaka(totalCombinedCollection)}
+                </td>
+                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                  {formatTaka(totalAllVehicleRent)}
                 </td>
                 <td colSpan={2} style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'center', backgroundColor: '#e2e8f0' }}>
                   মোট: {toBengaliDigits(pairs.length)} টি ট্রিপ
@@ -650,11 +684,11 @@ export const ReconciliationPage: React.FC = () => {
               মোট কম্বাইন্ড আদায় (সিট + মাল)
             </div>
             <div className="px-3 py-1.5">
-              <div className="text-sm sm:text-base font-black text-[#1d4ed8] tabular-nums">
+              <div className="text-sm sm:text-base font-black text-[#16a34a] tabular-nums">
                 {formatTaka(totalCombinedCollection)}
               </div>
               <div className="text-[10px] text-slate-600 font-semibold tabular-nums">
-                সিট: {formatTaka(totalSeatCollection)} · মাল: {formatTaka(totalCargoCollection)}
+                সিট: {formatTaka(totalSeatCollection)} · মাল: {formatTaka(totalCargoCollection)} · গাড়ি ভাড়া: <strong className="text-[#1d4ed8]">{formatTaka(totalAllVehicleRent)}</strong>
               </div>
             </div>
           </div>
@@ -785,6 +819,7 @@ export const ReconciliationPage: React.FC = () => {
                   <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">সিট ভাড়া</th>
                   <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">মালের ভাড়া</th>
                   <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">মোট টাকা</th>
+                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
                   <th className="py-3 px-4 font-bold text-center border-r border-blue-600/60">স্ট্যাটাস</th>
                   <th className="py-3 px-4 font-bold text-right">অ্যাকশন</th>
                 </tr>
@@ -856,22 +891,32 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Seat Fare */}
-                      <td className="py-3 px-3 text-right font-bold text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-3 px-3 text-right font-bold text-[#16a34a] tabular-nums whitespace-nowrap border-r border-slate-200">
                         {formatTaka(pf.totalSeat)}
                       </td>
 
                       {/* Cargo Fare */}
-                      <td className="py-3 px-3 text-right font-bold text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-3 px-3 text-right font-bold text-[#1d4ed8] tabular-nums whitespace-nowrap border-r border-slate-200">
                         {formatTaka(pf.totalCargo)}
                       </td>
 
                       {/* Combined Total */}
                       <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
-                        <div className="text-sm font-black text-[#1d4ed8]">
+                        <div className="text-sm font-black text-[#16a34a]">
                           {formatTaka(pf.combinedTotal)}
                         </div>
                         <div className="text-[10px] text-slate-500">
                           ({formatTaka(pf.upTotal)} + {formatTaka(pf.downTotal)})
+                        </div>
+                      </td>
+
+                      {/* Vehicle Rent UP + DOWN */}
+                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                        <div className="text-sm font-black text-[#1d4ed8]">
+                          {formatTaka(pf.totalRent)}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          আপ {formatTaka(pf.upRent)} + ডাঃ {formatTaka(pf.downRent)}
                         </div>
                       </td>
 
@@ -925,17 +970,20 @@ export const ReconciliationPage: React.FC = () => {
                   <td colSpan={3} className="py-2.5 px-4 text-right border-r border-[#bfdbfe]">
                     সর্বমোট ({toBengaliDigits(filteredPairs.length)} টি গাড়ি):
                   </td>
-                  <td className="py-2.5 px-3 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right text-[#16a34a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalSeat, 0))}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalCargo, 0))}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right text-[#16a34a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).combinedTotal, 0))}
                   </td>
+                  <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalRent, 0))}
+                  </td>
                   <td colSpan={2} className="py-2.5 px-4 text-center text-[10px] text-[#1e3a8a]">
-                    সিট + মাল = মোট
+                    সিট + মাল · গাড়ি ভাড়া
                   </td>
                 </tr>
               </tfoot>

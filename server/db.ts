@@ -127,7 +127,7 @@ export function normalizeUserRole(role?: string, companyId?: string, loginId?: s
   ) {
     return role;
   }
-  return companyId ? 'booking_point' : 'system_developer';
+  return 'booking_point';
 }
 
 export function isCompanyManagerRole(role?: string): boolean {
@@ -926,11 +926,12 @@ class Database {
     if (data.distanceKm !== undefined) route.distanceKm = data.distanceKm;
     if (data.status) route.status = data.status;
 
-    // Keep linked schedules in sync with routeNumber & routeName
+    // Keep linked schedules in sync with routeNumber, routeName & vehicleRent
     this.data.schedules.forEach((s) => {
       if (s.routeId === id) {
         if (data.routeNumber !== undefined) s.routeNumber = route.routeNumber;
         if (data.name) s.routeName = route.name;
+        if (data.baseFare !== undefined) s.vehicleRent = route.baseFare || 0;
       }
     });
 
@@ -1671,6 +1672,10 @@ class Database {
   }
 
   // VAULT SNAPSHOT & REHYDRATION (Zero-Loss Persistence Across Cold Restarts)
+  public isSqlBacked(): boolean {
+    return isSqlConfigured();
+  }
+
   public isEmptyFreshState(): boolean {
     return (
       (this.data.companies?.length || 0) === 0 &&

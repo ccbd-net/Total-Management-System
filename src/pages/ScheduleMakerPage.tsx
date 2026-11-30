@@ -395,7 +395,7 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
             >
               {availableRoutes.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{r.name} {r.baseFare ? `— ৳${r.baseFare}` : ''}
+                  {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{r.name} {r.baseFare ? `— (গাড়ি ভাড়া: ৳${toBengaliDigits(r.baseFare)})` : ''}
                 </option>
               ))}
             </select>

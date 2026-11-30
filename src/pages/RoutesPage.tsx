@@ -326,10 +326,10 @@ export const RoutesPage: React.FC = () => {
                       </span>
                     )}
                     {r.baseFare ? (
-                      <span className="text-xs font-black text-[#1d4ed8]">{formatTaka(r.baseFare)}</span>
+                      <span className="text-xs font-black text-[#1d4ed8]">গাড়ি ভাড়া: {formatTaka(r.baseFare)}</span>
                     ) : (
                       <span className="text-[10px] font-bold text-slate-700 bg-[#f8fafc] px-1.5 py-0.5 rounded border border-slate-200">
-                        ট্রিপভিত্তিক
+                        গাড়ি ভাড়া নেই
                       </span>
                     )}
                   </div>
@@ -398,7 +398,7 @@ export const RoutesPage: React.FC = () => {
                   {editingRoute ? 'রুট তথ্য সম্পাদনা' : 'নতুন রুট তৈরি করুন'}
                 </h3>
                 <p className="text-[11px] text-[#dbeafe] truncate">
-                  ভাড়া নির্দিষ্ট নয়; শিডিউল তৈরির সময় পরিবর্তন করা যায়
+                  এখানে নির্ধারিত গাড়ি ভাড়া আপ ও ডাউন ট্রিপ হিসাব সমন্বয়ে যুক্ত হবে (সিট ভাড়ায় নয়)
                 </p>
               </div>
               <button
@@ -530,13 +530,13 @@ export const RoutesPage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      বেস ভাড়া (৳) <span className="text-slate-400 font-normal">(ঐচ্ছিক)</span>
+                      রুটের গাড়ি ভাড়া (৳) <span className="text-slate-400 font-normal">(হিসাব সমন্বয়ের জন্য)</span>
                     </label>
                     <input
                       type="number"
                       value={baseFare ?? ''}
                       onChange={(e) => setBaseFare(e.target.value)}
-                      placeholder="ট্রিপে পরিবর্তনযোগ্য"
+                      placeholder="গাড়ি ভাড়া লিখুন"
                       className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     />
                   </div>

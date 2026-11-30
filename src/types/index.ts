@@ -188,6 +188,7 @@ export interface Schedule {
   driver?: string; // ড্রাইভারের নাম
   direction: TripDirection;
   fare: number;
+  vehicleRent?: number;
   isNightHold: boolean;
   nightHoldNextDate?: string; // YYYY-MM-DD for linked next-day down trip
   status: 'scheduled' | 'running' | 'completed' | 'cancelled';
@@ -269,6 +270,9 @@ export interface Reconciliation {
   totalSeatCollection?: number;
   totalCargoCollection?: number;
   combinedCollection: number; // upCollection + downCollection
+  upVehicleRent?: number;
+  downVehicleRent?: number;
+  totalVehicleRent?: number;
   status: 'completed' | 'pending' | 'flagged';
   isNightHoldMatch: boolean;
   notes?: string;

@@ -196,33 +196,6 @@ export const api = {
     return result;
   },
 
-  async firebaseLogin(params: {
-    idToken: string;
-    companySlug?: string;
-    companyCode?: string;
-  }): Promise<{ success: boolean; token: string; user: User; company?: Company }> {
-    await api.ensureServerHydrated(true);
-    const res = await fetch(`${API_BASE}/auth/firebase-login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const result = await handleResponse<{ success: boolean; token: string; user: User; company?: Company }>(res);
-    if (result.success) {
-      if (
-        result.user?.companyId &&
-        result.user?.role !== 'system_developer' &&
-        result.user?.role !== 'super_admin'
-      ) {
-        await browserDb.purgeOrphanedRecords([result.user.companyId], []).catch(() => {});
-      }
-      setTimeout(() => {
-        api.syncVaultSnapshot({ force: true }).catch(() => {});
-      }, 100);
-    }
-    return result;
-  },
-
   async updateOwnCredentials(params: {
     currentSecret?: string;
     currentPin?: string;
@@ -423,17 +396,31 @@ export const api = {
     }
   },
 
-  async createVehicle(data: Partial<Vehicle>): Promise<{ success: boolean; vehicle: Vehicle }> {
+  async createVehicle(data: Partial<Vehicle>): Promise<{
+    success: boolean;
+    vehicle: Vehicle;
+    vehicles?: Vehicle[];
+    createdCount?: number;
+    skippedRegs?: string[];
+  }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/vehicles`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify(data),
     });
-    const result = await handleResponse<{ success: boolean; vehicle: Vehicle }>(res);
-    if (result.success && result.vehicle) {
-      const activeCompanyId = result.vehicle.companyId || localStorage.getItem('zb_active_company_id');
+    const result = await handleResponse<{
+      success: boolean;
+      vehicle: Vehicle;
+      vehicles?: Vehicle[];
+      createdCount?: number;
+      skippedRegs?: string[];
+    }>(res);
+    const createdList = result.vehicles && result.vehicles.length > 0 ? result.vehicles : result.vehicle ? [result.vehicle] : [];
+    if (result.success && createdList.length > 0) {
+      const activeCompanyId = createdList[0].companyId || localStorage.getItem('zb_active_company_id');
       const current = await browserDb.getVehicles(activeCompanyId);
-      await browserDb.saveVehicles([...current.filter((v) => v.id !== result.vehicle.id), result.vehicle], activeCompanyId);
+      const createdIds = new Set(createdList.map((v) => v.id));
+      await browserDb.saveVehicles([...current.filter((v) => !createdIds.has(v.id)), ...createdList], activeCompanyId);
       await api.syncVaultSnapshot({ force: true });
       browserDb.broadcastSync({ type: 'VEHICLE_UPDATED', companyId: activeCompanyId });
     }

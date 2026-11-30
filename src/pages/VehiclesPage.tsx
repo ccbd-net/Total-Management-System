@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
-import type { Vehicle, SeatCapacity, Schedule, Driver } from '../types/index.ts';
+import type { Vehicle, SeatCapacity, Schedule, Driver, RouteItem } from '../types/index.ts';
 import { toBengaliDigits, formatTaka, getTodayDhakaDate, formatBengaliDate, formatBengaliDateTime } from '../utils/formatters.ts';
 import {
   buildWhatsAppUrl,
@@ -42,6 +42,7 @@ export const VehiclesPage: React.FC = () => {
   const { isMasterAdmin, isModerator, activeCompanyId, user } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [routes, setRoutes] = useState<RouteItem[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -74,14 +75,16 @@ export const VehiclesPage: React.FC = () => {
   const fetchVehiclesAndSchedules = async () => {
     setLoading(true);
     try {
-      const [vRes, sRes, dRes] = await Promise.all([
+      const [vRes, sRes, dRes, rRes] = await Promise.all([
         api.getVehicles(),
-        api.getSchedules(), // fetch all recent schedules to calculate owner trip counts
+        api.getSchedules(), // fetch all recent schedules to calculate shareholder trip counts
         api.getDrivers().catch(() => ({ drivers: [] as Driver[] })),
+        api.getRoutes().catch(() => ({ routes: [] as RouteItem[] })),
       ]);
       setVehicles(vRes.vehicles);
       setSchedules(sRes.schedules);
       setDrivers(dRes.drivers || []);
+      setRoutes(rRes.routes || []);
     } catch (err) {
       console.error('Failed to load vehicles:', err);
     } finally {
@@ -140,17 +143,36 @@ export const VehiclesPage: React.FC = () => {
     refreshDriversList();
   };
 
+  const parsedRegTokens = useMemo(() => {
+    return Array.from(
+      new Set(
+        regNo
+          .split(/[,،\n]+/)
+          .map((r) => r.trim())
+          .filter(Boolean)
+      )
+    );
+  }, [regNo]);
+
+  const routeRentMap = useMemo(() => {
+    return new Map<string, number>(routes.map((r) => [r.id, Number(r.baseFare || 0)]));
+  }, [routes]);
+
+  const getScheduleVehicleRent = (s: Schedule): number => {
+    return Number(s.vehicleRent ?? routeRentMap.get(s.routeId) ?? 0);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
     if (!regNo.trim()) {
-      setErrorMsg('গাড়ির রেজিস্ট্রেশন নম্বর আবশ্যক!');
+      setErrorMsg('গাড়ির নম্বর আবশ্যক!');
       return;
     }
     if (!ownerName.trim()) {
-      setErrorMsg('গাড়ির মালিকের নাম আবশ্যক!');
+      setErrorMsg('শেয়ারহোল্ডারের নাম আবশ্যক!');
       return;
     }
 
@@ -167,7 +189,7 @@ export const VehiclesPage: React.FC = () => {
         });
         setSuccessMsg(`গাড়ি "${regNo}" এর তথ্য সফলভাবে আপডেট হয়েছে!`);
       } else {
-        await api.createVehicle({
+        const res = await api.createVehicle({
           regNo: regNo.trim(),
           seatCapacity,
           hasEngineCoverSeats: effectiveEngineCover,
@@ -176,7 +198,16 @@ export const VehiclesPage: React.FC = () => {
           driverName: driverName.trim(),
           companyId: activeCompanyId || user?.companyId,
         });
-        setSuccessMsg(`নতুন গাড়ি "${regNo}" (মালিক: ${ownerName}) সফলভাবে যুক্ত হয়েছে!`);
+        const createdCount = res.createdCount || res.vehicles?.length || 1;
+        const skippedNote =
+          res.skippedRegs && res.skippedRegs.length > 0
+            ? ` (আগে থেকেই থাকায় বাদ: ${res.skippedRegs.join(', ')})`
+            : '';
+        setSuccessMsg(
+          createdCount > 1
+            ? `শেয়ারহোল্ডার "${ownerName.trim()}" এর নামে একসাথে ${toBengaliDigits(createdCount)}টি গাড়ি যুক্ত হয়েছে!${skippedNote}`
+            : `নতুন গাড়ি "${res.vehicle?.regNo || regNo.trim()}" (শেয়ারহোল্ডার: ${ownerName.trim()}) সফলভাবে যুক্ত হয়েছে!${skippedNote}`
+        );
       }
       setIsModalOpen(false);
       setIsDriverPopupOpen(false);
@@ -187,7 +218,7 @@ export const VehiclesPage: React.FC = () => {
   };
 
   const handleDeleteVehicle = async (v: Vehicle) => {
-    if (!window.confirm(`আপনি কি নিশ্চিত যে "${v.regNo}" (মালিক: ${v.ownerName}) গাড়িটি মুছে ফেলতে চান?`)) {
+    if (!window.confirm(`আপনি কি নিশ্চিত যে "${v.regNo}" (শেয়ারহোল্ডার: ${v.ownerName}) গাড়িটি মুছে ফেলতে চান?`)) {
       return;
     }
     setErrorMsg('');
@@ -215,9 +246,9 @@ export const VehiclesPage: React.FC = () => {
       }
     >();
 
-    // Index vehicles by owner
+  // Index vehicles by shareholder
     for (const v of vehicles) {
-      const oName = v.ownerName?.trim() || 'অনির্দিষ্ট মালিক';
+      const oName = v.ownerName?.trim() || 'অনির্দিষ্ট শেয়ারহোল্ডার';
       if (!map.has(oName)) {
         map.set(oName, {
           ownerName: oName,
@@ -235,11 +266,11 @@ export const VehiclesPage: React.FC = () => {
       }
     }
 
-    // Index schedules to owner's vehicles
+    // Index schedules to shareholder's vehicles
     const vehicleToOwner = new Map<string, string>();
     for (const v of vehicles) {
-      vehicleToOwner.set(v.id, v.ownerName?.trim() || 'অনির্দিষ্ট মালিক');
-      vehicleToOwner.set(v.regNo, v.ownerName?.trim() || 'অনির্দিষ্ট মালিক');
+      vehicleToOwner.set(v.id, v.ownerName?.trim() || 'অনির্দিষ্ট শেয়ারহোল্ডার');
+      vehicleToOwner.set(v.regNo, v.ownerName?.trim() || 'অনির্দিষ্ট শেয়ারহোল্ডার');
     }
 
     for (const s of schedules) {
@@ -263,31 +294,37 @@ export const VehiclesPage: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => b.vehicles.length - a.vehicles.length);
   }, [vehicles, schedules, reportDate, reportMonth]);
 
-  // Export Owner Trip Report to Excel/CSV
+  // Export Shareholder Trip Report to Excel/CSV
   const exportOwnerReportToExcel = () => {
     if (ownerStats.length === 0) {
-      setErrorMsg('এক্সপোর্ট করার মতো মালিক তথ্য নেই!');
+      setErrorMsg('এক্সপোর্ট করার মতো শেয়ারহোল্ডার তথ্য নেই!');
       return;
     }
 
     const headers = [
       'ক্রমিক',
-      'মালিকের নাম',
-      'মালিকের মোবাইল',
-      'মালিকানাধীন গাড়ির সংখ্যা',
+      'শেয়ারহোল্ডারের নাম',
+      'মোবাইল',
+      'মোট গাড়ি',
       'গাড়ির নম্বরসমূহ',
-      `নির্বাচিত দিনে ট্রিপ সংখ্যা (${reportDate})`,
-      `চলতি মাসে মোট ট্রিপ (${reportMonth})`,
-      'চলতি মাসে সর্বমোট বিক্রিত আসন',
-      'সিট ভাড়া আদায় (৳)',
-      'মালের ভাড়া (৳)',
-      'সর্বমোট টাকা (সিট+মাল) (৳)',
+      `নির্বাচিত দিনে ট্রিপ (${reportDate})`,
+      `দিনে মোট আয় (৳)`,
+      `দিনে গাড়ি ভাড়া আপ+ডাউন (৳)`,
+      `চলতি মাসে ট্রিপ (${reportMonth})`,
+      'মাসে বিক্রিত আসন',
+      'মাসে সিট ভাড়া আয় (৳)',
+      'মাসে মালের ভাড়া (৳)',
+      'মাসে মোট আয় (সিট+মাল) (৳)',
+      'মাসে গাড়ি ভাড়া আপ+ডাউন (৳)',
     ];
 
     const rows = ownerStats.map((o, idx) => {
+      const dailyAmount = o.dailyTrips.reduce((acc, t) => acc + (t.totalCollection || 0), 0);
+      const dailyRent = o.dailyTrips.reduce((acc, t) => acc + getScheduleVehicleRent(t), 0);
       const monthlySeats = o.monthlyTrips.reduce((acc, t) => acc + (t.totalBookedSeats || 0), 0);
       const monthlyCargo = o.monthlyTrips.reduce((acc, t) => acc + (Number(t.totalCargoCollection) || 0), 0);
       const monthlyAmount = o.monthlyTrips.reduce((acc, t) => acc + (t.totalCollection || 0), 0);
+      const monthlyRent = o.monthlyTrips.reduce((acc, t) => acc + getScheduleVehicleRent(t), 0);
       const monthlySeatFare = o.monthlyTrips.reduce((acc, t) => {
         const cargo = Math.max(0, Number(t.totalCargoCollection) || 0);
         const total = Math.max(0, Number(t.totalCollection) || 0);
@@ -300,18 +337,21 @@ export const VehiclesPage: React.FC = () => {
         o.vehicles.length,
         `"${o.vehicles.map((v) => v.regNo).join(', ')}"`,
         o.dailyTrips.length,
+        dailyAmount,
+        dailyRent,
         o.monthlyTrips.length,
         monthlySeats,
         monthlySeatFare,
         monthlyCargo,
         monthlyAmount,
+        monthlyRent,
       ].join(',');
     });
 
     const csvContent =
       '\uFEFF' +
       [
-        `"Vehicles Management System — গাড়ির মালিকভিত্তিক বহর ও ট্রিপ অডিট রিপোর্ট"`,
+        `"Vehicles Management System — শেয়ারহোল্ডারভিত্তিক গাড়ির বহর, আয় ও গাড়ি ভাড়া রিপোর্ট"`,
         `"তারিখ: ${formatBengaliDate(reportDate)} | মাস: ${reportMonth} | প্রিন্ট সময়: ${formatBengaliDateTime(new Date().toISOString())}"`,
         headers.join(','),
         ...rows,
@@ -321,7 +361,7 @@ export const VehiclesPage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Vehicle-Owner-Report-${reportMonth}.csv`);
+    link.setAttribute('download', `Shareholder-Report-${reportMonth}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -337,10 +377,10 @@ export const VehiclesPage: React.FC = () => {
             <Bus className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
-                গাড়ি ও মালিক ব্যবস্থাপনা (Vehicle & Fleet Owners)
+                গাড়ি ও শেয়ারহোল্ডার ব্যবস্থাপনা (Fleet & Shareholders)
               </h2>
               <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
-                মালিকের নাম, ড্রাইভার, গাড়ির বহর ও দৈনিক/মাসিক ট্রিপ হিসাব
+                শেয়ারহোল্ডার গ্রুপ, গাড়ির বহর, ট্রিপ আয় ও আপ-ডাউন গাড়ি ভাড়া হিসাব
               </p>
             </div>
           </div>
@@ -368,7 +408,7 @@ export const VehiclesPage: React.FC = () => {
                     : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
                 }`}
               >
-                মালিকভিত্তিক ({toBengaliDigits(ownerStats.length)})
+                শেয়ারহোল্ডারভিত্তিক ({toBengaliDigits(ownerStats.length)})
               </button>
             </div>
 
@@ -453,9 +493,9 @@ export const VehiclesPage: React.FC = () => {
                     <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
                       <th className="py-2 px-3 border-r border-blue-600/60 text-center w-12">নং</th>
                       <th className="py-2 px-3 border-r border-blue-600/60">গাড়ির নম্বর (Reg No)</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60">মালিকের নাম</th>
+                      <th className="py-2 px-3 border-r border-blue-600/60">শেয়ারহোল্ডার</th>
                       <th className="py-2 px-3 border-r border-blue-600/60">ড্রাইভারের নাম</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60">মালিকের মোবাইল</th>
+                      <th className="py-2 px-3 border-r border-blue-600/60">মোবাইল</th>
                       <th className="py-2 px-3 border-r border-blue-600/60 text-center">আসন সংখ্যা</th>
                       <th className="py-2 px-3 border-r border-blue-600/60 text-center">আজকের ট্রিপ</th>
                       <th className="py-2 px-3 border-r border-blue-600/60 text-center">চলতি মাসের ট্রিপ</th>
@@ -467,7 +507,7 @@ export const VehiclesPage: React.FC = () => {
                     {vehicles.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-12 text-center text-slate-400 border border-slate-200">
-                          কোনো গাড়ি নিবন্ধিত নেই। "+ নতুন গাড়ি ও মালিক যুক্ত করুন" বাটনে ক্লিক করে যুক্ত করুন।
+                          কোনো গাড়ি নিবন্ধিত নেই। "+ নতুন গাড়ি যুক্ত" বাটনে ক্লিক করে একসাথে গাড়ি ও শেয়ারহোল্ডার যুক্ত করুন।
                         </td>
                       </tr>
                     ) : (
@@ -514,7 +554,7 @@ export const VehiclesPage: React.FC = () => {
                                     <a
                                       href={buildWhatsAppUrl(
                                         v.ownerPhone,
-                                        `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nমালিক: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
+                                        `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nশেয়ারহোল্ডার: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
                                       )}
                                       target="_blank"
                                       rel="noopener noreferrer"
@@ -627,7 +667,7 @@ export const VehiclesPage: React.FC = () => {
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] pb-1.5 border-b border-slate-200">
                         <span className="font-bold text-[#1e3a8a] flex items-center gap-1">
                           <User className="w-3 h-3 text-[#1d4ed8]" />
-                          <span>মালিক: {v.ownerName || 'সাধারণ'}</span>
+                          <span>শেয়ারহোল্ডার: {v.ownerName || 'সাধারণ'}</span>
                         </span>
                         {v.driverName && (
                           <span className="font-bold text-[#1d4ed8] flex items-center gap-1">
@@ -648,7 +688,7 @@ export const VehiclesPage: React.FC = () => {
 
                       {v.ownerPhone && (
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-slate-600 font-medium">মালিকের মোবাইল:</span>
+                          <span className="text-slate-600 font-medium">মোবাইল:</span>
                           <div className="flex items-center gap-2">
                             <a
                               href={`tel:${v.ownerPhone}`}
@@ -661,7 +701,7 @@ export const VehiclesPage: React.FC = () => {
                               <a
                                 href={buildWhatsAppUrl(
                                   v.ownerPhone,
-                                  `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nমালিক: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
+                                  `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nশেয়ারহোল্ডার: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -788,9 +828,9 @@ export const VehiclesPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Owner Sheet Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {ownerStats.map((o) => {
+          {/* Shareholder Group Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {ownerStats.map((o, ownerIdx) => {
               const monthlySeats = o.monthlyTrips.reduce((acc, t) => acc + (t.totalBookedSeats || 0), 0);
               const monthlyCargo = o.monthlyTrips.reduce((acc, t) => acc + (Number(t.totalCargoCollection) || 0), 0);
               const monthlySeatFare = o.monthlyTrips.reduce((acc, t) => {
@@ -799,6 +839,8 @@ export const VehiclesPage: React.FC = () => {
                 return acc + (t.totalSeatCollection !== undefined ? Number(t.totalSeatCollection) : Math.max(0, total - cargo));
               }, 0);
               const monthlyAmount = monthlySeatFare + monthlyCargo;
+              const monthlyVehicleRent = o.monthlyTrips.reduce((acc, t) => acc + getScheduleVehicleRent(t), 0);
+
               const dailySeats = o.dailyTrips.reduce((acc, t) => acc + (t.totalBookedSeats || 0), 0);
               const dailyCargo = o.dailyTrips.reduce((acc, t) => acc + (Number(t.totalCargoCollection) || 0), 0);
               const dailySeatFare = o.dailyTrips.reduce((acc, t) => {
@@ -807,124 +849,171 @@ export const VehiclesPage: React.FC = () => {
                 return acc + (t.totalSeatCollection !== undefined ? Number(t.totalSeatCollection) : Math.max(0, total - cargo));
               }, 0);
               const dailyAmount = dailySeatFare + dailyCargo;
+              const dailyVehicleRent = o.dailyTrips.reduce((acc, t) => acc + getScheduleVehicleRent(t), 0);
+
+              // Per-vehicle breakdown inside this shareholder group
+              const perVehicleRows = o.vehicles.map((v) => {
+                const vDaily = o.dailyTrips.filter((t) => t.vehicleId === v.id || t.vehicleRegNo === v.regNo);
+                const vMonthly = o.monthlyTrips.filter((t) => t.vehicleId === v.id || t.vehicleRegNo === v.regNo);
+                return {
+                  vehicle: v,
+                  dailyTrips: vDaily.length,
+                  dailyIncome: vDaily.reduce((sum, t) => sum + (Number(t.totalCollection) || 0), 0),
+                  dailyRent: vDaily.reduce((sum, t) => sum + getScheduleVehicleRent(t), 0),
+                  monthlyTrips: vMonthly.length,
+                  monthlyIncome: vMonthly.reduce((sum, t) => sum + (Number(t.totalCollection) || 0), 0),
+                  monthlyRent: vMonthly.reduce((sum, t) => sum + getScheduleVehicleRent(t), 0),
+                };
+              });
 
               return (
                 <div
                   key={o.ownerName}
                   className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
                 >
-                  {/* Owner Header */}
-                  <div className="bg-[#1d4ed8] px-3 py-1.5 text-white flex items-center justify-between gap-2">
+                  {/* Shareholder Header */}
+                  <div className="bg-[#1d4ed8] px-3 py-2 text-white flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <User className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
                       <div className="min-w-0">
-                        <h3 className="font-bold text-xs truncate">{o.ownerName}</h3>
-                        <div className="text-[10px] text-[#dbeafe] font-mono truncate">
-                          {o.ownerPhone || 'মোবাইল নেই'}
-                        </div>
+                        <h3 className="font-bold text-xs sm:text-sm truncate">
+                          {toBengaliDigits(ownerIdx + 1)}. {o.ownerName}
+                        </h3>
+                        {o.ownerPhone && (
+                          <div className="text-[10px] text-[#dbeafe] font-mono truncate">
+                            {o.ownerPhone}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-bold shrink-0">
                       {toBengaliDigits(o.vehicles.length)} টি গাড়ি
                     </span>
                   </div>
+
                   <div className="p-3 space-y-2.5">
+                    {/* Per-Vehicle Breakdown Table inside Shareholder Group */}
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <table className="w-full text-[11px] border-collapse">
+                        <thead>
+                          <tr className="bg-[#1e3a8a] text-white font-bold">
+                            <th className="py-1.5 px-2 text-left border-r border-blue-700/60">গাড়ি নাম্বার</th>
+                            <th className="py-1.5 px-2 text-center border-r border-blue-700/60">ট্রিপ (দিন/মাস)</th>
+                            <th className="py-1.5 px-2 text-right border-r border-blue-700/60">আয় (দিন/মাস)</th>
+                            <th className="py-1.5 px-2 text-right">গাড়ি ভাড়া (আপ+ডাউন)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {perVehicleRows.map((row) => (
+                            <tr key={row.vehicle.id} className="odd:bg-white even:bg-[#f1f5f9]">
+                              <td className="py-1.5 px-2 border-r border-slate-200 font-bold text-slate-900">
+                                <div className="font-mono">{row.vehicle.regNo}</div>
+                                <div className="text-[9.5px] text-slate-500 font-normal tabular-nums">
+                                  {toBengaliDigits(getEffectiveSeatCapacity(row.vehicle.seatCapacity, row.vehicle.hasEngineCoverSeats))} আসন
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-[#1e3a8a] tabular-nums">
+                                {toBengaliDigits(row.dailyTrips)} / {toBengaliDigits(row.monthlyTrips)} টি
+                              </td>
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-right font-bold tabular-nums">
+                                <div className="text-[#16a34a]">{formatTaka(row.dailyIncome)}</div>
+                                <div className="text-[9.5px] text-slate-500 font-semibold">মাস: {formatTaka(row.monthlyIncome)}</div>
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-bold tabular-nums">
+                                <div className="text-[#1d4ed8]">{formatTaka(row.dailyRent)}</div>
+                                <div className="text-[9.5px] text-slate-500 font-semibold">মাস: {formatTaka(row.monthlyRent)}</div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-[#eff6ff] border-t border-[#bfdbfe] font-extrabold text-[#1e3a8a]">
+                            <td className="py-1.5 px-2 border-r border-[#bfdbfe]">গ্রুপ মোট ({toBengaliDigits(o.vehicles.length)} গাড়ি)</td>
+                            <td className="py-1.5 px-2 border-r border-[#bfdbfe] text-center tabular-nums">
+                              {toBengaliDigits(o.dailyTrips.length)} / {toBengaliDigits(o.monthlyTrips.length)} টি
+                            </td>
+                            <td className="py-1.5 px-2 border-r border-[#bfdbfe] text-right tabular-nums text-[#16a34a]">
+                              {formatTaka(dailyAmount)} / {formatTaka(monthlyAmount)}
+                            </td>
+                            <td className="py-1.5 px-2 text-right tabular-nums text-[#1d4ed8]">
+                              {formatTaka(dailyVehicleRent)} / {formatTaka(monthlyVehicleRent)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
 
-                  {/* Owned Vehicles Chips */}
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                      মালিকানাধীন গাড়িসমূহ:
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {o.vehicles.map((v) => (
-                        <span
-                          key={v.id}
-                          className="px-2.5 py-1 rounded-xl bg-[#f8fafc] text-slate-800 text-xs font-bold border border-slate-200 flex items-center gap-1"
+                    {/* Trip Statistics: Daily vs Monthly */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {/* Selected Day Stats */}
+                      <div className="p-2.5 bg-[#f8fafc] rounded-xl border border-slate-200">
+                        <div className="text-[10px] font-bold text-slate-600 mb-0.5">
+                          নির্বাচিত দিন ({formatBengaliDate(reportDate)})
+                        </div>
+                        <div className="text-base font-black text-[#1e3a8a] tabular-nums">
+                          {toBengaliDigits(o.dailyTrips.length)} <span className="text-xs font-semibold">টি ট্রিপ</span>
+                        </div>
+                        <div className="text-[11px] text-slate-700 mt-0.5 tabular-nums">
+                          যাত্রী: {toBengaliDigits(dailySeats)} | আয়: <strong className="text-[#16a34a]">{formatTaka(dailyAmount)}</strong>
+                        </div>
+                        <div className="text-[10.5px] text-[#1d4ed8] font-bold mt-0.5 tabular-nums">
+                          গাড়ি ভাড়া: {formatTaka(dailyVehicleRent)}
+                        </div>
+                      </div>
+
+                      {/* Monthly Stats */}
+                      <div className="p-2.5 bg-[#eff6ff] rounded-xl border border-[#bfdbfe]">
+                        <div className="text-[10px] font-bold text-[#1e3a8a] mb-0.5">
+                          চলতি মাসে ({reportMonth})
+                        </div>
+                        <div className="text-base font-black text-[#1d4ed8] tabular-nums">
+                          {toBengaliDigits(o.monthlyTrips.length)} <span className="text-xs font-semibold">টি ট্রিপ</span>
+                        </div>
+                        <div className="text-[11px] text-[#1e3a8a] mt-0.5 tabular-nums">
+                          যাত্রী: {toBengaliDigits(monthlySeats)} | আয়: <strong className="text-[#16a34a]">{formatTaka(monthlyAmount)}</strong>
+                        </div>
+                        <div className="text-[10.5px] text-[#1d4ed8] font-bold mt-0.5 tabular-nums">
+                          গাড়ি ভাড়া: {formatTaka(monthlyVehicleRent)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Direct WhatsApp Shareholder Report Action */}
+                    {normalizeWhatsAppPhone(o.ownerPhone) && (
+                      <div className="pt-1.5 border-t border-slate-200">
+                        <a
+                          href={buildWhatsAppUrl(
+                            o.ownerPhone,
+                            buildOwnerWhatsAppMessage(
+                              user?.company?.name || 'কাউন্টার টিকেটিং',
+                              'শেয়ারহোল্ডারভিত্তিক গাড়ির ট্রিপ ও আয় রিপোর্ট',
+                              formatBengaliDate(reportDate),
+                              {
+                                ownerName: o.ownerName,
+                                ownerPhone: o.ownerPhone,
+                                vehicles: o.vehicles.map((v) => v.regNo),
+                                tripCount: o.dailyTrips.length,
+                                bookedSeats: dailySeats,
+                                seatFare: dailySeatFare,
+                                cargoFare: dailyCargo,
+                                totalFare: dailyAmount,
+                                customLines: [
+                                  `গাড়ি ভাড়া (আপ+ডাউন): ${formatTaka(dailyVehicleRent)}`,
+                                  `চলতি মাস (${reportMonth}) মোট ট্রিপ: ${toBengaliDigits(o.monthlyTrips.length)} টি`,
+                                  `মাসিক আয়: ${formatTaka(monthlyAmount)} | মাসিক গাড়ি ভাড়া: ${formatTaka(monthlyVehicleRent)}`,
+                                ],
+                              }
+                            )
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full py-2 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
                         >
-                          <Bus className="w-3 h-3 text-[#1d4ed8]" />
-                          <span>{v.regNo}</span>
-                          <span className="text-[10px] text-slate-500 font-normal tabular-nums">
-                            ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} সিট{v.hasEngineCoverSeats && supportsEngineCover(v.seatCapacity) ? ' · ইঞ্জিনসহ' : ''})
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Trip Statistics: Daily vs Monthly */}
-                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
-                    {/* Selected Day Stats */}
-                    <div className="p-3 bg-[#f8fafc] rounded-2xl border border-slate-200">
-                      <div className="text-[10px] font-bold text-slate-600 mb-1">
-                        আজকের দিনে ({reportDate})
-                      </div>
-                      <div className="text-xl font-black text-[#1e3a8a]">
-                        {toBengaliDigits(o.dailyTrips.length)} <span className="text-xs font-semibold">টি ট্রিপ</span>
-                      </div>
-                      <div className="text-[11px] text-slate-700 mt-1">
-                        যাত্রী: {toBengaliDigits(dailySeats)} | মোট: <strong>{formatTaka(dailyAmount)}</strong>
-                      </div>
-                      <div className="text-[10px] text-slate-600 mt-0.5">
-                        সিট: {formatTaka(dailySeatFare)} | মাল: {formatTaka(dailyCargo)}
-                      </div>
-                    </div>
-
-                    {/* Monthly Stats */}
-                    <div className="p-3 bg-[#eff6ff] rounded-2xl border border-[#bfdbfe]">
-                      <div className="text-[10px] font-bold text-[#1e3a8a] mb-1">
-                        চলতি মাসে ({reportMonth})
-                      </div>
-                      <div className="text-xl font-black text-[#1d4ed8]">
-                        {toBengaliDigits(o.monthlyTrips.length)} <span className="text-xs font-semibold">টি ট্রিপ</span>
-                      </div>
-                      <div className="text-[11px] text-[#1e3a8a] mt-1">
-                        যাত্রী: {toBengaliDigits(monthlySeats)} | মোট: <strong>{formatTaka(monthlyAmount)}</strong>
-                      </div>
-                      <div className="text-[10px] text-[#1d4ed8] mt-0.5">
-                        সিট: {formatTaka(monthlySeatFare)} | মাল: {formatTaka(monthlyCargo)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Direct WhatsApp Owner Report Action */}
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
-                    {normalizeWhatsAppPhone(o.ownerPhone) ? (
-                      <a
-                        href={buildWhatsAppUrl(
-                          o.ownerPhone,
-                          buildOwnerWhatsAppMessage(
-                            user?.company?.name || 'কাউন্টার টিকেটিং',
-                            'মালিকভিত্তিক গাড়ির ট্রিপ ও আয় রিপোর্ট',
-                            formatBengaliDate(reportDate),
-                            {
-                              ownerName: o.ownerName,
-                              ownerPhone: o.ownerPhone,
-                              vehicles: o.vehicles.map((v) => v.regNo),
-                              tripCount: o.dailyTrips.length,
-                              bookedSeats: dailySeats,
-                              seatFare: dailySeatFare,
-                              cargoFare: dailyCargo,
-                              totalFare: dailyAmount,
-                              customLines: [
-                                `চলতি মাস (${reportMonth}) মোট ট্রিপ: ${toBengaliDigits(o.monthlyTrips.length)} টি`,
-                                `মাসিক যাত্রী: ${toBengaliDigits(monthlySeats)} জন | মাসিক আয়: ${formatTaka(monthlyAmount)}`,
-                              ],
-                            }
-                          )
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full py-2 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
-                      >
-                        <MessageCircle className="w-4 h-4" />
-                        <span>হোয়াটসঅ্যাপে হিসাব পাঠান ({o.ownerPhone})</span>
-                      </a>
-                    ) : (
-                      <div className="w-full py-1.5 px-3 bg-[#f8fafc] text-slate-600 border border-slate-200 rounded-lg text-[10.5px] font-semibold text-center">
-                        হোয়াটসঅ্যাপে পাঠাতে মালিকের সঠিক ১১ সংখ্যার মোবাইল নম্বর যুক্ত করুন
+                          <MessageCircle className="w-4 h-4" />
+                          <span>হোয়াটসঅ্যাপে হিসাব পাঠান ({o.ownerPhone})</span>
+                        </a>
                       </div>
                     )}
-                  </div>
                   </div>
                 </div>
               );
@@ -939,7 +1028,7 @@ export const VehiclesPage: React.FC = () => {
           <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
             <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
               <h3 className="text-sm sm:text-base font-bold text-white">
-                {editingVehicle ? 'গাড়ি ও মালিক তথ্য সম্পাদনা' : 'নতুন গাড়ি ও মালিক সংযোজন'}
+                {editingVehicle ? 'গাড়ি ও শেয়ারহোল্ডার তথ্য সম্পাদনা' : 'নতুন গাড়ি ও শেয়ারহোল্ডার সংযোজন'}
               </h3>
               <button
                 type="button"
@@ -960,23 +1049,55 @@ export const VehiclesPage: React.FC = () => {
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    গাড়ির রেজিস্ট্রেশন নম্বর *
-                  </label>
-                  <input
-                    type="text"
-                    value={regNo ?? ''}
-                    onChange={(e) => setRegNo(e.target.value)}
-                    placeholder="ঢাকা মেট্রো-ব-১৫-৪২০১"
-                    className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    required
-                  />
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-bold text-slate-800">
+                      গাড়ি নাম্বার * {!editingVehicle && <span className="text-[#1d4ed8] font-semibold">(কমা দিয়ে একসাথে একাধিক)</span>}
+                    </label>
+                    {!editingVehicle && parsedRegTokens.length > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[10px] font-extrabold text-[#1d4ed8] tabular-nums">
+                        {toBengaliDigits(parsedRegTokens.length)} টি গাড়ি
+                      </span>
+                    )}
+                  </div>
+                  {editingVehicle ? (
+                    <input
+                      type="text"
+                      value={regNo ?? ''}
+                      onChange={(e) => setRegNo(e.target.value)}
+                      placeholder="যেমন: ৯০১৪ অথবা ঢাকা মেট্রো-ব-১৫-৪২০১"
+                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      required
+                    />
+                  ) : (
+                    <>
+                      <textarea
+                        rows={2}
+                        value={regNo ?? ''}
+                        onChange={(e) => setRegNo(e.target.value)}
+                        placeholder="কমা দিয়ে একসাথে লিখুন, যেমন: ৯০১৪, ৯০১৫, ৯১১৭"
+                        className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                        required
+                      />
+                      {parsedRegTokens.length > 1 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {parsedRegTokens.map((tok, i) => (
+                            <span
+                              key={`${tok}-${i}`}
+                              className="px-2 py-0.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] text-[10.5px] font-bold text-[#1e3a8a]"
+                            >
+                              {tok}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
 
-                {/* Owner Name Input */}
+                {/* Shareholder Name Input */}
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    গাড়ির মালিকের নাম *
+                    শেয়ারহোল্ডারের নাম *
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -986,17 +1107,17 @@ export const VehiclesPage: React.FC = () => {
                       type="text"
                       value={ownerName ?? ''}
                       onChange={(e) => setOwnerName(e.target.value)}
-                      placeholder="মালিকের পূর্ণ নাম"
+                      placeholder="যেমন: কানন ভুইয়া"
                       className="w-full pl-9 pr-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                       required
                     />
                   </div>
                 </div>
 
-                {/* Owner Mobile Number Input */}
+                {/* Shareholder Mobile Number Input (Optional) */}
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    মালিকের মোবাইল নম্বর (হোয়াটসঅ্যাপ রিপোর্টের জন্য)
+                    শেয়ারহোল্ডারের মোবাইল নম্বর <span className="text-slate-400 font-normal">(ঐচ্ছিক)</span>
                   </label>
                   <div className="relative">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -1010,9 +1131,6 @@ export const VehiclesPage: React.FC = () => {
                       className="w-full pl-9 pr-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold font-mono outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-600 mt-1">
-                    ১১ সংখ্যার নম্বর দিলে গাড়ি ও মালিকের হিসাব সরাসরি হোয়াটসঅ্যাপে পাঠানো যাবে।
-                  </p>
                 </div>
 
                 {/* Driver Name Field */}
@@ -1079,33 +1197,27 @@ export const VehiclesPage: React.FC = () => {
                     ))}
                   </div>
 
-                  {/* Engine Cover Tick Option (E-1 to E-6 for 44/45/46 Seat Plans) */}
+                  {/* Engine Cover Tick Option (E-1 to E-6 for ALL Seat Plans 40/42/44/45/46) */}
                   <label
-                    className={`mt-2.5 flex items-start gap-2.5 p-3 rounded-xl border transition-all ${
-                      supportsEngineCover(seatCapacity)
-                        ? hasEngineCoverSeats
-                          ? 'bg-[#eff6ff] border-[#1d4ed8] cursor-pointer'
-                          : 'bg-[#f8fafc] border-slate-200 hover:bg-white cursor-pointer'
-                        : 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                    className={`mt-2.5 flex items-start gap-2.5 p-3 rounded-xl border transition-all cursor-pointer ${
+                      hasEngineCoverSeats
+                        ? 'bg-[#eff6ff] border-[#1d4ed8]'
+                        : 'bg-[#f8fafc] border-slate-200 hover:bg-white'
                     }`}
                   >
                     <input
                       type="checkbox"
-                      checked={supportsEngineCover(seatCapacity) && hasEngineCoverSeats}
-                      disabled={!supportsEngineCover(seatCapacity)}
+                      checked={hasEngineCoverSeats}
                       onChange={(e) => setHasEngineCoverSeats(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 accent-[#1d4ed8] rounded cursor-pointer disabled:cursor-not-allowed"
+                      className="mt-0.5 w-4 h-4 accent-[#1d4ed8] rounded cursor-pointer"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-slate-900">
                         ইঞ্জিন কাভার সিট যুক্ত করুন (+৬ সিট: E-1 থেকে E-6)
                       </div>
                       <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
-                        {supportsEngineCover(seatCapacity)
-                          ? `চালক ও দরজার মাঝে ইঞ্জিনের ওপর ২×৩ গ্রিডে ৬টি বুকিংযোগ্য আসন বসবে (মোট ${toBengaliDigits(
-                              getEffectiveSeatCapacity(seatCapacity, hasEngineCoverSeats)
-                            )} সিট)।`
-                          : 'ইঞ্জিন কাভার সিট অপশনটি শুধুমাত্র ৪৪, ৪৫ ও ৪৬ সিট বাসের জন্য প্রযোজ্য।'}
+                        সকল আসন বিন্যাসের (৪০, ৪২, ৪৪, ৪৫, ৪৬) জন্য প্রযোজ্য · টিক দিলে ইঞ্জিনের ওপর ২×৩ গ্রিডে ৬টি বুকিংযোগ্য সিট বসবে (মোট{' '}
+                        {toBengaliDigits(getEffectiveSeatCapacity(seatCapacity, hasEngineCoverSeats))} সিট)।
                       </p>
                     </div>
                   </label>
@@ -1268,7 +1380,7 @@ export const VehiclesPage: React.FC = () => {
               <div className="min-w-0">
                 <h3 className="font-bold text-sm sm:text-base text-white truncate">{previewVehicle.regNo}</h3>
                 <p className="text-[11px] text-[#dbeafe] truncate">
-                  মালিক: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা:{' '}
+                  শেয়ারহোল্ডার: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা:{' '}
                   {toBengaliDigits(getEffectiveSeatCapacity(previewVehicle.seatCapacity, previewVehicle.hasEngineCoverSeats))} সিট
                   {previewVehicle.hasEngineCoverSeats && supportsEngineCover(previewVehicle.seatCapacity)
                     ? ` (${toBengaliDigits(previewVehicle.seatCapacity)} + ৬ ইঞ্জিন)`

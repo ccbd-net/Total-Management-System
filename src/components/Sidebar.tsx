@@ -25,6 +25,11 @@ import {
   Eye,
   EyeOff,
   Mail,
+  ChevronDown,
+  ChevronRight,
+  UserPlus,
+  Briefcase,
+  Truck,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -47,6 +52,8 @@ export type NavTab =
 interface SidebarProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  usersSubTab?: 'users' | 'supervisors' | 'drivers';
+  onSelectUsersSubTab?: (subTab: 'users' | 'supervisors' | 'drivers') => void;
   isOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -54,9 +61,12 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
+  usersSubTab = 'users',
+  onSelectUsersSubTab,
   isOpen,
   onCloseMobile,
 }) => {
+  const [usersTreeOpen, setUsersTreeOpen] = useState<boolean>(currentTab === 'users');
   const brandLogoUrl = useBrandLogoUrl();
   const {
     user,
@@ -231,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'counters', label: 'কাউন্টার ব্যবস্থাপনা', icon: Layers, group: 'management', modOnly: true, companyScoped: true },
     { id: 'vehicles', label: 'গাড়ি ব্যবস্থাপনা', icon: Bus, group: 'management', modOnly: true, companyScoped: true },
     { id: 'routes', label: 'রুট ব্যবস্থাপনা', icon: MapPin, group: 'management', tripManagerOnly: true, companyScoped: true },
-    { id: 'users', label: 'ইউজার ও সুপারভাইজার', icon: Users, group: 'management', modOnly: true, companyScoped: true },
+    { id: 'users', label: 'ইউজার', icon: Users, group: 'management', modOnly: true, companyScoped: true },
     { id: 'database', label: 'ডাটাবেইজ', icon: Database, group: 'management', badge: 'রেকর্ড', companyScoped: true },
     { id: 'settings', label: 'সিস্টেম সেটিংস', icon: Settings, group: 'management', adminOnly: true },
   ];
@@ -332,6 +342,83 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {groupItems.map((item) => {
                     const Icon = item.icon;
                     const isActive = currentTab === item.id;
+
+                    if (item.id === 'users') {
+                      const subItems: Array<{
+                        key: 'users' | 'supervisors' | 'drivers';
+                        label: string;
+                        icon: React.ElementType;
+                      }> = [
+                        { key: 'users', label: 'এড ইউজার', icon: UserPlus },
+                        { key: 'supervisors', label: 'সুপারভাইজার', icon: Briefcase },
+                        { key: 'drivers', label: 'ড্রাইভার', icon: Truck },
+                      ];
+                      return (
+                        <div key={item.id} className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUsersTreeOpen((prev) => !prev);
+                              if (currentTab !== 'users') {
+                                onSelectTab('users');
+                              }
+                            }}
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[11.5px] transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-white/15 text-white font-bold border border-white/25 shadow-2xs'
+                                : 'text-[#dbeafe] font-medium hover:bg-white/10 hover:text-white border border-transparent'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  isActive ? 'text-white' : 'text-[#bfdbfe]'
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            {usersTreeOpen ? (
+                              <ChevronDown className="w-3.5 h-3.5 text-[#dbeafe] shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5 text-[#dbeafe] shrink-0" />
+                            )}
+                          </button>
+
+                          {usersTreeOpen && (
+                            <div className="ml-4 pl-2.5 border-l border-white/25 space-y-0.5 py-0.5">
+                              {subItems.map((sub) => {
+                                const SubIcon = sub.icon;
+                                const isSubActive = currentTab === 'users' && usersSubTab === sub.key;
+                                return (
+                                  <button
+                                    key={sub.key}
+                                    type="button"
+                                    onClick={() => {
+                                      onSelectUsersSubTab?.(sub.key);
+                                      onSelectTab('users');
+                                      onCloseMobile();
+                                    }}
+                                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] transition-colors cursor-pointer ${
+                                      isSubActive
+                                        ? 'bg-white text-[#1d4ed8] font-extrabold shadow-2xs'
+                                        : 'text-[#dbeafe] font-medium hover:bg-white/10 hover:text-white'
+                                    }`}
+                                  >
+                                    <SubIcon
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSubActive ? 'text-[#1d4ed8]' : 'text-[#bfdbfe]'
+                                      }`}
+                                    />
+                                    <span className="truncate">{sub.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
                     return (
                       <button
                         key={item.id}
