@@ -4,9 +4,9 @@
     {
       "id": "usr-01",
       "loginId": "admin",
-      "name": "Zayem Bhuiya / জায়িম ভুইয়া (সিস্টেম ডেভেলপার)",
+      "name": "System Developer)",
       "role": "system_developer",
-      "phone": "01700-111111",
+      "phone": "01712-811118",
       "status": "active",
       "pinHash": "263d453e5b1ad08bf5171393e02a2e846da991178abaf97929decf0aa1f67175",
       "pinSalt": "3fb8fed4454fc875935789450c0702a2",
@@ -24,7 +24,7 @@
   "auditLogs": [
     {
       "userId": "usr-01",
-      "userName": "Zayem Bhuiya / জায়িম ভুইয়া (সিস্টেম ডেভেলপার)",
+      "userName": "Zayem Bhuiya/system_developer)",
       "role": "system_developer",
       "actionType": "DELETE_COMPANY",
       "entityType": "COMPANY",
