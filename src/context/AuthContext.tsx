@@ -2,17 +2,35 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { User } from '../types/index.ts';
 import { api } from '../services/api.ts';
 
+interface LoginParams {
+  identifier: string;
+  secret: string;
+  loginRoleGroup?: string;
+  companySlug?: string;
+  companyCode?: string;
+}
+
+interface UpdateCredentialsParams {
+  currentSecret?: string;
+  currentPin?: string;
+  newLoginId?: string;
+  newEmail?: string;
+  newPassword?: string;
+  newPin?: string;
+  disablePin?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   token: string | null;
   loading: boolean;
   activeCompanyId: string | null;
   setActiveCompanyId: (id: string | null) => void;
-  login: (loginId: string, pin: string) => Promise<void>;
+  login: (params: LoginParams) => Promise<void>;
   logout: () => Promise<void>;
-  switchDemoUser: (loginId: string, pin: string) => Promise<void>;
   hasRole: (roles: Array<User['role']>) => boolean;
-  isSuperAdmin: boolean;
+  isSystemDeveloper: boolean;
+  isCompanyMasterAdmin: boolean;
   isCompanyAdmin: boolean;
   isMasterAdmin: boolean;
   isModerator: boolean;
@@ -23,11 +41,7 @@ interface AuthContextType {
   canManageFuel: boolean;
   canManageTrips: boolean;
   refreshUser: () => Promise<void>;
-  updateOwnCredentials: (params: {
-    currentPin: string;
-    newLoginId?: string;
-    newPin?: string;
-  }) => Promise<{ message: string }>;
+  updateOwnCredentials: (params: UpdateCredentialsParams) => Promise<{ message: string }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -40,7 +54,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [loading, setLoading] = useState<boolean>(true);
 
+  const isUserSystemDev = (u?: User | null) =>
+    Boolean(u && (u.role === 'system_developer' || u.role === 'super_admin') && !u.companyId);
+
   const setActiveCompanyId = (id: string | null) => {
+    if (isUserSystemDev(user)) {
+      localStorage.removeItem('zb_active_company_id');
+      setActiveCompanyIdState(null);
+      return;
+    }
     if (id) {
       localStorage.setItem('zb_active_company_id', id);
     } else {
@@ -60,6 +82,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const data = await api.getMe();
+      if (isUserSystemDev(data.user)) {
+        localStorage.removeItem('zb_active_company_id');
+        setActiveCompanyIdState(null);
+      }
       setUser(data.user);
     } catch (err: any) {
       // Only clear tokens if the server explicitly responded with 401 Unauthorized after auto-rehydrate
@@ -99,24 +125,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const login = async (loginId: string, pin: string) => {
-    setLoading(true);
-    try {
-      const res = await api.login(loginId, pin);
-      localStorage.setItem('zb_auth_token', res.token);
-      if (res.user.companyId) {
-        localStorage.setItem('zb_active_company_id', res.user.companyId);
-        setActiveCompanyIdState(res.user.companyId);
-      }
-      setToken(res.token);
-      setUser(res.user);
-    } finally {
-      setLoading(false);
+  const login = async (params: LoginParams) => {
+    const res = await api.login(params);
+    localStorage.setItem('zb_auth_token', res.token);
+    if (res.user.companyId && !isUserSystemDev(res.user)) {
+      localStorage.setItem('zb_active_company_id', res.user.companyId);
+      setActiveCompanyIdState(res.user.companyId);
+    } else {
+      localStorage.removeItem('zb_active_company_id');
+      setActiveCompanyIdState(null);
     }
-  };
-
-  const switchDemoUser = async (loginId: string, pin: string) => {
-    await login(loginId, pin);
+    setToken(res.token);
+    setUser(res.user);
   };
 
   const logout = async () => {
@@ -132,11 +152,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateOwnCredentials = async (params: {
-    currentPin: string;
-    newLoginId?: string;
-    newPin?: string;
-  }) => {
+  const updateOwnCredentials = async (params: UpdateCredentialsParams) => {
     const res = await api.updateOwnCredentials(params);
     if (res.token) setToken(res.token);
     if (res.user) setUser(res.user);
@@ -148,16 +164,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return roles.includes(user.role);
   };
 
-  const isSuperAdmin = Boolean(user?.role === 'super_admin' && !user?.companyId);
-  const isCompanyAdmin = user?.role === 'company_admin' || Boolean(user?.companyId && user?.role === 'master_admin');
-  const isMasterAdmin = isSuperAdmin || isCompanyAdmin;
-  const isModerator = user?.role === 'moderator' || isMasterAdmin;
+  const isSystemDeveloper = Boolean(
+    (user?.role === 'system_developer' || user?.role === 'super_admin') && !user?.companyId
+  );
+  const isCompanyManager = Boolean(
+    user?.companyId &&
+      (user?.role === 'manager_1' ||
+        user?.role === 'manager_2' ||
+        user?.role === 'manager_3' ||
+        user?.role === 'master_admin' ||
+        user?.role === 'company_admin' ||
+        user?.role === 'moderator')
+  );
+  const isCompanyMasterAdmin = isCompanyManager;
+  const isCompanyAdmin = isCompanyManager;
+  const isMasterAdmin = isSystemDeveloper || isCompanyManager;
+  const isModerator = isMasterAdmin;
   const isBookingPoint = user?.role === 'booking_point';
   const isMasterBookingCounter = user?.role === 'booking_point' && user?.counterType === 'master_booking';
   const isFuelManager = user?.role === 'fuel_manager';
   const isChecker = user?.role === 'checker';
   const canManageFuel = isModerator || isFuelManager;
-  const canManageTrips = isMasterAdmin || user?.role === 'moderator' || Boolean(isMasterBookingCounter);
+  const canManageTrips = isMasterAdmin || Boolean(isMasterBookingCounter);
 
   return (
     <AuthContext.Provider
@@ -169,9 +197,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveCompanyId,
         login,
         logout,
-        switchDemoUser,
         hasRole,
-        isSuperAdmin,
+        isSystemDeveloper,
+        isCompanyMasterAdmin,
         isCompanyAdmin,
         isMasterAdmin,
         isModerator,

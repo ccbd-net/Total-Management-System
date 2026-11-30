@@ -21,17 +21,24 @@ import {
   X,
   Phone,
   MapPin,
-  ExternalLink,
   Sparkles,
   ArrowRight,
   Lock,
   HardDrive,
   Database,
+  Globe,
+  Copy,
+  Check,
+  Mail,
 } from 'lucide-react';
 
-export const CompanyAdminPage: React.FC = () => {
+interface CompanyAdminPageProps {
+  onOpenSettings?: () => void;
+}
+
+export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettings }) => {
   const brandLogoUrl = useBrandLogoUrl();
-  const { isMasterAdmin, user, activeCompanyId, setActiveCompanyId } = useAuth();
+  const { isMasterAdmin, user } = useAuth();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -41,20 +48,27 @@ export const CompanyAdminPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [name, setName] = useState<string>('');
+  const [slug, setSlug] = useState<string>('');
+  const [companyCode, setCompanyCode] = useState<string>('');
   const [logoUrl, setLogoUrl] = useState<string>('');
   const [address, setAddress] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
   const [subscriptionExpiry, setSubscriptionExpiry] = useState<string>('');
   const [adminLoginId, setAdminLoginId] = useState<string>('');
+  const [adminEmail, setAdminEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
   const [pin, setPin] = useState<string>('');
 
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [copiedSlugId, setCopiedSlugId] = useState<string | null>(null);
 
-  // Quick Reset Admin ID & PIN state
+  // Quick Reset Admin ID, Email, Password & PIN state
   const [resetModalCompany, setResetModalCompany] = useState<Company | null>(null);
   const [newAdminLoginId, setNewAdminLoginId] = useState<string>('');
+  const [newAdminEmail, setNewAdminEmail] = useState<string>('');
+  const [newPassword, setNewPassword] = useState<string>('');
   const [newPin, setNewPin] = useState<string>('');
   const [resetErrorMsg, setResetErrorMsg] = useState<string>('');
   const [resetSubmitting, setResetSubmitting] = useState<boolean>(false);
@@ -72,6 +86,14 @@ export const CompanyAdminPage: React.FC = () => {
     try {
       const res = await api.getCompanies();
       setCompanies(res.companies);
+      const validIds = new Set(res.companies.map((c) => c.id));
+      if (resetModalCompany && !validIds.has(resetModalCompany.id)) {
+        setResetModalCompany(null);
+      }
+      if (editingCompany && !validIds.has(editingCompany.id)) {
+        setEditingCompany(null);
+        setIsModalOpen(false);
+      }
     } catch (err) {
       console.error('Failed to load companies:', err);
     } finally {
@@ -93,6 +115,8 @@ export const CompanyAdminPage: React.FC = () => {
   const openAddModal = () => {
     setEditingCompany(null);
     setName('');
+    setSlug('');
+    setCompanyCode('');
     setLogoUrl('');
     setAddress('');
     setPhone('');
@@ -100,7 +124,9 @@ export const CompanyAdminPage: React.FC = () => {
     nextYear.setFullYear(nextYear.getFullYear() + 1);
     setSubscriptionExpiry(nextYear.toISOString().split('T')[0]);
     setAdminLoginId('');
-    setPin('1234');
+    setAdminEmail('');
+    setPassword('');
+    setPin('');
     setErrorMsg('');
     setIsModalOpen(true);
   };
@@ -108,11 +134,15 @@ export const CompanyAdminPage: React.FC = () => {
   const openEditModal = (c: Company) => {
     setEditingCompany(c);
     setName(c.name || '');
+    setSlug(c.slug || '');
+    setCompanyCode(c.companyCode || '');
     setLogoUrl(c.logoUrl || '');
     setAddress(c.address || '');
     setPhone(c.phone || '');
     setSubscriptionExpiry(c.subscriptionExpiry || '');
     setAdminLoginId('');
+    setAdminEmail('');
+    setPassword('');
     setPin('');
     setErrorMsg('');
     setIsModalOpen(true);
@@ -125,37 +155,48 @@ export const CompanyAdminPage: React.FC = () => {
     setSubmitting(true);
 
     try {
+      const cleanPin = pin.trim();
+      const cleanPwd = password.trim();
+      if (cleanPin && (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin))) {
+        throw new Error('ঐচ্ছিক পিন অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।');
+      }
+      if (cleanPwd && cleanPwd.length < 4) {
+        throw new Error('ম্যানেজার-১ পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+      }
+
       if (editingCompany) {
         await api.updateCompany(editingCompany.id, {
           name,
+          slug: slug.trim() || undefined,
+          companyCode: companyCode.trim().toUpperCase() || undefined,
           logoUrl,
           address,
           phone,
           subscriptionExpiry,
           adminLoginId: adminLoginId.trim() ? adminLoginId.trim() : undefined,
-          pin: pin.trim() ? pin.trim() : undefined,
+          adminEmail: adminEmail.trim() ? adminEmail.trim() : undefined,
+          password: cleanPwd || undefined,
+          pin: cleanPin || undefined,
         });
         setSuccessMsg(`কোম্পানি "${name}" এর সাবস্ক্রিপশন ও লোগো তথ্য সফলভাবে আপডেট হয়েছে!`);
-        if (activeCompanyId === editingCompany.id || user?.companyId === editingCompany.id) {
-          setActiveCompanyId(editingCompany.id);
-        }
       } else {
-        if (!pin.trim() || pin.trim().length < 4 || pin.trim().length > 6) {
-          throw new Error('এডমিন পিন অবশ্যই ৪ থেকে ৬ ডিজিটের হতে হবে।');
+        if (!cleanPin && !cleanPwd) {
+          throw new Error('নতুন কোম্পানির ম্যানেজার-১ এর জন্য পাসওয়ার্ড (অথবা ঐচ্ছিক পিন) দিন।');
         }
-        const createRes = await api.createCompany({
+        await api.createCompany({
           name,
+          slug: slug.trim() || undefined,
+          companyCode: companyCode.trim().toUpperCase() || undefined,
           logoUrl,
           address,
           phone,
           subscriptionExpiry,
           adminLoginId,
-          pin: pin.trim(),
+          adminEmail: adminEmail.trim() || undefined,
+          password: cleanPwd || undefined,
+          pin: cleanPin || undefined,
         });
-        if (createRes?.company?.id) {
-          setActiveCompanyId(createRes.company.id);
-        }
-        setSuccessMsg(`নতুন কোম্পানি "${name}" সফলভাবে যুক্ত হয়েছে এবং সক্রিয় হিসেবে সেট করা হয়েছে!`);
+        setSuccessMsg(`নতুন কোম্পানি "${name}" সফলভাবে যুক্ত হয়েছে! ম্যানেজার-১ নিজের আইডি ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।`);
       }
       setIsModalOpen(false);
       await fetchCompanies();
@@ -208,8 +249,12 @@ export const CompanyAdminPage: React.FC = () => {
       const targetId = deleteTargetCompany.id;
       const targetName = deleteTargetCompany.name;
       const res = await api.deleteCompany(targetId);
-      if (activeCompanyId === targetId) {
-        setActiveCompanyId(null);
+      if (resetModalCompany?.id === targetId) {
+        setResetModalCompany(null);
+      }
+      if (editingCompany?.id === targetId) {
+        setEditingCompany(null);
+        setIsModalOpen(false);
       }
       setDeleteTargetCompany(null);
       setDeleteStats(null);
@@ -266,29 +311,51 @@ export const CompanyAdminPage: React.FC = () => {
     }
   };
 
+  const handleCopyCompanyPortal = async (c: Company) => {
+    if (!c.slug || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/?company=${encodeURIComponent(c.slug)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedSlugId(c.id);
+      setTimeout(() => setCopiedSlugId((prev) => (prev === c.id ? null : prev)), 2000);
+    } catch {}
+  };
+
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetModalCompany) return;
-    if (!newAdminLoginId.trim()) {
-      setResetErrorMsg('এডমিন লগইন আইডি দিন।');
+    if (!newAdminLoginId.trim() && !newAdminEmail.trim()) {
+      setResetErrorMsg('ম্যানেজার-১ লগইন আইডি অথবা ইমেইল দিন।');
       return;
     }
-    if (!newPin.trim() || newPin.trim().length < 4 || newPin.trim().length > 6) {
-      setResetErrorMsg('নতুন পিন অবশ্যই ৪ থেকে ৬ ডিজিটের হতে হবে।');
+    const cleanPin = newPin.trim();
+    const cleanPwd = newPassword.trim();
+    if (!cleanPin && !cleanPwd) {
+      setResetErrorMsg('নতুন পাসওয়ার্ড অথবা পিন দিন।');
+      return;
+    }
+    if (cleanPin && (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin))) {
+      setResetErrorMsg('ঐচ্ছিক পিন অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।');
+      return;
+    }
+    if (cleanPwd && cleanPwd.length < 4) {
+      setResetErrorMsg('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
       return;
     }
     setResetSubmitting(true);
     setResetErrorMsg('');
     try {
       await api.updateCompany(resetModalCompany.id, {
-        adminLoginId: newAdminLoginId.trim(),
-        pin: newPin.trim(),
+        adminLoginId: newAdminLoginId.trim() || undefined,
+        adminEmail: newAdminEmail.trim() || undefined,
+        password: cleanPwd || undefined,
+        pin: cleanPin || undefined,
       });
-      setSuccessMsg(`কোম্পানি "${resetModalCompany.name}" এর এডমিন আইডি (${newAdminLoginId}) ও পিন সফলভাবে রিসেট হয়েছে!`);
+      setSuccessMsg(`কোম্পানি "${resetModalCompany.name}" এর ম্যানেজার-১ অ্যাক্সেস সফলভাবে রিসেট হয়েছে!`);
       setResetModalCompany(null);
       await fetchCompanies();
     } catch (err: any) {
-      setResetErrorMsg(err.message || 'আইডি ও পিন রিসেট ব্যর্থ হয়েছে।');
+      setResetErrorMsg(err.message || 'আইডি ও পাসওয়ার্ড রিসেট ব্যর্থ হয়েছে।');
     } finally {
       setResetSubmitting(false);
     }
@@ -405,7 +472,7 @@ export const CompanyAdminPage: React.FC = () => {
         <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[10px] text-[#dbeafe] font-bold">
-              <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-white">সুপার এডমিন</span>
+              <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-white">সিস্টেম ডেভেলপার</span>
               <span>·</span>
               <span className="truncate">{user?.name || 'Zayem Bhuiya'}</span>
             </div>
@@ -427,6 +494,18 @@ export const CompanyAdminPage: React.FC = () => {
 
             {isMasterAdmin && (
               <>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                    title="ডেভেলপার ইমেইল ও পাসওয়ার্ড পরিবর্তন করুন"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>আমার ইমেইল ও পাসওয়ার্ড</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={handleCleanupOrphans}
@@ -608,7 +687,7 @@ export const CompanyAdminPage: React.FC = () => {
                       <h3 className="font-bold text-xs truncate">{c.name}</h3>
                       <div className="text-[10px] text-[#dbeafe] flex items-center gap-1">
                         <Lock className="w-2.5 h-2.5" />
-                        <span>সুরক্ষিত এডমিন</span>
+                        <span>ম্যানেজার-১ আইডি গোপন</span>
                       </div>
                     </div>
                   </div>
@@ -647,6 +726,31 @@ export const CompanyAdminPage: React.FC = () => {
                       </span>
                     )}
                   </div>
+
+                  {(c.slug || c.companyCode) && (
+                    <div className="px-3 py-1.5 bg-white flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 min-w-0 text-slate-700 font-mono text-[10.5px] truncate">
+                        <Globe className="w-3 h-3 text-[#1d4ed8] shrink-0" />
+                        <span className="truncate">/?company={c.slug}</span>
+                        {c.companyCode && (
+                          <span className="px-1.5 py-0.2 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] font-bold shrink-0">
+                            {c.companyCode}
+                          </span>
+                        )}
+                      </span>
+                      {c.slug && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCompanyPortal(c)}
+                          className="px-2 py-0.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                          title="কোম্পানির নিজস্ব লগইন লিংক কপি করুন"
+                        >
+                          {copiedSlugId === c.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedSlugId === c.id ? 'কপি' : 'লিংক'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -686,11 +790,13 @@ export const CompanyAdminPage: React.FC = () => {
                       onClick={() => {
                         setResetModalCompany(c);
                         setNewAdminLoginId('');
+                        setNewAdminEmail('');
+                        setNewPassword('');
                         setNewPin('');
                         setResetErrorMsg('');
                       }}
                       className="p-1 text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
-                      title="এডমিন আইডি ও পিন রিসেট করুন"
+                      title="ম্যানেজার-১ আইডি, ইমেইল ও পাসওয়ার্ড/পিন রিসেট করুন"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
                     </button>
@@ -714,18 +820,11 @@ export const CompanyAdminPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Enter Company Dashboard Context */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveCompanyId(c.id);
-                    setSuccessMsg(`"${c.name}" এর ড্যাশবোর্ডে প্রবেশ করেছেন। এখন আপনি এই কোম্পানির ট্রিপ, বাস ও কাউন্টার ব্যবস্থাপনা করতে পারবেন।`);
-                  }}
-                  className="w-full px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>কোম্পানি ড্যাশবোর্ডে প্রবেশ করুন</span>
-                </button>
+                {/* Data Isolation Notice instead of Company Dashboard Entry */}
+                <div className="w-full px-3 py-1.5 bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+                  <span>অভ্যন্তরীণ ডাটা সুরক্ষিত — শুধুমাত্র কোম্পানির ম্যানেজার প্রবেশাধিকার</span>
+                </div>
               </div>
             </div>
           );
@@ -752,7 +851,7 @@ export const CompanyAdminPage: React.FC = () => {
                   {editingCompany ? 'কোম্পানি তথ্য ও সাবস্ক্রিপশন সম্পাদনা' : 'নতুন কোম্পানি ও সাবস্ক্রিপশন তৈরি'}
                 </h3>
                 <p className="text-[11px] text-[#dbeafe] truncate">
-                  কোম্পানির নাম, নিজস্ব লোগো, এডমিন আইডি, পিন এবং মেয়াদের তারিখ দিন
+                  কোম্পানির নাম, লোগো, ম্যানেজার-১ এর প্রাথমিক আইডি/পাসওয়ার্ড ও মেয়াদ দিন
                 </p>
               </div>
               <button
@@ -850,30 +949,86 @@ export const CompanyAdminPage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      এডমিন লগইন আইডি {editingCompany ? '(রিসেট করতে চাইলে)' : '*'}
+                      পোর্টাল স্লাগ (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      value={slug ?? ''}
+                      onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                      placeholder="যেমন: chandra-paribahan"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      কোম্পানি কোড (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      value={companyCode ?? ''}
+                      onChange={(e) => setCompanyCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+                      placeholder="যেমন: CHANDRA01"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold uppercase outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      ম্যানেজার-১ লগইন আইডি {editingCompany ? '(রিসেট করতে চাইলে)' : '*'}
                     </label>
                     <input
                       type="text"
                       value={adminLoginId ?? ''}
                       onChange={(e) => setAdminLoginId(e.target.value)}
-                      placeholder={editingCompany ? 'অপরিবর্তিত রাখতে খালি রাখুন' : 'যেমন: admin01, transport01'}
+                      placeholder={editingCompany ? 'অপরিবর্তিত রাখতে খালি রাখুন' : 'যেমন: manager1, transport01'}
                       className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                       required={!editingCompany}
                     />
                   </div>
 
                   <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1">
+                      <Mail className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                      <span>ম্যানেজার-১ ইমেইল (ঐচ্ছিক)</span>
+                    </label>
+                    <input
+                      type="email"
+                      value={adminEmail ?? ''}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="যেমন: manager1@company.com"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      সিকিউর পিন (৪-৬ ডিজিট) {editingCompany ? '(পরিবর্তন করতে চাইলে)' : '*'}
+                      ম্যানেজার-১ পাসওয়ার্ড (৪+ অক্ষর, ইচ্ছেমতো) {editingCompany ? '(বদলাতে চাইলে)' : '*'}
+                    </label>
+                    <input
+                      type="password"
+                      value={password ?? ''}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={editingCompany ? 'বদল না করলে খালি' : 'যেমন: Pass@123'}
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      ঐচ্ছিক পিন (৪-৬ ডিজিট)
                     </label>
                     <input
                       type="password"
                       maxLength={6}
                       value={pin ?? ''}
-                      onChange={(e) => setPin(e.target.value)}
-                      placeholder={editingCompany ? 'পরিবর্তন না করলে খালি রাখুন' : 'যেমন: 1234'}
+                      onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={editingCompany ? 'পরিবর্তন না করলে খালি রাখুন' : 'ঐচ্ছিক (পাসওয়ার্ড ছাড়া পিন চাইলে)'}
                       className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                      required={!editingCompany}
                     />
                   </div>
                 </div>
@@ -973,7 +1128,7 @@ export const CompanyAdminPage: React.FC = () => {
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="font-bold text-sm text-white truncate">এডমিন লগইন আইডি ও পিন রিসেট</h3>
+                  <h3 className="font-bold text-sm text-white truncate">ম্যানেজার-১ লগইন আইডি ও পাসওয়ার্ড রিসেট</h3>
                   <div className="text-[11px] text-[#dbeafe] truncate">{resetModalCompany.name}</div>
                 </div>
               </div>
@@ -997,34 +1152,61 @@ export const CompanyAdminPage: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    কোম্পানি এডমিন লগইন আইডি *
+                    ম্যানেজার-১ লগইন আইডি
                   </label>
                   <input
                     type="text"
                     value={newAdminLoginId}
                     onChange={(e) => setNewAdminLoginId(e.target.value)}
-                    placeholder="যেমন: chandra01"
+                    placeholder="যেমন: manager01"
                     className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    required
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    নতুন ৪-৬ ডিজিট সিকিউর পিন *
+                    ম্যানেজার-১ ইমেইল (ঐচ্ছিক)
                   </label>
                   <input
-                    type="password"
-                    maxLength={6}
-                    value={newPin}
-                    onChange={(e) => setNewPin(e.target.value)}
-                    placeholder="যেমন: 1234"
+                    type="email"
+                    value={newAdminEmail}
+                    onChange={(e) => setNewAdminEmail(e.target.value)}
+                    placeholder="যেমন: manager1@company.com"
                     className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    required
                   />
-                  <div className="text-[10px] text-slate-600 mt-1">
-                    এই নতুন আইডি ও পিন দিয়ে কোম্পানি এডমিন তার প্যানেলে লগইন করতে পারবে।
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      নতুন পাসওয়ার্ড (৪+ অক্ষর, ইচ্ছেমতো)
+                    </label>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="পাসওয়ার্ড সেট করুন"
+                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      ঐচ্ছিক পিন (৪-৬ ডিজিট)
+                    </label>
+                    <input
+                      type="password"
+                      maxLength={6}
+                      value={newPin}
+                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="ঐচ্ছিক (খালি রাখতে পারেন)"
+                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                </div>
+
+                <div className="text-[10px] text-slate-600">
+                  এই নতুন আইডি/ইমেইল এবং পাসওয়ার্ড (অথবা ঐচ্ছিক পিন) দিয়ে ম্যানেজার-১ লগইন করতে পারবেন এবং পরে ভেতর থেকে নিজেই পরিবর্তন করে নিতে পারবেন।
                 </div>
               </div>
 
@@ -1042,7 +1224,7 @@ export const CompanyAdminPage: React.FC = () => {
                   className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-md flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>{resetSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'আইডি ও পিন আপডেট করুন'}</span>
+                  <span>{resetSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'অ্যাক্সেস আপডেট করুন'}</span>
                 </button>
               </div>
             </form>
@@ -1122,7 +1304,7 @@ export const CompanyAdminPage: React.FC = () => {
               </div>
 
               <div className="p-3 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-[11px] text-[#1e3a8a] font-medium leading-relaxed">
-                সুরক্ষা নিশ্চিত: কেবল এই কোম্পানির (<span className="font-mono">{deleteTargetCompany.id}</span>) নিজস্ব ডাটা ও ব্রাউজার ক্যাশ মুছে যাবে। অন্য কোনো কোম্পানির ডাটাবেইজ, টিকিট বা সুপার এডমিন অ্যাকাউন্টে কোনো প্রভাব পড়বে না।
+                সুরক্ষা নিশ্চিত: কেবল এই কোম্পানির (<span className="font-mono">{deleteTargetCompany.id}</span>) নিজস্ব ডাটা ও ব্রাউজার ক্যাশ মুছে যাবে। অন্য কোনো কোম্পানির ডাটাবেইজ, টিকিট বা সিস্টেম ডেভেলপার অ্যাকাউন্টে কোনো প্রভাব পড়বে না।
               </div>
             </div>
 

@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import type {
   User,
+  UserRole,
   Counter,
   Vehicle,
   RouteItem,
@@ -12,19 +13,34 @@ import type {
   AuditLog,
   SystemSettings,
   Company,
+  CompanyLoginConfig,
   Supervisor,
   Driver,
   FuelEntry,
   FuelSettings,
 } from '../src/types/index.ts';
+import { generateValidSeatList } from '../src/utils/seatPlan.ts';
+export { generateValidSeatList };
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
+export type StoredUser = User & {
+  pinHash: string;
+  pinSalt: string;
+  passwordHash?: string;
+  passwordSalt?: string;
+};
+
+export type StoredCompany = Company & {
+  adminPinHash: string;
+  adminPinSalt: string;
+};
+
 export interface DatabaseSchema {
-  companies: (Company & { adminPinHash: string; adminPinSalt: string })[];
+  companies: StoredCompany[];
   deletedCompanyIds?: string[];
-  users: (User & { pinHash: string; pinSalt: string })[];
+  users: StoredUser[];
   supervisors: Supervisor[];
   drivers: Driver[];
   counters: Counter[];
@@ -48,37 +64,145 @@ export function generateSalt(): string {
   return crypto.randomBytes(16).toString('hex');
 }
 
-export function verifyPin(pin: string, hash: string, salt: string): boolean {
-  const calculated = hashPin(pin, salt);
-  return calculated === hash;
+function safeHexEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
 }
 
-// Seat Generation Utility for 42 & 46 seats
-export function generateValidSeatList(capacity: 42 | 46): string[] {
-  const seats: string[] = [];
-  if (capacity === 42) {
-    // A to I (9 rows of 4 seats = 36)
-    const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
-    for (const r of rows) {
-      seats.push(`${r}1`, `${r}2`, `${r}3`, `${r}4`);
-    }
-    // J row has 5 seats (36 + 5 = 41)
-    seats.push('J1', 'J2', 'J3', 'J4', 'J5');
-    // plus EX-1 (41 + 1 = 42)
-    seats.push('EX-1');
-  } else {
-    // 46 seats: A to J (10 rows of 4 seats = 40)
-    const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
-    for (const r of rows) {
-      seats.push(`${r}1`, `${r}2`, `${r}3`, `${r}4`);
-    }
-    // K row has 5 seats (40 + 5 = 45)
-    seats.push('K1', 'K2', 'K3', 'K4', 'K5');
-    // plus EX-1 (45 + 1 = 46)
-    seats.push('EX-1');
-  }
-  return seats;
+export function verifyPin(pin: string, hash: string, salt: string): boolean {
+  if (!pin || !hash || !salt) return false;
+  const calculated = hashPin(pin, salt);
+  return safeHexEqual(calculated, hash);
 }
+
+export function hashPassword(password: string, salt: string): string {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+export function verifyPassword(password: string, hash: string, salt: string): boolean {
+  if (!password || !hash || !salt) return false;
+  const calculated = hashPassword(password, salt);
+  return safeHexEqual(calculated, hash);
+}
+
+export function normalizeUserRole(role?: string, companyId?: string, loginId?: string): UserRole {
+  if (role === 'system_developer' || role === 'super_admin') {
+    return companyId ? 'manager_1' : 'system_developer';
+  }
+  if (loginId?.toLowerCase() === 'admin' && !companyId) {
+    return 'system_developer';
+  }
+  if (role === 'company_admin' || role === 'master_admin' || role === 'manager_1') {
+    return 'manager_1';
+  }
+  if (role === 'moderator' || role === 'manager_2') {
+    return 'manager_2';
+  }
+  if (role === 'manager_3') {
+    return 'manager_3';
+  }
+  if (
+    role === 'booking_point' ||
+    role === 'down_counter_head' ||
+    role === 'fuel_manager' ||
+    role === 'checker'
+  ) {
+    return role;
+  }
+  return companyId ? 'booking_point' : 'system_developer';
+}
+
+export function isCompanyManagerRole(role?: string): boolean {
+  return (
+    role === 'manager_1' ||
+    role === 'manager_2' ||
+    role === 'manager_3' ||
+    role === 'master_admin' ||
+    role === 'company_admin' ||
+    role === 'moderator'
+  );
+}
+
+export function isSystemDeveloperRole(user?: { role?: string; companyId?: string }): boolean {
+  return Boolean(
+    user &&
+      !user.companyId &&
+      (user.role === 'system_developer' || user.role === 'super_admin')
+  );
+}
+
+export function sanitizeSlugInput(raw: string): string {
+  return (raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+export function generateUniqueCompanySlug(
+  name: string,
+  companies: StoredCompany[],
+  excludeId?: string,
+  preferredSlug?: string
+): string {
+  const used = new Set(
+    companies
+      .filter((c) => c.id !== excludeId && c.slug)
+      .map((c) => c.slug!.toLowerCase())
+  );
+  let base = sanitizeSlugInput(preferredSlug || name);
+  if (!base || base.length < 2) {
+    const firstWord = (name || '').trim().split(/\s+/)[0] || '';
+    base = sanitizeSlugInput(firstWord) || 'company';
+  }
+  if (!used.has(base)) return base;
+  let idx = 2;
+  while (used.has(`${base}-${idx}`)) {
+    idx++;
+  }
+  return `${base}-${idx}`;
+}
+
+export function generateUniqueCompanyCode(
+  name: string,
+  companies: StoredCompany[],
+  excludeId?: string,
+  preferredCode?: string
+): string {
+  const used = new Set(
+    companies
+      .filter((c) => c.id !== excludeId && c.companyCode)
+      .map((c) => c.companyCode!.toUpperCase())
+  );
+  const cleanedPreferred = (preferredCode || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+  const words = (name || '').trim().toUpperCase().replace(/[^A-Z0-9\s]/g, '').split(/\s+/).filter(Boolean);
+  let base = cleanedPreferred || (words[0] ? words[0].slice(0, 8) : '');
+  if (!base || base.length < 2) {
+    base = `CMP${Math.floor(100 + Math.random() * 900)}`;
+  }
+  if (!used.has(base)) return base;
+  let idx = 2;
+  while (used.has(`${base}${idx}`)) {
+    idx++;
+  }
+  return `${base}${idx}`;
+}
+
+export function getDefaultCompanyLoginConfig(): CompanyLoginConfig {
+  return {
+    authMode: 'both',
+    requireCompanyCodeOnGlobal: false,
+    customHeadline: '',
+    customNotice: '',
+  };
+}
+
+// Seat Generation Utility is shared via ../src/utils/seatPlan.ts
 
 function getTodayDhakaDate(): string {
   // Asia/Dhaka is UTC+6
@@ -90,12 +214,12 @@ function getTodayDhakaDate(): string {
 function getInitialDatabase(): DatabaseSchema {
   const adminSalt = generateSalt();
 
-  const users: (User & { pinHash: string; pinSalt: string })[] = [
+  const users: StoredUser[] = [
     {
       id: 'usr-01',
       loginId: 'admin',
-      name: 'মাস্টার এডমিন (Data&Code)',
-      role: 'super_admin',
+      name: 'সিস্টেম ডেভেলপার (Data&Code)',
+      role: 'system_developer',
       phone: '01700-000000',
       status: 'active',
       pinHash: hashPin('1234', adminSalt),
@@ -179,19 +303,53 @@ class Database {
           if (!parsed.fuelSettings) parsed.fuelSettings = {};
           if (!parsed.companySettings) parsed.companySettings = {};
 
-          // Migrate roles: ensure platform master admin is super_admin and company admins are company_admin
+          // Normalize legacy roles (super_admin -> system_developer, company_admin/master_admin -> manager_1, moderator -> manager_2)
           parsed.users.forEach((u: any) => {
-            if (u.loginId === 'admin' && !u.companyId) {
-              u.role = 'super_admin';
-            } else if (u.companyId && (u.role === 'master_admin' || !u.role)) {
-              u.role = 'company_admin';
+            u.role = normalizeUserRole(u.role, u.companyId, u.loginId);
+            if (u.role === 'system_developer' && typeof u.name === 'string') {
+              if (u.name === 'মাস্টার এডমিন (Data&Code)') {
+                u.name = 'সিস্টেম ডেভেলপার (Data&Code)';
+              } else if (u.name.includes('(মাস্টার এডমিন)') || u.name.includes('(মাষ্টার এডমিন)')) {
+                u.name = u.name.replace(/\(মাস্টার এডমিন\)|\(মাষ্টার এডমিন\)/g, '(সিস্টেম ডেভেলপার)');
+              }
             }
           });
+          if (!parsed.users.some((u: any) => isSystemDeveloperRole(u) && u.status === 'active')) {
+            const devSalt = generateSalt();
+            parsed.users.unshift({
+              id: 'usr-01',
+              loginId: 'admin',
+              name: 'সিস্টেম ডেভেলপার (Data&Code)',
+              role: 'system_developer',
+              phone: '01700-000000',
+              status: 'active',
+              pinHash: hashPin('1234', devSalt),
+              pinSalt: devSalt,
+              createdAt: '2026-01-01T08:00:00Z',
+            });
+          }
 
+          // Ensure every company has a unique portal slug, companyCode, and loginConfig
+          parsed.companies.forEach((c: StoredCompany) => {
+            if (!c.slug) {
+              c.slug = generateUniqueCompanySlug(c.name, parsed.companies, c.id);
+            }
+            if (!c.companyCode) {
+              c.companyCode = generateUniqueCompanyCode(c.name, parsed.companies, c.id);
+            }
+            c.loginConfig = {
+              ...getDefaultCompanyLoginConfig(),
+              ...(c.loginConfig || {}),
+            };
+          });
+
+          const hasCompanies = Array.isArray(parsed.companies) && parsed.companies.length > 0;
+          const hasDeletedHistory = Array.isArray(parsed.deletedCompanyIds) && parsed.deletedCompanyIds.length > 0;
+          const rawCompanyName = parsed.settings?.companyName || 'Vehicles Management System';
           parsed.settings = {
-            companyName: parsed.settings?.companyName || 'Vehicles Management System',
+            companyName: !hasCompanies && hasDeletedHistory ? 'Vehicles Management System' : rawCompanyName,
             subTitle: parsed.settings?.subTitle || 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
-            hotline: parsed.settings?.hotline || '01711-000000',
+            hotline: !hasCompanies && hasDeletedHistory ? '01711-000000' : parsed.settings?.hotline || '01711-000000',
             defaultFare: parsed.settings?.defaultFare ?? 550,
             noticeText: parsed.settings?.noticeText || '',
             currency: parsed.settings?.currency || '৳',
@@ -208,7 +366,7 @@ class Database {
             return deletedIds.has(cmpId) || !validIds.has(cmpId);
           };
           parsed.users = (parsed.users || []).filter(
-            (u: any) => u.role === 'super_admin' || u.loginId?.toLowerCase() === 'admin' || (u.companyId && !isOrphan(u.companyId))
+            (u: any) => isSystemDeveloperRole(u) || u.loginId?.toLowerCase() === 'admin' || (u.companyId && !isOrphan(u.companyId))
           );
           parsed.supervisors = (parsed.supervisors || []).filter((x: any) => !isOrphan(x.companyId));
           parsed.drivers = (parsed.drivers || []).filter((x: any) => !isOrphan(x.companyId));
@@ -271,42 +429,73 @@ class Database {
 
   public createCompany(data: {
     name: string;
+    slug?: string;
+    companyCode?: string;
     logoUrl?: string;
     address: string;
     phone: string;
     subscriptionExpiry: string;
     adminLoginId: string;
-    pin: string;
+    adminEmail?: string;
+    pin?: string;
+    password?: string;
   }) {
+    const allCompanies = this.getCompanies();
+    const slug = generateUniqueCompanySlug(data.name, allCompanies, undefined, data.slug);
+    const companyCode = generateUniqueCompanyCode(data.name, allCompanies, undefined, data.companyCode);
+
+    const cleanLoginId = data.adminLoginId.trim();
+    const cleanEmail = data.adminEmail?.trim().toLowerCase() || undefined;
+
+    if (this.data.users.find((u) => u.loginId.toLowerCase() === cleanLoginId.toLowerCase())) {
+      throw new Error('এই এডমিন লগইন আইডি ইতিমধ্যেই ব্যবহৃত হচ্ছে।');
+    }
+    if (cleanEmail && this.data.users.find((u) => u.email?.toLowerCase() === cleanEmail)) {
+      throw new Error('এই ইমেইল ইতিমধ্যেই ব্যবহৃত হচ্ছে।');
+    }
+
+    const cleanPin = (data.pin || '').trim();
+    const cleanPassword = (data.password || '').trim();
+    if (!cleanPin && !cleanPassword) {
+      throw new Error('প্রাথমিক পিন অথবা পাসওয়ার্ড প্রদান করুন।');
+    }
+
     const salt = generateSalt();
-    const pinHash = hashPin(data.pin, salt);
-    const newCompany = {
+    const pinHash = cleanPin ? hashPin(cleanPin, salt) : '';
+    const newCompany: StoredCompany = {
       id: `cmp-${Date.now()}`,
       name: data.name.trim(),
+      slug,
+      companyCode,
       logoUrl: data.logoUrl || '',
       address: data.address.trim(),
       phone: data.phone.trim(),
       subscriptionExpiry: data.subscriptionExpiry,
-      adminLoginId: data.adminLoginId.trim(),
+      adminLoginId: cleanLoginId,
+      adminCredentialClaimed: false,
+      loginConfig: getDefaultCompanyLoginConfig(),
       adminPinHash: pinHash,
       adminPinSalt: salt,
       status: 'active' as const,
       createdAt: new Date().toISOString(),
     };
-    this.getCompanies().push(newCompany);
+    allCompanies.push(newCompany);
 
-    // Register company admin user
-    const userSalt = generateSalt();
+    const userPinSalt = generateSalt();
+    const userPwdSalt = cleanPassword ? generateSalt() : undefined;
     this.data.users.push({
       id: `usr-${Date.now()}`,
-      loginId: data.adminLoginId.trim(),
-      name: `${data.name} এডমিন`,
-      role: 'company_admin',
+      loginId: cleanLoginId,
+      email: cleanEmail,
+      name: `${data.name.trim()} ম্যানেজার-১`,
+      role: 'manager_1',
       companyId: newCompany.id,
       phone: data.phone.trim(),
       status: 'active',
-      pinHash: hashPin(data.pin, userSalt),
-      pinSalt: userSalt,
+      pinHash: cleanPin ? hashPin(cleanPin, userPinSalt) : '',
+      pinSalt: cleanPin ? userPinSalt : '',
+      passwordHash: cleanPassword && userPwdSalt ? hashPassword(cleanPassword, userPwdSalt) : undefined,
+      passwordSalt: userPwdSalt,
       createdAt: new Date().toISOString(),
     });
 
@@ -314,43 +503,119 @@ class Database {
     return newCompany;
   }
 
-  public updateCompany(id: string, data: Partial<Company> & { pin?: string }) {
-    const comp = this.getCompanies().find((c) => c.id === id);
+  public updateCompany(
+    id: string,
+    data: Partial<Company> & { pin?: string; password?: string; adminEmail?: string }
+  ) {
+    const allCompanies = this.getCompanies();
+    const comp = allCompanies.find((c) => c.id === id);
     if (!comp) throw new Error('কোম্পানি খুঁজে পাওয়া যায়নি!');
+
     if (data.name) comp.name = data.name.trim();
+    if (data.slug !== undefined && data.slug.trim()) {
+      const candidateSlug = sanitizeSlugInput(data.slug);
+      if (candidateSlug.length < 2) {
+        throw new Error('পোর্টাল স্লাগ কমপক্ষে ২ অক্ষরের হতে হবে (ইংরেজি অক্ষর ও সংখ্যা)।');
+      }
+      const dupSlug = allCompanies.find((c) => c.id !== id && c.slug?.toLowerCase() === candidateSlug);
+      if (dupSlug) {
+        throw new Error(`পোর্টাল স্লাগ "${candidateSlug}" ইতিমধ্যেই অন্য কোম্পানিতে ব্যবহৃত হচ্ছে।`);
+      }
+      comp.slug = candidateSlug;
+    }
+    if (data.companyCode !== undefined && data.companyCode.trim()) {
+      const candidateCode = data.companyCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+      if (candidateCode.length < 2) {
+        throw new Error('কোম্পানি কোড কমপক্ষে ২ অক্ষরের হতে হবে।');
+      }
+      const dupCode = allCompanies.find((c) => c.id !== id && c.companyCode?.toUpperCase() === candidateCode);
+      if (dupCode) {
+        throw new Error(`কোম্পানি কোড "${candidateCode}" ইতিমধ্যেই ব্যবহৃত হচ্ছে।`);
+      }
+      comp.companyCode = candidateCode;
+    }
     if (data.logoUrl !== undefined) comp.logoUrl = data.logoUrl;
     if (data.address !== undefined) comp.address = data.address.trim();
     if (data.phone !== undefined) comp.phone = data.phone.trim();
     if (data.subscriptionExpiry !== undefined) comp.subscriptionExpiry = data.subscriptionExpiry;
     if (data.status !== undefined) comp.status = data.status;
-    if (data.adminLoginId) {
-      comp.adminLoginId = data.adminLoginId.trim();
+    if (data.loginConfig !== undefined) {
+      comp.loginConfig = {
+        ...getDefaultCompanyLoginConfig(),
+        ...(comp.loginConfig || {}),
+        ...data.loginConfig,
+      };
+    }
+
+    const adminUser =
+      this.data.users.find(
+        (u) => u.companyId === id && normalizeUserRole(u.role, u.companyId, u.loginId) === 'manager_1'
+      ) || this.data.users.find((u) => u.companyId === id && isCompanyManagerRole(u.role));
+    if (data.adminLoginId && data.adminLoginId.trim()) {
+      const cleanId = data.adminLoginId.trim();
+      const dupUser = this.data.users.find(
+        (u) => u.id !== adminUser?.id && u.loginId.toLowerCase() === cleanId.toLowerCase()
+      );
+      if (dupUser) {
+        throw new Error('এই লগইন আইডি ইতিমধ্যেই ব্যবহৃত হচ্ছে।');
+      }
+      comp.adminLoginId = cleanId;
+      if (adminUser) {
+        adminUser.loginId = cleanId;
+      }
+    }
+    if (data.adminEmail !== undefined && adminUser) {
+      const cleanEmail = data.adminEmail.trim().toLowerCase();
+      if (cleanEmail) {
+        const dupEmail = this.data.users.find(
+          (u) => u.id !== adminUser.id && u.email?.toLowerCase() === cleanEmail
+        );
+        if (dupEmail) {
+          throw new Error('এই ইমেইল ইতিমধ্যেই ব্যবহৃত হচ্ছে।');
+        }
+        adminUser.email = cleanEmail;
+      }
     }
     if (data.pin && data.pin.trim()) {
+      const cleanPin = data.pin.trim();
       const salt = generateSalt();
       comp.adminPinSalt = salt;
-      comp.adminPinHash = hashPin(data.pin.trim(), salt);
+      comp.adminPinHash = hashPin(cleanPin, salt);
 
-      // Also update company_admin user
-      const adminUser = this.data.users.find((u) => u.companyId === id && u.role === 'company_admin');
       if (adminUser) {
-        if (data.adminLoginId) adminUser.loginId = data.adminLoginId.trim();
-        adminUser.pinSalt = salt;
-        adminUser.pinHash = hashPin(data.pin.trim(), salt);
-      }
-    } else if (data.adminLoginId) {
-      const adminUser = this.data.users.find((u) => u.companyId === id && u.role === 'company_admin');
-      if (adminUser) {
-        adminUser.loginId = data.adminLoginId.trim();
+        const uSalt = generateSalt();
+        adminUser.pinSalt = uSalt;
+        adminUser.pinHash = hashPin(cleanPin, uSalt);
       }
     }
+    if (data.password && data.password.trim() && adminUser) {
+      const pSalt = generateSalt();
+      adminUser.passwordSalt = pSalt;
+      adminUser.passwordHash = hashPassword(data.password.trim(), pSalt);
+    }
+
     this.save();
     return comp;
   }
 
+  public updateCompanyLoginSettings(
+    companyId: string,
+    payload: {
+      slug?: string;
+      companyCode?: string;
+      loginConfig?: Partial<CompanyLoginConfig>;
+    }
+  ): StoredCompany {
+    return this.updateCompany(companyId, {
+      slug: payload.slug,
+      companyCode: payload.companyCode,
+      loginConfig: payload.loginConfig as CompanyLoginConfig | undefined,
+    });
+  }
+
   public getCompanyStats(companyId: string) {
     return {
-      users: this.data.users.filter((u) => u.companyId === companyId && u.role !== 'super_admin').length,
+      users: this.data.users.filter((u) => u.companyId === companyId && !isSystemDeveloperRole(u)).length,
       counters: this.data.counters.filter((c) => c.companyId === companyId).length,
       vehicles: this.data.vehicles.filter((v) => v.companyId === companyId).length,
       routes: this.data.routes.filter((r) => r.companyId === companyId).length,
@@ -383,8 +648,8 @@ class Database {
     const initialUserLen = this.data.users.length;
     this.data.users = this.data.users.filter(
       (u) =>
-        u.role === 'super_admin' ||
-        u.loginId.toLowerCase() === 'admin' ||
+        isSystemDeveloperRole(u) ||
+        (u.loginId.toLowerCase() === 'admin' && !u.companyId) ||
         (!!u.companyId && !deletedSet.has(u.companyId) && validIds.has(u.companyId))
     );
     removedCount += initialUserLen - this.data.users.length;
@@ -447,7 +712,7 @@ class Database {
     // Cascade clean ONLY records belonging to this companyId (never affecting any other company)
     const prevUsersLen = this.data.users.length;
     this.data.users = this.data.users.filter(
-      (u) => u.role === 'super_admin' || u.loginId.toLowerCase() === 'admin' || u.companyId !== id
+      (u) => isSystemDeveloperRole(u) || (u.loginId.toLowerCase() === 'admin' && !u.companyId) || u.companyId !== id
     );
     removedCount += prevUsersLen - this.data.users.length;
 
@@ -467,6 +732,18 @@ class Database {
     if (this.data.companySettings && this.data.companySettings[id]) {
       delete this.data.companySettings[id];
       removedCount++;
+    }
+
+    if (
+      this.data.companies.length === 0 ||
+      this.data.settings?.companyName?.trim().toLowerCase() === deletedName.trim().toLowerCase()
+    ) {
+      this.data.settings = {
+        ...this.data.settings,
+        companyName: 'Vehicles Management System',
+        subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
+        hotline: '01711-000000',
+      };
     }
 
     const orphanRes = this.purgeOrphanedCompanyRecords(false);
@@ -705,8 +982,11 @@ class Database {
     const index = this.data.users.findIndex((u) => u.id === id);
     if (index === -1) throw new Error('ব্যবহারকারী খুঁজে পাওয়া যায়নি!');
     const user = this.data.users[index];
-    if (user.role === 'super_admin' && this.data.users.filter((u) => u.role === 'super_admin').length <= 1) {
-      throw new Error('সিস্টেমের একমাত্র মাস্টার এডমিন মুছে ফেলা সম্ভব নয়!');
+    if (
+      isSystemDeveloperRole(user) &&
+      this.data.users.filter((u) => isSystemDeveloperRole(u)).length <= 1
+    ) {
+      throw new Error('সিস্টেমের একমাত্র সিস্টেম ডেভেলপার অ্যাকাউন্ট মুছে ফেলা সম্ভব নয়!');
     }
     this.data.users.splice(index, 1);
     this.save();
@@ -715,23 +995,53 @@ class Database {
 
   public updateOwnCredentials(
     userId: string,
-    params: { currentPin: string; newLoginId?: string; newPin?: string }
+    params: {
+      currentSecret?: string;
+      currentPin?: string;
+      newLoginId?: string;
+      newEmail?: string;
+      newPassword?: string;
+      newPin?: string;
+      disablePin?: boolean;
+    }
   ): User {
     const user = this.data.users.find((u) => u.id === userId);
     if (!user) {
       throw new Error('ব্যবহারকারী খুঁজে পাওয়া যায়নি!');
     }
 
-    const currentPin = (params.currentPin || '').toString().trim();
-    if (!currentPin || !verifyPin(currentPin, user.pinHash, user.pinSalt)) {
-      throw new Error('বর্তমান পিন কোড সঠিক নয়!');
+    const toAsciiDigits = (val: string) =>
+      val.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+    const currentSecret = (params.currentSecret ?? params.currentPin ?? '').toString().trim();
+    const asciiSecret = toAsciiDigits(currentSecret);
+    const matchesPassword =
+      Boolean(user.passwordHash && user.passwordSalt) &&
+      verifyPassword(currentSecret, user.passwordHash!, user.passwordSalt!);
+    const matchesPin =
+      Boolean(user.pinHash && user.pinSalt) &&
+      (verifyPin(currentSecret, user.pinHash, user.pinSalt) ||
+        (asciiSecret !== currentSecret && verifyPin(asciiSecret, user.pinHash, user.pinSalt)));
+
+    if (!currentSecret || (!matchesPassword && !matchesPin)) {
+      throw new Error('বর্তমান পাসওয়ার্ড বা পিন সঠিক নয়!');
     }
 
     const cleanLoginId = params.newLoginId !== undefined ? params.newLoginId.trim() : '';
-    const cleanNewPin = params.newPin !== undefined ? params.newPin.trim() : '';
+    const cleanEmail = params.newEmail !== undefined ? params.newEmail.trim().toLowerCase() : undefined;
+    const cleanNewPassword = params.newPassword !== undefined ? params.newPassword.trim() : '';
+    const cleanNewPin = params.newPin !== undefined ? toAsciiDigits(params.newPin.trim()) : '';
 
-    if (!cleanLoginId && !cleanNewPin) {
-      throw new Error('পরিবর্তনের জন্য নতুন লগইন আইডি অথবা নতুন পিন দিন।');
+    const canManageEmailAndPassword =
+      isSystemDeveloperRole(user) || isCompanyManagerRole(user.role);
+
+    if (
+      !cleanLoginId &&
+      cleanEmail === undefined &&
+      !cleanNewPassword &&
+      !cleanNewPin &&
+      !params.disablePin
+    ) {
+      throw new Error('পরিবর্তনের জন্য নতুন ইমেইল, লগইন আইডি, পাসওয়ার্ড অথবা পিন দিন।');
     }
 
     if (cleanLoginId && cleanLoginId.toLowerCase() !== user.loginId.toLowerCase()) {
@@ -745,33 +1055,74 @@ class Database {
         throw new Error('এই লগইন আইডি ইতিমধ্যেই ব্যবহৃত হচ্ছে। অন্য একটি ইউনিক আইডি দিন।');
       }
       user.loginId = cleanLoginId;
-      // Do NOT mirror updated private loginId onto Company metadata so no cross-visibility happens
-      if (user.companyId && (user.role === 'company_admin' || user.role === 'master_admin')) {
-        const comp = this.getCompanies().find((c) => c.id === user.companyId);
-        if (comp) {
-          comp.adminLoginId = '';
+    }
+
+    if (cleanEmail !== undefined) {
+      if (!canManageEmailAndPassword && cleanEmail) {
+        throw new Error('ইমেইল শুধুমাত্র ডেভেলপার বা ম্যানেজার অ্যাকাউন্টের জন্য প্রযোজ্য।');
+      }
+      if (cleanEmail === '') {
+        user.email = undefined;
+      } else {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
         }
+        const duplicateEmail = this.data.users.find(
+          (u) => u.id !== userId && u.email && u.email.toLowerCase() === cleanEmail
+        );
+        if (duplicateEmail) {
+          throw new Error('এই ইমেইল ঠিকানা ইতিমধ্যেই অন্য অ্যাকাউন্টে ব্যবহৃত হচ্ছে।');
+        }
+        user.email = cleanEmail;
       }
     }
 
-    if (cleanNewPin) {
-      if (cleanNewPin.length < 4 || cleanNewPin.length > 6) {
-        throw new Error('নতুন পিন কোড অবশ্যই ৪ থেকে ৬ ডিজিটের হতে হবে।');
+    if (cleanNewPassword) {
+      if (cleanNewPassword.length < 4) {
+        throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+      }
+      const pwdSalt = generateSalt();
+      user.passwordSalt = pwdSalt;
+      user.passwordHash = hashPassword(cleanNewPassword, pwdSalt);
+    }
+
+    if (params.disablePin) {
+      if (!user.passwordHash) {
+        throw new Error('পিন বন্ধ করতে হলে আগে একটি পাসওয়ার্ড সেট করুন।');
+      }
+      user.pinHash = '';
+      user.pinSalt = '';
+    } else if (cleanNewPin) {
+      if (cleanNewPin.length < 4 || cleanNewPin.length > 6 || !/^\d+$/.test(cleanNewPin)) {
+        throw new Error('নতুন পিন কোড অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।');
       }
       const salt = generateSalt();
       user.pinSalt = salt;
       user.pinHash = hashPin(cleanNewPin, salt);
     }
 
+    // Keep company primary Manager credentials strictly confidential from System Developer
+    if (user.companyId && isCompanyManagerRole(user.role)) {
+      const comp = this.getCompanies().find((c) => c.id === user.companyId);
+      if (comp) {
+        comp.adminLoginId = '';
+        comp.adminCredentialClaimed = true;
+      }
+    }
+
     this.save();
-    const { pinHash, pinSalt, ...safeUser } = user;
-    return safeUser;
+    const { pinHash, pinSalt, passwordHash, passwordSalt, ...safeUser } = user;
+    return {
+      ...safeUser,
+      hasPassword: Boolean(passwordHash),
+      hasPin: Boolean(pinHash),
+    };
   }
 
   // Getters with Company Scoping
   public getUsers(companyId?: string) {
     if (!companyId) return this.data.users;
-    return this.data.users.filter((u) => u.companyId === companyId && u.role !== 'super_admin');
+    return this.data.users.filter((u) => u.companyId === companyId && !isSystemDeveloperRole(u));
   }
 
   public getCounters(companyId?: string) {
@@ -904,7 +1255,7 @@ class Database {
 
     // 1. Validate seats against vehicle layout
     if (seatList.length > 0) {
-      const validSeats = generateValidSeatList(schedule.seatCapacity);
+      const validSeats = generateValidSeatList(schedule.seatCapacity, schedule.hasEngineCoverSeats);
       for (const seat of seatList) {
         if (!validSeats.includes(seat)) {
           throw new Error(`অবৈধ সিট নম্বর: ${seat}। এই গাড়িতে এই সিটটি নেই।`);
@@ -1149,10 +1500,15 @@ class Database {
     return this.data.fuelSettings[key];
   }
 
+  public getDeletedCompanyIds(): string[] {
+    return Array.isArray(this.data.deletedCompanyIds) ? this.data.deletedCompanyIds : [];
+  }
+
   // VAULT SNAPSHOT & REHYDRATION (Zero-Loss Persistence Across Cold Restarts)
   public isEmptyFreshState(): boolean {
     return (
       (this.data.companies?.length || 0) === 0 &&
+      (this.data.deletedCompanyIds?.length || 0) === 0 &&
       (this.data.users?.length || 0) <= 1 &&
       (this.data.vehicles?.length || 0) === 0 &&
       (this.data.counters?.length || 0) === 0 &&
@@ -1182,6 +1538,41 @@ class Database {
     };
   }
 
+  public getPlatformVaultSnapshot(): Partial<DatabaseSchema> {
+    const devUsers = (this.data.users || [])
+      .filter((u) => isSystemDeveloperRole(u))
+      .map(({ pinHash, pinSalt, passwordHash, passwordSalt, ...u }) => ({
+        ...u,
+        pinHash: '',
+        pinSalt: '',
+      }));
+    const safeCompanies = (this.data.companies || []).map((c) => ({
+      ...c,
+      adminLoginId: '',
+      adminPinHash: '',
+      adminPinSalt: '',
+      adminPasswordHash: '',
+      adminPasswordSalt: '',
+    }));
+    return {
+      companies: safeCompanies,
+      deletedCompanyIds: this.data.deletedCompanyIds || [],
+      users: devUsers,
+      supervisors: [],
+      drivers: [],
+      counters: [],
+      vehicles: [],
+      routes: [],
+      schedules: [],
+      bookings: [],
+      reconciliations: [],
+      fuelEntries: [],
+      fuelSettings: {},
+      companySettings: {},
+      settings: this.data.settings,
+    };
+  }
+
   public getScopedVaultSnapshot(companyId: string): Partial<DatabaseSchema> {
     const company = this.getCompanies().find((c) => c.id === companyId);
     const safeCompanies = company
@@ -1189,10 +1580,13 @@ class Database {
           {
             id: company.id,
             name: company.name,
+            slug: company.slug,
+            companyCode: company.companyCode,
             logoUrl: company.logoUrl,
             address: company.address,
             phone: company.phone,
             subscriptionExpiry: company.subscriptionExpiry,
+            loginConfig: company.loginConfig,
             adminLoginId: '',
             adminPinHash: '',
             adminPinSalt: '',
@@ -1202,7 +1596,7 @@ class Database {
         ]
       : [];
 
-    const safeUsers = this.getUsers(companyId).map(({ pinHash, pinSalt, ...u }) => ({
+    const safeUsers = this.getUsers(companyId).map(({ pinHash, pinSalt, passwordHash, passwordSalt, ...u }) => ({
       ...u,
       pinHash: '',
       pinSalt: '',
@@ -1222,7 +1616,7 @@ class Database {
       reconciliations: this.getReconciliations(companyId),
       fuelEntries: this.getFuelEntries(companyId),
       fuelSettings: { [companyId]: this.getFuelSettings(companyId) },
-      settings: this.getSettings(companyId),
+      companySettings: { [companyId]: this.getSettings(companyId) },
     };
   }
 
@@ -1259,12 +1653,18 @@ class Database {
     };
 
     if (!this.data.companies) this.data.companies = [];
-    mergeCollection(this.data.companies, vault.companies, true);
+    mergeCollection(this.data.companies, vault.companies as StoredCompany[], true);
+    this.data.companies.forEach((c) => {
+      if (!c.slug) c.slug = generateUniqueCompanySlug(c.name, this.data.companies, c.id);
+      if (!c.companyCode) c.companyCode = generateUniqueCompanyCode(c.name, this.data.companies, c.id);
+      c.loginConfig = { ...getDefaultCompanyLoginConfig(), ...(c.loginConfig || {}) };
+    });
 
     if (Array.isArray(vault.users)) {
       const existingIds = new Set(this.data.users.map((u) => u.id));
       const existingLoginIds = new Set(this.data.users.map((u) => u.loginId.toLowerCase()));
-      for (const u of vault.users) {
+      for (const rawU of vault.users) {
+        const u = rawU as StoredUser;
         if (
           u &&
           u.id &&
@@ -1274,7 +1674,10 @@ class Database {
           !existingIds.has(u.id) &&
           !existingLoginIds.has(u.loginId.toLowerCase())
         ) {
-          this.data.users.push(u);
+          this.data.users.push({
+            ...u,
+            role: normalizeUserRole(u.role, u.companyId, u.loginId),
+          });
           existingIds.add(u.id);
           existingLoginIds.add(u.loginId.toLowerCase());
           restoredCount++;
@@ -1319,8 +1722,34 @@ class Database {
       }
     }
 
+    if (vault.companySettings && typeof vault.companySettings === 'object') {
+      if (!this.data.companySettings) this.data.companySettings = {};
+      for (const [cmpId, csVal] of Object.entries(vault.companySettings)) {
+        if (!deletedSet.has(cmpId) && !this.data.companySettings[cmpId] && csVal) {
+          this.data.companySettings[cmpId] = csVal;
+          restoredCount++;
+        }
+      }
+    }
+
     if (vault.settings && typeof vault.settings === 'object') {
-      this.data.settings = { ...this.data.settings, ...vault.settings };
+      const companyNamesSet = new Set(
+        (this.data.companies || []).map((c) => c.name.trim().toLowerCase())
+      );
+      const incomingCompanyName = (vault.settings.companyName || '').trim().toLowerCase();
+      // Never pollute global platform settings with an individual/deleted company's brand name
+      const isGlobalPlatformSettings =
+        Boolean(vault.settings.brandAssetVersion) &&
+        (!incomingCompanyName ||
+          incomingCompanyName === 'vehicles management system' ||
+          !companyNamesSet.has(incomingCompanyName));
+      if (isGlobalPlatformSettings && this.data.companies.length === 0) {
+        this.data.settings = {
+          ...this.data.settings,
+          brandAssetVersion: vault.settings.brandAssetVersion || this.data.settings.brandAssetVersion,
+          brandLogoUpdatedAt: vault.settings.brandLogoUpdatedAt || this.data.settings.brandLogoUpdatedAt,
+        };
+      }
     }
 
     this.purgeOrphanedCompanyRecords(false);
@@ -1341,12 +1770,26 @@ class Database {
     }
     this.data.deletedCompanyIds = Array.isArray(vault.deletedCompanyIds) ? vault.deletedCompanyIds : [];
 
-    // Always preserve existing super_admin login accounts so admin is never locked out
-    const superAdmins = this.data.users.filter((u) => u.role === 'super_admin' || u.loginId.toLowerCase() === 'admin');
+    // Always preserve existing system_developer login accounts so developer is never locked out
+    const systemDevelopers = this.data.users.filter(
+      (u) => isSystemDeveloperRole(u) || (u.loginId.toLowerCase() === 'admin' && !u.companyId)
+    );
     const incomingUsers = Array.isArray(vault.users)
-      ? vault.users.filter((u) => u && u.id && u.loginId && u.role !== 'super_admin' && u.loginId.toLowerCase() !== 'admin')
+      ? vault.users
+          .filter(
+            (u) =>
+              u &&
+              u.id &&
+              u.loginId &&
+              !isSystemDeveloperRole(u) &&
+              !(u.loginId.toLowerCase() === 'admin' && !u.companyId)
+          )
+          .map((u) => ({
+            ...u,
+            role: normalizeUserRole(u.role, u.companyId, u.loginId),
+          }))
       : [];
-    this.data.users = [...superAdmins, ...incomingUsers];
+    this.data.users = [...systemDevelopers, ...incomingUsers];
 
     if (Array.isArray(vault.supervisors)) this.data.supervisors = vault.supervisors;
     if (Array.isArray(vault.drivers)) this.data.drivers = vault.drivers;

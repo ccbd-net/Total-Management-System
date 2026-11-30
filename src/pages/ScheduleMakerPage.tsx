@@ -5,6 +5,7 @@ import type { Vehicle, RouteItem, Schedule, Driver } from '../types/index.ts';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { getTodayDhakaDate, toBengaliDigits, formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
 import { sortRoutesByNumber } from '../utils/routeSort.ts';
+import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import { DigitalClockPicker } from '../components/DigitalClockPicker.tsx';
 import { ForwardUpTripsModal } from '../components/ForwardUpTripsModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
@@ -364,7 +365,7 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
           >
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
-                গাড়ি: {v.regNo} ({toBengaliDigits(v.seatCapacity)} আসন)
+                গাড়ি: {v.regNo} ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} আসন)
               </option>
             ))}
           </select>

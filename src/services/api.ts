@@ -11,10 +11,12 @@ import type {
   AnalyticsSummary,
   WeeklyTrendsSummary,
   Company,
+  CompanyLoginConfig,
   Supervisor,
   Driver,
   FuelEntry,
   FuelSettings,
+  SeatCapacity,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
 
@@ -120,6 +122,9 @@ export const api = {
       if (!res.ok) return false;
       const status = await res.json();
       lastSyncTime = Date.now();
+      if (Array.isArray(status.deletedCompanyIds) && status.deletedCompanyIds.length > 0) {
+        await browserDb.purgeDeletedCompanies(status.deletedCompanyIds);
+      }
       if (status.isEmptyFreshState) {
         return await performVaultRehydration();
       }
@@ -155,17 +160,33 @@ export const api = {
     } catch {}
   },
 
-  // Auth
-  async login(loginId: string, pin: string): Promise<{ success: boolean; token: string; user: User }> {
+  // Auth & Company Portal
+  async getCompanyPortal(slug: string): Promise<{ company: Company }> {
+    await api.ensureServerHydrated();
+    const res = await fetch(`${API_BASE}/auth/company-portal?slug=${encodeURIComponent(slug)}`);
+    return handleResponse<{ company: Company }>(res);
+  },
+
+  async login(params: {
+    identifier: string;
+    secret: string;
+    loginRoleGroup?: string;
+    companySlug?: string;
+    companyCode?: string;
+  }): Promise<{ success: boolean; token: string; user: User; company?: Company }> {
     await api.ensureServerHydrated(true);
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ loginId, pin }),
+      body: JSON.stringify(params),
     });
-    const result = await handleResponse<{ success: boolean; token: string; user: User }>(res);
+    const result = await handleResponse<{ success: boolean; token: string; user: User; company?: Company }>(res);
     if (result.success) {
-      if (result.user?.companyId && result.user?.role !== 'super_admin') {
+      if (
+        result.user?.companyId &&
+        result.user?.role !== 'system_developer' &&
+        result.user?.role !== 'super_admin'
+      ) {
         await browserDb.purgeOrphanedRecords([result.user.companyId], []).catch(() => {});
       }
       setTimeout(() => {
@@ -175,17 +196,14 @@ export const api = {
     return result;
   },
 
-  async resetAdmin(): Promise<{ success: boolean; message: string }> {
-    const res = await fetch(`${API_BASE}/auth/reset-admin`, {
-      method: 'POST',
-    });
-    return handleResponse(res);
-  },
-
   async updateOwnCredentials(params: {
-    currentPin: string;
+    currentSecret?: string;
+    currentPin?: string;
     newLoginId?: string;
+    newEmail?: string;
+    newPassword?: string;
     newPin?: string;
+    disablePin?: boolean;
   }): Promise<{ success: boolean; token: string; user: User; message: string }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/auth/credentials`, {
       method: 'PUT',
@@ -197,6 +215,25 @@ export const api = {
       localStorage.setItem('zb_auth_token', result.token);
       api.syncVaultSnapshot({ force: true }).catch(() => {});
       browserDb.broadcastSync({ type: 'FORCE_REFRESH', companyId: result.user?.companyId });
+    }
+    return result;
+  },
+
+  async updateCompanyLoginSettings(data: {
+    slug?: string;
+    companyCode?: string;
+    loginConfig?: Partial<CompanyLoginConfig>;
+  }): Promise<{ success: boolean; company: Company; message: string }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/company/login-settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(data),
+    });
+    const result = await handleResponse<{ success: boolean; company: Company; message: string }>(res);
+    if (result.success && result.company) {
+      await browserDb.saveCompany(result.company, true);
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'COMPANY_CHANGED', companyId: result.company.id });
     }
     return result;
   },
@@ -409,7 +446,14 @@ export const api = {
     return result;
   },
 
-  async getVehicleSeats(id: string): Promise<{ vehicleId: string; regNo: string; seatCapacity: 42 | 46; seats: string[] }> {
+  async getVehicleSeats(id: string): Promise<{
+    vehicleId: string;
+    regNo: string;
+    seatCapacity: SeatCapacity;
+    hasEngineCoverSeats?: boolean;
+    effectiveSeatCapacity?: number;
+    seats: string[];
+  }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/vehicles/${id}/seats`, {
       headers: { ...getAuthHeader() },
     });
@@ -624,7 +668,25 @@ export const api = {
         return data;
       }
 
-      // If server returned empty list, check if we have saved companies in IndexedDB vault
+      // Server returned empty list: check whether server is truly fresh or companies were intentionally deleted
+      let serverIsFresh = false;
+      try {
+        const statusRes = await fetch(`${API_BASE}/sync/status`);
+        if (statusRes.ok) {
+          const st = await statusRes.json();
+          if (Array.isArray(st.deletedCompanyIds) && st.deletedCompanyIds.length > 0) {
+            await browserDb.purgeDeletedCompanies(st.deletedCompanyIds);
+          }
+          serverIsFresh = Boolean(st.isEmptyFreshState);
+        }
+      } catch {}
+
+      if (!serverIsFresh) {
+        await browserDb.saveCompanies([], false).catch(() => {});
+        return { companies: [] };
+      }
+
+      // Only rehydrate if server is truly fresh AND local vault has non-deleted companies
       const cached = await browserDb.getCompanies();
       if (cached && cached.length > 0) {
         const rehydrated = await performVaultRehydration();
@@ -633,14 +695,13 @@ export const api = {
             headers: { ...getAuthHeader() },
           });
           const retryData = await handleResponse<{ companies: Company[] }>(retryRes);
-          if (retryData.companies && retryData.companies.length > 0) {
-            browserDb.saveCompanies(retryData.companies, false).catch(() => {});
-          }
+          browserDb.saveCompanies(retryData.companies || [], false).catch(() => {});
           return retryData;
         }
         return { companies: cached };
       }
 
+      await browserDb.saveCompanies([], false).catch(() => {});
       return data;
     } catch (err) {
       const cached = await browserDb.getCompanies();
@@ -985,6 +1046,23 @@ export const api = {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify({ status }),
+    });
+    const result = await handleResponse<{ success: boolean; schedule: Schedule }>(res);
+    if (result.success && result.schedule) {
+      await browserDb.saveSchedule(result.schedule, true);
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async updateScheduleCheckerCounts(
+    id: string,
+    data: { checkerCounterSeats: number; checkerRoadSeats: number }
+  ): Promise<{ success: boolean; schedule: Schedule }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/schedules/${id}/checker-counts`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(data),
     });
     const result = await handleResponse<{ success: boolean; schedule: Schedule }>(res);
     if (result.success && result.schedule) {

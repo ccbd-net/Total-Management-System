@@ -22,10 +22,11 @@ import {
   UserCog,
   Truck,
   Lock,
+  Mail,
 } from 'lucide-react';
 
 export const UsersPage: React.FC = () => {
-  const { user: currentUser, isMasterAdmin, activeCompanyId } = useAuth();
+  const { user: currentUser, isMasterAdmin, isSystemDeveloper, activeCompanyId } = useAuth();
   const [activeTab, setActiveTab] = useState<'users' | 'supervisors' | 'drivers'>('users');
   const [users, setUsers] = useState<User[]>([]);
   const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
@@ -38,10 +39,13 @@ export const UsersPage: React.FC = () => {
   const [isUserModalOpen, setIsUserModalOpen] = useState<boolean>(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [loginId, setLoginId] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
+  const [emailTouched, setEmailTouched] = useState<boolean>(false);
   const [name, setName] = useState<string>('');
   const [role, setRole] = useState<User['role']>('booking_point');
   const [counterId, setCounterId] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
   const [pin, setPin] = useState<string>('');
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
 
@@ -96,10 +100,13 @@ export const UsersPage: React.FC = () => {
   const openAddUserModal = () => {
     setEditingUser(null);
     setLoginId('');
+    setEmail('');
+    setEmailTouched(false);
     setName('');
     setRole('booking_point');
     setCounterId(counters[0]?.id || '');
     setPhone('');
+    setPassword('');
     setPin('');
     setStatus('active');
     setErrorMsg('');
@@ -109,10 +116,19 @@ export const UsersPage: React.FC = () => {
   const openEditUserModal = (u: User) => {
     setEditingUser(u);
     setLoginId(u.loginId ?? '');
+    setEmail(u.isCredentialHidden ? '' : (u.email ?? ''));
+    setEmailTouched(false);
     setName(u.name ?? '');
-    setRole(u.role || 'booking_point');
+    const normalizedEditRole: User['role'] =
+      u.role === 'company_admin' || u.role === 'master_admin'
+        ? 'manager_1'
+        : u.role === 'moderator'
+        ? 'manager_2'
+        : u.role || 'booking_point';
+    setRole(normalizedEditRole);
     setCounterId(u.counterId ?? '');
     setPhone(u.phone ?? '');
+    setPassword('');
     setPin('');
     setStatus(u.status || 'active');
     setErrorMsg('');
@@ -124,29 +140,49 @@ export const UsersPage: React.FC = () => {
     setErrorMsg('');
     setSuccessMsg('');
 
+    const cleanPin = pin.trim();
+    const cleanPwd = password.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (cleanPin && (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin))) {
+      setErrorMsg('ঐচ্ছিক পিন কোড অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে!');
+      return;
+    }
+    if (cleanPwd && cleanPwd.length < 4) {
+      setErrorMsg('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে!');
+      return;
+    }
+
     try {
       if (editingUser) {
-        await api.updateUser(editingUser.id, {
+        const updatePayload: any = {
           name,
           role,
           counterId: role === 'booking_point' ? counterId : null,
           phone,
           status,
-          pin: pin.trim() ? pin.trim() : undefined,
-        });
+          pin: cleanPin || undefined,
+          password: cleanPwd || undefined,
+        };
+        if (!editingUser.isCredentialHidden || emailTouched) {
+          updatePayload.email = cleanEmail;
+        }
+        await api.updateUser(editingUser.id, updatePayload);
         setSuccessMsg(`ব্যবহারকারী "${name}" এর তথ্য সফলভাবে আপডেট হয়েছে!`);
       } else {
-        if (!pin.trim() || pin.trim().length < 4 || pin.trim().length > 6) {
-          setErrorMsg('নতুন ব্যবহারকারীর জন্য ৪-৬ ডিজিট পিন কোড আবশ্যক!');
+        if (!cleanPin && !cleanPwd) {
+          setErrorMsg('নতুন ব্যবহারকারীর জন্য কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড অথবা ৪-৬ ডিজিট পিন আবশ্যক!');
           return;
         }
         await api.createUser({
           loginId,
+          email: cleanEmail || undefined,
           name,
           role,
           counterId: role === 'booking_point' ? counterId : undefined,
           phone,
-          pin,
+          pin: cleanPin || undefined,
+          password: cleanPwd || undefined,
           companyId: activeCompanyId || currentUser?.companyId,
         });
         setSuccessMsg(`নতুন ব্যবহারকারী "${name}" সফলভাবে তৈরি হয়েছে!`);
@@ -574,30 +610,35 @@ export const UsersPage: React.FC = () => {
                             <span>গোপন (সুরক্ষিত)</span>
                           </span>
                         ) : (
-                          u.loginId
+                          <div>
+                            <div>{u.loginId}</div>
+                            {u.email && (
+                              <div className="text-[10px] font-normal text-[#1d4ed8] truncate max-w-[170px]">
+                                {u.email}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
 
                       <td className="py-2.5 px-3 border-r border-slate-200">
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                            u.role === 'master_admin' || u.role === 'super_admin' || u.role === 'company_admin'
+                            u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
                               ? 'bg-[#1e3a8a] text-white'
-                              : u.role === 'moderator' || u.role === 'checker'
+                              : u.role === 'manager_2' || u.role === 'manager_3' || u.role === 'moderator' || u.role === 'checker'
                               ? 'bg-[#1d4ed8] text-white'
                               : u.role === 'fuel_manager'
                               ? 'bg-[#1e40af] text-white'
                               : 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
                           }`}
                         >
-                          {u.role === 'master_admin'
-                            ? 'মাস্টার এডমিন'
-                            : u.role === 'super_admin'
-                            ? 'সুপার এডমিন'
-                            : u.role === 'company_admin'
-                            ? 'মাস্টার এডমিন'
-                            : u.role === 'moderator'
-                            ? 'মডারেটর'
+                          {u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
+                            ? 'ম্যানেজার-১'
+                            : u.role === 'manager_2' || u.role === 'moderator'
+                            ? 'ম্যানেজার-২'
+                            : u.role === 'manager_3'
+                            ? 'ম্যানেজার-৩'
                             : u.role === 'fuel_manager'
                             ? 'ফুয়েল ম্যানেজার'
                             : u.role === 'checker'
@@ -607,18 +648,39 @@ export const UsersPage: React.FC = () => {
                       </td>
 
                       <td className="py-2.5 px-3 border-r border-slate-200">
-                        {u.counterName ? (
-                          <div className="flex items-center gap-1.5 font-bold text-slate-800">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shadow-2xs"
-                              style={{ backgroundColor: u.counterColor || '#2563EB' }}
-                            />
-                            <span>{u.counterName}</span>
-                            <span className="text-[10px] text-slate-400">({u.counterCode})</span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic">সকল কাউন্টার / কেন্দ্রীয়</span>
-                        )}
+                        <div className="space-y-0.5">
+                          {u.counterName ? (
+                            <div className="flex items-center gap-1.5 font-bold text-slate-800">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shadow-2xs"
+                                style={{ backgroundColor: u.counterColor || '#2563EB' }}
+                              />
+                              <span>{u.counterName}</span>
+                              <span className="text-[10px] text-slate-400">({u.counterCode})</span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-600 font-semibold text-[11px]">
+                              {u.role === 'manager_1' ||
+                              u.role === 'manager_2' ||
+                              u.role === 'manager_3' ||
+                              u.role === 'master_admin' ||
+                              u.role === 'company_admin' ||
+                              u.role === 'moderator'
+                                ? 'কোম্পানি ম্যানেজার (পূর্ণ ক্ষমতা)'
+                                : u.role === 'fuel_manager'
+                                ? 'জ্বালানি বিভাগ'
+                                : u.role === 'checker'
+                                ? 'ট্রিপ চেকিং'
+                                : 'কোম্পানি স্কোপ'}
+                            </span>
+                          )}
+                          {isSystemDeveloper && !activeCompanyId && u.companyName && (
+                            <div className="inline-flex items-center gap-1 text-[10px] font-bold text-[#1d4ed8]">
+                              <Building2 className="w-3 h-3 shrink-0" />
+                              <span>{u.companyName}</span>
+                            </div>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-slate-600">
@@ -944,8 +1006,9 @@ export const UsersPage: React.FC = () => {
                     <option value="booking_point">কাউন্টার বুকিং পয়েন্ট (Booking Operator)</option>
                     <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
                     <option value="checker">চেকার (Checker)</option>
-                    <option value="moderator">মডারেটর / অপারেশন ম্যানেজার (Moderator)</option>
-                    <option value="master_admin">মাস্টার এডমিন (Master Admin)</option>
+                    <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
+                    <option value="manager_2">ম্যানেজার-২ (পূর্ণ ক্ষমতা)</option>
+                    <option value="manager_3">ম্যানেজার-৩ (পূর্ণ ক্ষমতা)</option>
                   </select>
                 </div>
 
@@ -971,6 +1034,23 @@ export const UsersPage: React.FC = () => {
                 )}
 
                 <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1">
+                    <Mail className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                    <span>ইমেইল (ঐচ্ছিক)</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={email ?? ''}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailTouched(true);
+                    }}
+                    placeholder={editingUser?.isCredentialHidden ? 'পরিবর্তন করতে চাইলে নতুন ইমেইল দিন' : 'যেমন: user@company.com'}
+                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">মোবাইল ফোন নম্বর</label>
                   <input
                     type="tel"
@@ -981,18 +1061,32 @@ export const UsersPage: React.FC = () => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    {editingUser ? 'নতুন পিন কোড (পরিবর্তন করতে চাইলে)' : 'লগইন পিন (৪-৬ ডিজিট) *'}
-                  </label>
-                  <input
-                    type="password"
-                    value={pin ?? ''}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder={editingUser ? 'পিন অপরিবর্তিত রাখতে খালি রাখুন' : '৪ থেকে ৬ সংখ্যার পিন'}
-                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono tracking-widest text-center font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
-                    required={!editingUser}
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      {editingUser ? 'নতুন পাসওয়ার্ড (ঐচ্ছিক)' : 'পাসওয়ার্ড (ইচ্ছেমতো, ৪+ অক্ষর)'}
+                    </label>
+                    <input
+                      type="password"
+                      value={password ?? ''}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={editingUser ? 'বদল না করলে খালি' : 'যেমন: Pass@123'}
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      {editingUser ? 'নতুন পিন (ঐচ্ছিক)' : 'ঐচ্ছিক পিন (৪-৬ ডিজিট)'}
+                    </label>
+                    <input
+                      type="password"
+                      value={pin ?? ''}
+                      onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={editingUser ? 'অপরিবর্তিত রাখতে খালি' : 'ঐচ্ছিক (৪-৬ ডিজিট)'}
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono tracking-widest text-center font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                    />
+                  </div>
                 </div>
 
                 {editingUser && (

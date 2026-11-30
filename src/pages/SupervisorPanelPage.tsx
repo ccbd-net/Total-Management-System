@@ -11,6 +11,7 @@ import {
   formatTime12Hour,
 } from '../utils/formatters.ts';
 import { getBookingFareParts } from '../utils/routeSort.ts';
+import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import { DateInput } from '../components/DateInput.tsx';
 import {
   ShieldCheck,
@@ -323,7 +324,7 @@ export const SupervisorPanelPage: React.FC = () => {
               {schedules.map((sch) => {
                 const isSelected = sch.id === selectedScheduleId;
                 const booked = sch.totalBookedSeats || 0;
-                const capacity = sch.seatCapacity || 40;
+                const capacity = getEffectiveSeatCapacity(sch.seatCapacity || 40, sch.hasEngineCoverSeats);
 
                 return (
                   <div
@@ -508,12 +509,22 @@ export const SupervisorPanelPage: React.FC = () => {
 
                   <div className="p-3 bg-[#eff6ff] rounded-xl border border-[#bfdbfe]">
                     <span className="text-[#1d4ed8] text-[11px] font-semibold block">বুকড আসন</span>
-                    <strong className="text-[#1e3a8a] font-bold text-sm block tabular-nums">
-                      {toBengaliDigits(totalBookedSeats)} / {toBengaliDigits(selectedSchedule.seatCapacity)}
-                    </strong>
-                    <span className="text-[10px] text-[#1d4ed8]">
-                      খালি: {toBengaliDigits(selectedSchedule.seatCapacity - totalBookedSeats)} টি
-                    </span>
+                    {(() => {
+                      const selectedCapacity = getEffectiveSeatCapacity(
+                        selectedSchedule.seatCapacity,
+                        selectedSchedule.hasEngineCoverSeats
+                      );
+                      return (
+                        <>
+                          <strong className="text-[#1e3a8a] font-bold text-sm block tabular-nums">
+                            {toBengaliDigits(totalBookedSeats)} / {toBengaliDigits(selectedCapacity)}
+                          </strong>
+                          <span className="text-[10px] text-[#1d4ed8]">
+                            খালি: {toBengaliDigits(Math.max(0, selectedCapacity - totalBookedSeats))} টি
+                          </span>
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="p-3 bg-[#1d4ed8] rounded-xl border border-[#1e40af] text-white">
@@ -723,7 +734,11 @@ export const SupervisorPanelPage: React.FC = () => {
                 </div>
                 <div>
                   <span className="text-slate-500 block">মোট আসন:</span>
-                  <strong>{toBengaliDigits(selectedSchedule.seatCapacity)} টি</strong>
+                  <strong>
+                    {toBengaliDigits(
+                      getEffectiveSeatCapacity(selectedSchedule.seatCapacity, selectedSchedule.hasEngineCoverSeats)
+                    )} টি
+                  </strong>
                 </div>
                 <div>
                   <span className="text-slate-500 block">বুকড যাত্রী সংখ্যা:</span>

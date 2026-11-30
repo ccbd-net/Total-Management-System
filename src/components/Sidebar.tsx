@@ -22,6 +22,9 @@ import {
   Lock,
   CheckCircle,
   AlertTriangle,
+  Eye,
+  EyeOff,
+  Mail,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -57,8 +60,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const brandLogoUrl = useBrandLogoUrl();
   const {
     user,
-    isSuperAdmin,
-    isCompanyAdmin,
+    isSystemDeveloper,
+    isCompanyMasterAdmin,
     isMasterAdmin,
     isModerator,
     isMasterBookingCounter,
@@ -70,21 +73,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
     updateOwnCredentials,
   } = useAuth();
 
-  // Change Own Login ID & PIN Modal State
+  const canSetEmail =
+    user?.role === 'system_developer' ||
+    user?.role === 'super_admin' ||
+    user?.role === 'manager_1' ||
+    user?.role === 'manager_2' ||
+    user?.role === 'manager_3' ||
+    user?.role === 'master_admin' ||
+    user?.role === 'company_admin' ||
+    user?.role === 'moderator';
+
+  // Change Own Email, Login ID, Password & PIN Modal State
   const [isCredModalOpen, setIsCredModalOpen] = useState<boolean>(false);
-  const [currentPin, setCurrentPin] = useState<string>('');
+  const [currentSecret, setCurrentSecret] = useState<string>('');
+  const [showCurrentSecret, setShowCurrentSecret] = useState<boolean>(false);
+  const [newEmail, setNewEmail] = useState<string>('');
   const [newLoginId, setNewLoginId] = useState<string>('');
+  const [newPassword, setNewPassword] = useState<string>('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState<string>('');
+  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
   const [newPin, setNewPin] = useState<string>('');
   const [confirmNewPin, setConfirmNewPin] = useState<string>('');
+  const [disablePin, setDisablePin] = useState<boolean>(false);
   const [credError, setCredError] = useState<string>('');
   const [credSuccess, setCredSuccess] = useState<string>('');
   const [credSubmitting, setCredSubmitting] = useState<boolean>(false);
 
   const openCredentialsModal = () => {
-    setCurrentPin('');
+    setCurrentSecret('');
+    setShowCurrentSecret(false);
+    setNewEmail(user?.email || '');
     setNewLoginId(user?.loginId || '');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setShowNewPassword(false);
     setNewPin('');
     setConfirmNewPin('');
+    setDisablePin(false);
     setCredError('');
     setCredSuccess('');
     setIsCredModalOpen(true);
@@ -95,17 +120,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setCredError('');
     setCredSuccess('');
 
-    if (!currentPin.trim()) {
-      setCredError('যাচাইয়ের জন্য বর্তমান পিন কোড লিখুন।');
+    if (!currentSecret.trim()) {
+      setCredError('যাচাইয়ের জন্য আপনার বর্তমান পাসওয়ার্ড অথবা পিন কোড লিখুন।');
       return;
     }
 
     const cleanLoginId = newLoginId.trim();
+    const cleanEmail = newEmail.trim().toLowerCase();
+    const cleanPassword = newPassword.trim();
+    const cleanConfirmPassword = confirmNewPassword.trim();
     const cleanNewPin = newPin.trim();
     const cleanConfirmPin = confirmNewPin.trim();
 
-    if (!cleanLoginId && !cleanNewPin) {
-      setCredError('পরিবর্তনের জন্য নতুন লগইন আইডি অথবা নতুন পিন দিন।');
+    if (
+      !cleanLoginId &&
+      !cleanPassword &&
+      !cleanNewPin &&
+      !disablePin &&
+      cleanEmail === (user?.email || '')
+    ) {
+      setCredError('পরিবর্তনের জন্য নতুন ইমেইল, লগইন আইডি, পাসওয়ার্ড অথবা পিন দিন।');
       return;
     }
 
@@ -114,9 +148,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
       return;
     }
 
-    if (cleanNewPin) {
-      if (cleanNewPin.length < 4 || cleanNewPin.length > 6) {
-        setCredError('নতুন পিন কোড অবশ্যই ৪ থেকে ৬ ডিজিটের হতে হবে।');
+    if (canSetEmail && cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setCredError('সঠিক ইমেইল ঠিকানা লিখুন।');
+      return;
+    }
+
+    if (cleanPassword) {
+      if (cleanPassword.length < 4) {
+        setCredError('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+        return;
+      }
+      if (cleanPassword !== cleanConfirmPassword) {
+        setCredError('নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড একরকম হয়নি!');
+        return;
+      }
+    }
+
+    if (!disablePin && cleanNewPin) {
+      if (cleanNewPin.length < 4 || cleanNewPin.length > 6 || !/^\d+$/.test(cleanNewPin)) {
+        setCredError('নতুন পিন কোড অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।');
         return;
       }
       if (cleanNewPin !== cleanConfirmPin) {
@@ -125,17 +175,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     }
 
+    if (disablePin && !user?.hasPassword && !cleanPassword) {
+      setCredError('পিন বন্ধ করতে হলে আগে একটি পাসওয়ার্ড সেট করুন।');
+      return;
+    }
+
     setCredSubmitting(true);
     try {
       const res = await updateOwnCredentials({
-        currentPin: currentPin.trim(),
+        currentSecret: currentSecret.trim(),
         newLoginId: cleanLoginId && cleanLoginId !== user?.loginId ? cleanLoginId : undefined,
-        newPin: cleanNewPin || undefined,
+        newEmail: canSetEmail ? cleanEmail : undefined,
+        newPassword: cleanPassword || undefined,
+        newPin: !disablePin && cleanNewPin ? cleanNewPin : undefined,
+        disablePin,
       });
-      setCredSuccess(res.message || 'লগইন আইডি ও পিন সফলভাবে পরিবর্তন হয়েছে!');
-      setCurrentPin('');
+      setCredSuccess(res.message || 'লগইন ও নিরাপত্তা তথ্য সফলভাবে পরিবর্তন হয়েছে!');
+      setCurrentSecret('');
+      setNewPassword('');
+      setConfirmNewPassword('');
       setNewPin('');
       setConfirmNewPin('');
+      setDisablePin(false);
     } catch (err: any) {
       setCredError(err.message || 'লগইন তথ্য পরিবর্তন করা যায়নি।');
     } finally {
@@ -150,32 +211,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
     group: 'operations' | 'trips' | 'management';
     badge?: string;
     adminOnly?: boolean;
-    superAdminOnly?: boolean;
+    developerOnly?: boolean;
     modOnly?: boolean;
     fuelOnly?: boolean;
     tripManagerOnly?: boolean;
     hideForFuelManager?: boolean;
+    companyScoped?: boolean;
   };
 
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: LayoutDashboard, group: 'operations' },
-    { id: 'company_admin', label: 'কোম্পানি ও সাবস্ক্রিপশন', icon: Building2, group: 'operations', superAdminOnly: true, badge: 'সুপার' },
-    { id: 'seat_booking', label: 'সিট বুকিং', icon: Armchair, group: 'operations', badge: 'লাইভ', hideForFuelManager: true },
-    { id: 'ticket_print', label: 'টিকিট প্রিন্ট', icon: Printer, group: 'operations', hideForFuelManager: true },
-    { id: 'daily_schedules', label: 'দৈনিক ট্রিপ ও ফিরতি লগ', icon: CalendarDays, group: 'trips', badge: 'ট্রিপ' },
-    { id: 'schedule_maker', label: 'শিডিউল মেকার', icon: CalendarPlus, group: 'trips', tripManagerOnly: true },
-    { id: 'reconciliation', label: 'ট্রিপ হিসাব সমন্বয়', icon: Scale, group: 'trips', modOnly: true },
-    { id: 'fuel_management', label: 'ফুয়েল লগ', icon: Fuel, group: 'trips', fuelOnly: true },
-    { id: 'counters', label: 'কাউন্টার ব্যবস্থাপনা', icon: Layers, group: 'management', modOnly: true },
-    { id: 'vehicles', label: 'গাড়ি ব্যবস্থাপনা', icon: Bus, group: 'management', modOnly: true },
-    { id: 'routes', label: 'রুট ব্যবস্থাপনা', icon: MapPin, group: 'management', tripManagerOnly: true },
-    { id: 'users', label: 'ইউজার ও সুপারভাইজার', icon: Users, group: 'management', modOnly: true },
-    { id: 'database', label: 'ডাটাবেইজ', icon: Database, group: 'management', badge: 'রেকর্ড' },
+    { id: 'company_admin', label: 'কোম্পানি ও সাবস্ক্রিপশন', icon: Building2, group: 'operations', developerOnly: true, badge: 'ডেভেলপার' },
+    { id: 'seat_booking', label: 'সিট বুকিং', icon: Armchair, group: 'operations', badge: 'লাইভ', hideForFuelManager: true, companyScoped: true },
+    { id: 'ticket_print', label: 'টিকিট প্রিন্ট', icon: Printer, group: 'operations', hideForFuelManager: true, companyScoped: true },
+    { id: 'daily_schedules', label: 'দৈনিক ট্রিপ ও ফিরতি লগ', icon: CalendarDays, group: 'trips', badge: 'ট্রিপ', companyScoped: true },
+    { id: 'schedule_maker', label: 'শিডিউল মেকার', icon: CalendarPlus, group: 'trips', tripManagerOnly: true, companyScoped: true },
+    { id: 'reconciliation', label: 'ট্রিপ হিসাব সমন্বয়', icon: Scale, group: 'trips', modOnly: true, companyScoped: true },
+    { id: 'fuel_management', label: 'ফুয়েল লগ', icon: Fuel, group: 'trips', fuelOnly: true, companyScoped: true },
+    { id: 'counters', label: 'কাউন্টার ব্যবস্থাপনা', icon: Layers, group: 'management', modOnly: true, companyScoped: true },
+    { id: 'vehicles', label: 'গাড়ি ব্যবস্থাপনা', icon: Bus, group: 'management', modOnly: true, companyScoped: true },
+    { id: 'routes', label: 'রুট ব্যবস্থাপনা', icon: MapPin, group: 'management', tripManagerOnly: true, companyScoped: true },
+    { id: 'users', label: 'ইউজার ও সুপারভাইজার', icon: Users, group: 'management', modOnly: true, companyScoped: true },
+    { id: 'database', label: 'ডাটাবেইজ', icon: Database, group: 'management', badge: 'রেকর্ড', companyScoped: true },
     { id: 'settings', label: 'সিস্টেম সেটিংস', icon: Settings, group: 'management', adminOnly: true },
   ];
 
+  const isDeveloperOverview = isSystemDeveloper;
+
   const filteredNavItems = navItems.filter((item) => {
-    if (item.superAdminOnly && !isSuperAdmin) return false;
+    if (isDeveloperOverview && item.companyScoped) return false;
+    if (item.developerOnly && !isSystemDeveloper) return false;
     if (item.adminOnly && !isMasterAdmin) return false;
     if (item.tripManagerOnly && !canManageTrips) return false;
     if (item.fuelOnly && !canManageFuel) return false;
@@ -192,11 +257,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const companyLogo = user?.company?.logoUrl;
   const displayName = user?.company?.name || 'Vehicles Management System';
-  const roleLabel = isSuperAdmin
-    ? 'সুপার এডমিন'
-    : isCompanyAdmin || user?.role === 'master_admin'
-    ? 'মাস্টার এডমিন'
-    : user?.role === 'moderator'
+  const roleLabel = isSystemDeveloper
+    ? 'সিস্টেম ডেভেলপার'
+    : user?.role === 'manager_1' || user?.role === 'master_admin' || user?.role === 'company_admin'
+    ? 'ম্যানেজার-১'
+    : user?.role === 'manager_2' || user?.role === 'moderator'
+    ? 'ম্যানেজার-২'
+    : user?.role === 'manager_3'
+    ? 'ম্যানেজার-৩'
+    : isCompanyMasterAdmin
     ? 'ম্যানেজার'
     : isFuelManager
     ? 'ফুয়েল ম্যানেজার'
@@ -332,10 +401,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={openCredentialsModal}
               className="flex items-center justify-center gap-1 px-2 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[11px] font-bold transition-colors cursor-pointer"
-              title="নিজস্ব লগইন আইডি ও পিন পরিবর্তন করুন"
+              title="ইমেইল, লগইন আইডি, পাসওয়ার্ড ও পিন পরিবর্তন করুন"
             >
               <KeyRound className="w-3.5 h-3.5 text-[#bfdbfe] shrink-0" />
-              <span>আইডি ও পিন</span>
+              <span>ইমেইল ও পাসওয়ার্ড</span>
             </button>
 
             <button
@@ -359,7 +428,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </aside>
 
-      {/* Self-Service Login ID & PIN Change Modal (Mobile-Safe Sticky Footer) */}
+      {/* Self-Service Email, Login ID, Password & PIN Change Modal */}
       {isCredModalOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -375,7 +444,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 id="self-credentials-title" className="font-bold text-sm truncate">
-                    নিজস্ব লগইন আইডি ও পিন পরিবর্তন
+                    লগইন আইডি, ইমেইল ও পাসওয়ার্ড পরিবর্তন
                   </h3>
                   <div className="text-[11px] text-[#bfdbfe] truncate">{user?.name}</div>
                 </div>
@@ -408,19 +477,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    বর্তমান পিন কোড *
+                    বর্তমান পাসওয়ার্ড অথবা পিন কোড *
                   </label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={currentPin}
-                    onChange={(e) => setCurrentPin(e.target.value)}
-                    placeholder="আপনার বর্তমান পিন দিন"
-                    className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    required
-                  />
+                  <div className="relative">
+                    <input
+                      type={showCurrentSecret ? 'text' : 'password'}
+                      value={currentSecret}
+                      onChange={(e) => setCurrentSecret(e.target.value)}
+                      placeholder="আপনার বর্তমান পাসওয়ার্ড বা পিন লিখুন"
+                      className="w-full px-3 pr-9 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentSecret((v) => !v)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-[#1d4ed8] cursor-pointer"
+                    >
+                      {showCurrentSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
+
+                {canSetEmail && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1">
+                      <Mail className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                      <span>লগইন ইমেইল (Email — ঐচ্ছিক)</span>
+                    </label>
+                    <input
+                      type="email"
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="যেমন: name@company.com"
+                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
@@ -438,37 +530,94 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      নতুন পিন (৪-৬ ডিজিট)
+                      নতুন ইচ্ছেমতো পাসওয়ার্ড (প্রধান)
                     </label>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={newPin}
-                      onChange={(e) => setNewPin(e.target.value)}
-                      placeholder="পরিবর্তন করতে চাইলে"
-                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="অক্ষর, সংখ্যা বা চিহ্ন (৪+ অক্ষর)"
+                        className="w-full px-3 pr-9 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((v) => !v)}
+                        className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-500 hover:text-[#1d4ed8] cursor-pointer"
+                      >
+                        {showNewPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      নতুন পিন নিশ্চিত করুন
+                      পাসওয়ার্ড নিশ্চিত করুন
                     </label>
                     <input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={confirmNewPin}
-                      onChange={(e) => setConfirmNewPin(e.target.value)}
-                      placeholder="পুনরায় পিন লিখুন"
-                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      type={showNewPassword ? 'text' : 'password'}
+                      value={confirmNewPassword}
+                      onChange={(e) => setConfirmNewPassword(e.target.value)}
+                      placeholder="পুনরায় পাসওয়ার্ড"
+                      disabled={!newPassword.trim()}
+                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-50"
                     />
                   </div>
                 </div>
 
+                <div className="p-3 bg-[#f8fafc] border border-slate-200 rounded-xl space-y-2.5">
+                  <div className="text-[11px] font-bold text-slate-700">
+                    ঐচ্ছিক পিন সেটিংস (পাসওয়ার্ড থাকলে পিন ছাড়াই নিরাপদে লগইন করতে পারবেন)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        ঐচ্ছিক পিন (৪-৬ ডিজিট)
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={newPin}
+                        onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="না চাইলে খালি রাখুন"
+                        disabled={disablePin}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-50"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        পিন নিশ্চিত করুন
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={confirmNewPin}
+                        onChange={(e) => setConfirmNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="পুনরায় পিন লিখুন"
+                        disabled={disablePin || !newPin.trim()}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold tracking-widest text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+
+                  {(user?.hasPassword || newPassword.trim().length >= 4) && (
+                    <label className="flex items-center gap-2 p-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={disablePin}
+                        onChange={(e) => setDisablePin(e.target.checked)}
+                        className="w-4 h-4 accent-[#1d4ed8] rounded"
+                      />
+                      <span>পিন লগইন বন্ধ রাখুন (শুধু ইমেইল ও পাসওয়ার্ড ব্যবহার করবো)</span>
+                    </label>
+                  )}
+                </div>
+
                 <div className="p-2.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-[11px] text-slate-800 leading-relaxed">
-                  গোপনীয়তা নিশ্চিত: আপনার পরিবর্তিত লগইন আইডি ও পিন সম্পূর্ণ এনক্রিপ্টেড অবস্থায় সংরক্ষিত থাকে এবং অন্য কেউ এটি দেখতে পায় না।
+                  গোপনীয়তা নিশ্চিত: আপনার পরিবর্তিত ইমেইল, লগইন আইডি, পাসওয়ার্ড ও পিন সম্পূর্ণ এনক্রিপ্টেড অবস্থায় সংরক্ষিত থাকে এবং অন্য কেউ এটি দেখতে পায় না।
                 </div>
               </div>
 
@@ -487,7 +636,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   className="min-h-[44px] px-4 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
-                  <span>{credSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'আইডি ও পিন সংরক্ষণ করুন'}</span>
+                  <span>{credSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'নিরাপত্তা তথ্য সংরক্ষণ করুন'}</span>
                 </button>
               </div>
             </form>

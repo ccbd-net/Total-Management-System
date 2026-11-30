@@ -19,6 +19,7 @@ const DB_VERSION = 2;
 const SYNC_CHANNEL_NAME = 'zb_cross_page_sync';
 const SYNC_STORAGE_KEY = 'zb_data_sync_timestamp';
 const VAULT_LS_KEY = 'zb_primary_vault_backup_v1';
+const DELETED_COMPANIES_LS_KEY = 'zb_deleted_company_ids_v1';
 
 export interface FullVaultSnapshot {
   companies?: Company[];
@@ -276,7 +277,7 @@ async function idbDeleteByCompany(storeName: string, companyId: string): Promise
   try {
     const all = await idbGetAll<{ id: string; companyId?: string; role?: string }>(storeName);
     const keep = all.filter((item) => {
-      if (storeName === 'users' && item.role === 'super_admin') return true;
+      if (storeName === 'users' && (item.role === 'system_developer' || item.role === 'super_admin')) return true;
       return item.companyId !== companyId;
     });
     const removed = all.length - keep.length;
@@ -357,13 +358,50 @@ export const browserDb = {
     };
   },
 
-  // -------------------------------------------------------------
-  // FULL VAULT SNAPSHOT (For 10-minute Restart & Cold Boot Rehydration)
-  // -------------------------------------------------------------
+  getDeletedCompanyIds(): string[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(DELETED_COMPANIES_LS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveDeletedCompanyIds(ids: string[]): string[] {
+    const merged = Array.from(new Set([...this.getDeletedCompanyIds(), ...(ids || []).filter(Boolean)]));
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(DELETED_COMPANIES_LS_KEY, JSON.stringify(merged));
+      } catch {}
+    }
+    return merged;
+  },
+
   async saveFullVault(vault: FullVaultSnapshot): Promise<void> {
+    const mergedDeleted = this.saveDeletedCompanyIds(vault.deletedCompanyIds || []);
+    const deletedSet = new Set(mergedDeleted);
+    const keepItem = (item: any) => !item?.companyId || !deletedSet.has(item.companyId);
+
     const payload = {
       key: 'primary_vault',
       ...vault,
+      deletedCompanyIds: mergedDeleted,
+      companies: (vault.companies || []).filter((c) => c && !deletedSet.has(c.id)),
+      users: (vault.users || []).filter(
+        (u) => u?.role === 'system_developer' || u?.role === 'super_admin' || keepItem(u)
+      ),
+      supervisors: (vault.supervisors || []).filter(keepItem),
+      drivers: (vault.drivers || []).filter(keepItem),
+      counters: (vault.counters || []).filter(keepItem),
+      vehicles: (vault.vehicles || []).filter(keepItem),
+      routes: (vault.routes || []).filter(keepItem),
+      schedules: (vault.schedules || []).filter(keepItem),
+      bookings: (vault.bookings || []).filter(keepItem),
+      reconciliations: (vault.reconciliations || []).filter(keepItem),
+      fuelEntries: (vault.fuelEntries || []).filter(keepItem),
       updatedAt: new Date().toISOString(),
     };
 
@@ -381,23 +419,22 @@ export const browserDb = {
     }
 
     // 2. Replace individual IndexedDB stores with authoritative snapshot (eliminates stale deleted data)
-    if (vault.companies) await idbReplaceAll('companies', vault.companies);
-    if (vault.users) await idbReplaceAll('users', vault.users);
-    if (vault.counters) await idbReplaceAll('counters', vault.counters);
-    if (vault.vehicles) await idbReplaceAll('vehicles', vault.vehicles);
-    if (vault.routes) await idbReplaceAll('routes', vault.routes);
-    if (vault.schedules) await idbReplaceAll('schedules', vault.schedules);
-    if (vault.bookings) await idbReplaceAll('bookings', vault.bookings);
-    if (vault.supervisors) await idbReplaceAll('supervisors', vault.supervisors);
-    if (vault.drivers) await idbReplaceAll('drivers', vault.drivers);
-    if (vault.reconciliations) await idbReplaceAll('reconciliations', vault.reconciliations);
-    if (vault.fuelEntries) await idbReplaceAll('fuelEntries', vault.fuelEntries);
+    await idbReplaceAll('companies', payload.companies);
+    await idbReplaceAll('users', payload.users);
+    await idbReplaceAll('counters', payload.counters);
+    await idbReplaceAll('vehicles', payload.vehicles);
+    await idbReplaceAll('routes', payload.routes);
+    await idbReplaceAll('schedules', payload.schedules);
+    await idbReplaceAll('bookings', payload.bookings);
+    await idbReplaceAll('supervisors', payload.supervisors);
+    await idbReplaceAll('drivers', payload.drivers);
+    await idbReplaceAll('reconciliations', payload.reconciliations);
+    await idbReplaceAll('fuelEntries', payload.fuelEntries);
 
     // 3. Mirror to LocalStorage
     try {
       localStorage.setItem(VAULT_LS_KEY, JSON.stringify(payload));
     } catch {
-      // If logos push localStorage over 5MB, save a compact vault without oversized base64 images
       try {
         const compactVault = {
           ...payload,
@@ -410,18 +447,40 @@ export const browserDb = {
       } catch {}
     }
 
-    if (vault.companies) {
-      writeLocalStorage(getStorageKey('companies', 'all'), vault.companies);
-    }
-    if (vault.vehicles) writeLocalStorage(getStorageKey('vehicles', 'all'), vault.vehicles);
-    if (vault.counters) writeLocalStorage(getStorageKey('counters', 'all'), vault.counters);
-    if (vault.routes) writeLocalStorage(getStorageKey('routes', 'all'), vault.routes);
-    if (vault.schedules) writeLocalStorage(getStorageKey('schedules', 'all'), vault.schedules);
-    if (vault.bookings) writeLocalStorage(getStorageKey('bookings', 'all'), vault.bookings);
-    if (vault.fuelEntries) writeLocalStorage(getStorageKey('fuelEntries', 'all'), vault.fuelEntries);
+    writeLocalStorage(getStorageKey('companies', 'all'), payload.companies);
+    writeLocalStorage(getStorageKey('vehicles', 'all'), payload.vehicles);
+    writeLocalStorage(getStorageKey('counters', 'all'), payload.counters);
+    writeLocalStorage(getStorageKey('routes', 'all'), payload.routes);
+    writeLocalStorage(getStorageKey('schedules', 'all'), payload.schedules);
+    writeLocalStorage(getStorageKey('bookings', 'all'), payload.bookings);
+    writeLocalStorage(getStorageKey('fuelEntries', 'all'), payload.fuelEntries);
   },
 
   async getFullVault(): Promise<FullVaultSnapshot | null> {
+    const localDeleted = this.getDeletedCompanyIds();
+    const filterVaultWithTombstones = (v: FullVaultSnapshot): FullVaultSnapshot => {
+      const mergedDeleted = Array.from(new Set([...localDeleted, ...(v.deletedCompanyIds || [])]));
+      const delSet = new Set(mergedDeleted);
+      const keep = (item: any) => !item?.companyId || !delSet.has(item.companyId);
+      return {
+        ...v,
+        deletedCompanyIds: mergedDeleted,
+        companies: (v.companies || []).filter((c) => c && !delSet.has(c.id)),
+        users: (v.users || []).filter(
+          (u) => u?.role === 'system_developer' || u?.role === 'super_admin' || keep(u)
+        ),
+        counters: (v.counters || []).filter(keep),
+        vehicles: (v.vehicles || []).filter(keep),
+        routes: (v.routes || []).filter(keep),
+        supervisors: (v.supervisors || []).filter(keep),
+        drivers: (v.drivers || []).filter(keep),
+        schedules: (v.schedules || []).filter(keep),
+        bookings: (v.bookings || []).filter(keep),
+        reconciliations: (v.reconciliations || []).filter(keep),
+        fuelEntries: (v.fuelEntries || []).filter(keep),
+      };
+    };
+
     // 1. Try IndexedDB primary_vault first
     try {
       const db = await openIndexedDB();
@@ -431,8 +490,15 @@ export const browserDb = {
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => reject(req.error);
       });
-      if (result && ((result.companies?.length || 0) > 0 || (result.vehicles?.length || 0) > 0 || (result.schedules?.length || 0) > 0)) {
-        return result as FullVaultSnapshot;
+      if (
+        result &&
+        ((result.companies?.length || 0) > 0 ||
+          (result.vehicles?.length || 0) > 0 ||
+          (result.schedules?.length || 0) > 0 ||
+          (result.deletedCompanyIds?.length || 0) > 0 ||
+          Boolean(result.updatedAt))
+      ) {
+        return filterVaultWithTombstones(result as FullVaultSnapshot);
       }
     } catch {}
 
@@ -441,8 +507,15 @@ export const browserDb = {
       const raw = localStorage.getItem(VAULT_LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && ((parsed.companies?.length || 0) > 0 || (parsed.vehicles?.length || 0) > 0 || (parsed.schedules?.length || 0) > 0)) {
-          return parsed as FullVaultSnapshot;
+        if (
+          parsed &&
+          ((parsed.companies?.length || 0) > 0 ||
+            (parsed.vehicles?.length || 0) > 0 ||
+            (parsed.schedules?.length || 0) > 0 ||
+            (parsed.deletedCompanyIds?.length || 0) > 0 ||
+            Boolean(parsed.updatedAt))
+        ) {
+          return filterVaultWithTombstones(parsed as FullVaultSnapshot);
         }
       }
     } catch {}
@@ -468,13 +541,15 @@ export const browserDb = {
       vehicles.length === 0 &&
       counters.length === 0 &&
       routes.length === 0 &&
-      schedules.length === 0
+      schedules.length === 0 &&
+      localDeleted.length === 0
     ) {
       return null;
     }
 
-    return {
+    return filterVaultWithTombstones({
       companies,
+      deletedCompanyIds: localDeleted,
       users,
       counters,
       vehicles,
@@ -485,19 +560,22 @@ export const browserDb = {
       drivers,
       reconciliations,
       fuelEntries,
-    };
+    });
   },
 
   // -------------------------------------------------------------
   // COMPANIES
   // -------------------------------------------------------------
   async getCompanies(): Promise<Company[]> {
-    const idbList = await idbGetAll<Company>('companies');
+    const deletedSet = new Set(this.getDeletedCompanyIds());
+    const idbList = (await idbGetAll<Company>('companies')).filter((c) => c && !deletedSet.has(c.id));
     if (idbList.length > 0) {
       writeLocalStorage(getStorageKey('companies', 'all'), idbList);
       return idbList;
     }
-    return readLocalStorage<Company>(getStorageKey('companies', 'all'));
+    return readLocalStorage<Company>(getStorageKey('companies', 'all')).filter(
+      (c) => c && !deletedSet.has(c.id)
+    );
   },
 
   async saveCompanies(companies: Company[], broadcast: boolean = false): Promise<void> {
@@ -537,6 +615,7 @@ export const browserDb = {
   },
 
   async deleteCompany(companyId: string): Promise<void> {
+    this.saveDeletedCompanyIds([companyId]);
     await idbDeleteOne('companies', companyId);
 
     const tenantStores = [
@@ -556,6 +635,9 @@ export const browserDb = {
     }
 
     if (typeof window !== 'undefined') {
+      if (localStorage.getItem('zb_active_company_id') === companyId) {
+        localStorage.removeItem('zb_active_company_id');
+      }
       // Remove all company-scoped localStorage keys and strip from global cache keys
       Object.keys(localStorage).forEach((k) => {
         if (k.startsWith('zb_cache_') && k.endsWith(`_${companyId}`)) {
@@ -567,7 +649,7 @@ export const browserDb = {
           } else {
             writeLocalStorage(
               k,
-              list.filter((item) => item.role === 'super_admin' || item.companyId !== companyId)
+              list.filter((item) => item.role === 'system_developer' || item.role === 'super_admin' || item.companyId !== companyId)
             );
           }
         }
@@ -577,12 +659,10 @@ export const browserDb = {
     // Strip company's items from cached vault and record tombstone
     const vault = await this.getFullVault();
     if (vault) {
-      const deletedIds = Array.isArray(vault.deletedCompanyIds) ? [...vault.deletedCompanyIds] : [];
-      if (!deletedIds.includes(companyId)) deletedIds.push(companyId);
-
+      const deletedIds = Array.from(new Set([...(vault.deletedCompanyIds || []), companyId]));
       vault.deletedCompanyIds = deletedIds;
       vault.companies = (vault.companies || []).filter((c) => c.id !== companyId);
-      vault.users = (vault.users || []).filter((u) => u.role === 'super_admin' || u.companyId !== companyId);
+      vault.users = (vault.users || []).filter((u) => u.role === 'system_developer' || u.role === 'super_admin' || u.companyId !== companyId);
       vault.counters = (vault.counters || []).filter((c) => c.companyId !== companyId);
       vault.vehicles = (vault.vehicles || []).filter((v) => v.companyId !== companyId);
       vault.routes = (vault.routes || []).filter((r) => r.companyId !== companyId);
@@ -595,10 +675,47 @@ export const browserDb = {
       if (vault.fuelSettings && vault.fuelSettings[companyId]) {
         delete vault.fuelSettings[companyId];
       }
+      if (vault.companies.length === 0 && vault.settings) {
+        vault.settings = {
+          ...vault.settings,
+          companyName: 'Vehicles Management System',
+          hotline: '01711-000000',
+        };
+      }
       await this.saveFullVault(vault);
     }
 
     this.broadcastSync({ type: 'COMPANY_CHANGED', companyId });
+  },
+
+  async purgeDeletedCompanies(deletedIds: string[]): Promise<void> {
+    if (!Array.isArray(deletedIds) || deletedIds.length === 0) return;
+    const merged = this.saveDeletedCompanyIds(deletedIds);
+    const delSet = new Set(merged);
+    if (typeof window !== 'undefined') {
+      const activeId = localStorage.getItem('zb_active_company_id');
+      if (activeId && delSet.has(activeId)) {
+        localStorage.removeItem('zb_active_company_id');
+      }
+    }
+    for (const delId of merged) {
+      await idbDeleteOne('companies', delId);
+      const stores = [
+        'users',
+        'counters',
+        'vehicles',
+        'routes',
+        'supervisors',
+        'drivers',
+        'schedules',
+        'bookings',
+        'reconciliations',
+        'fuelEntries',
+      ];
+      for (const st of stores) {
+        await idbDeleteByCompany(st, delId);
+      }
+    }
   },
 
   async purgeOrphanedRecords(validCompanyIds: string[], deletedCompanyIds: string[] = []): Promise<{ removedCount: number }> {
@@ -607,7 +724,7 @@ export const browserDb = {
     let removedCount = 0;
 
     const isOrphanItem = (item: { companyId?: string; role?: string; loginId?: string }, isUsers = false) => {
-      if (isUsers && (item.role === 'super_admin' || item.loginId?.toLowerCase() === 'admin')) return false;
+      if (isUsers && (item.role === 'system_developer' || item.role === 'super_admin' || item.loginId?.toLowerCase() === 'admin')) return false;
       if (!item.companyId) return true;
       if (deletedSet.has(item.companyId)) return true;
       return !validSet.has(item.companyId);

@@ -11,6 +11,12 @@ import {
 import { SeatMap } from '../components/SeatMap.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import {
+  VALID_SEAT_CAPACITIES,
+  supportsEngineCover,
+  getEffectiveSeatCapacity,
+  getSeatPlanDescription,
+} from '../utils/seatPlan.ts';
+import {
   Bus,
   Plus,
   Edit,
@@ -50,6 +56,7 @@ export const VehiclesPage: React.FC = () => {
   const [editingVehicle, setEditingVehicle] = useState<Vehicle | null>(null);
   const [regNo, setRegNo] = useState<string>('');
   const [seatCapacity, setSeatCapacity] = useState<SeatCapacity>(42);
+  const [hasEngineCoverSeats, setHasEngineCoverSeats] = useState<boolean>(false);
   const [ownerName, setOwnerName] = useState<string>('');
   const [ownerPhone, setOwnerPhone] = useState<string>('');
   const [driverName, setDriverName] = useState<string>('');
@@ -103,6 +110,7 @@ export const VehiclesPage: React.FC = () => {
     setEditingVehicle(null);
     setRegNo('');
     setSeatCapacity(42);
+    setHasEngineCoverSeats(false);
     setOwnerName('');
     setOwnerPhone('');
     setDriverName('');
@@ -119,6 +127,7 @@ export const VehiclesPage: React.FC = () => {
     setEditingVehicle(v);
     setRegNo(v.regNo || '');
     setSeatCapacity(v.seatCapacity || 42);
+    setHasEngineCoverSeats(Boolean(v.hasEngineCoverSeats && supportsEngineCover(v.seatCapacity || 42)));
     setOwnerName(v.ownerName || '');
     setOwnerPhone(v.ownerPhone || '');
     setDriverName(v.driverName || '');
@@ -146,10 +155,12 @@ export const VehiclesPage: React.FC = () => {
     }
 
     try {
+      const effectiveEngineCover = supportsEngineCover(seatCapacity) ? hasEngineCoverSeats : false;
       if (editingVehicle) {
         await api.updateVehicle(editingVehicle.id, {
           regNo: regNo.trim(),
           seatCapacity,
+          hasEngineCoverSeats: effectiveEngineCover,
           ownerName: ownerName.trim(),
           ownerPhone: ownerPhone.trim(),
           driverName: driverName.trim(),
@@ -159,6 +170,7 @@ export const VehiclesPage: React.FC = () => {
         await api.createVehicle({
           regNo: regNo.trim(),
           seatCapacity,
+          hasEngineCoverSeats: effectiveEngineCover,
           ownerName: ownerName.trim(),
           ownerPhone: ownerPhone.trim(),
           driverName: driverName.trim(),
@@ -519,8 +531,11 @@ export const VehiclesPage: React.FC = () => {
                               )}
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-center">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#f8fafc] text-[#1e3a8a] border border-slate-200">
-                                {toBengaliDigits(v.seatCapacity)} আসন ({v.seatCapacity === 42 ? '৪২ সিট' : '৪৬ সিট'})
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#f8fafc] text-[#1e3a8a] border border-slate-200 tabular-nums">
+                                {toBengaliDigits(v.seatCapacity)} সিট
+                                {v.hasEngineCoverSeats && supportsEngineCover(v.seatCapacity)
+                                  ? ` + ৬ ইঞ্জিন (${toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, true))})`
+                                  : ''}
                               </span>
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#1e3a8a]">
@@ -623,8 +638,11 @@ export const VehiclesPage: React.FC = () => {
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-slate-600 font-medium">আসন সংখ্যা:</span>
-                        <span className="font-bold text-[#1e3a8a] bg-[#eff6ff] px-2.5 py-0.5 rounded-lg border border-[#bfdbfe]">
-                          {toBengaliDigits(v.seatCapacity)} আসন ({v.seatCapacity === 42 ? '৪২ সিট' : '৪৬ সিট'})
+                        <span className="font-bold text-[#1e3a8a] bg-[#eff6ff] px-2.5 py-0.5 rounded-lg border border-[#bfdbfe] tabular-nums">
+                          {toBengaliDigits(v.seatCapacity)} সিট
+                          {v.hasEngineCoverSeats && supportsEngineCover(v.seatCapacity)
+                            ? ` + ৬ ইঞ্জিন (${toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, true))})`
+                            : ''}
                         </span>
                       </div>
 
@@ -825,8 +843,8 @@ export const VehiclesPage: React.FC = () => {
                         >
                           <Bus className="w-3 h-3 text-[#1d4ed8]" />
                           <span>{v.regNo}</span>
-                          <span className="text-[10px] text-slate-500 font-normal">
-                            ({toBengaliDigits(v.seatCapacity)} সিট)
+                          <span className="text-[10px] text-slate-500 font-normal tabular-nums">
+                            ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} সিট{v.hasEngineCoverSeats && supportsEngineCover(v.seatCapacity) ? ' · ইঞ্জিনসহ' : ''})
                           </span>
                         </span>
                       ))}
@@ -1033,36 +1051,64 @@ export const VehiclesPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                  <label className="block text-xs font-bold text-slate-800 mb-1.5">
                     সিট প্ল্যান কনফিগারেশন (Seat Capacity) *
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSeatCapacity(42)}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                        seatCapacity === 42
-                          ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20'
-                          : 'bg-[#f8fafc] border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <div className="font-bold text-xs">৪২ সিট বাস</div>
-                      <div className="text-[10px] text-slate-600">A-I (৩৬) + J (৫) + EX-1 (১)</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSeatCapacity(46)}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                        seatCapacity === 46
-                          ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20'
-                          : 'bg-[#f8fafc] border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <div className="font-bold text-xs">৪৬ সিট বাস</div>
-                      <div className="text-[10px] text-slate-600">A-J (৪০) + K (৫) + EX-1 (১)</div>
-                    </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {VALID_SEAT_CAPACITIES.map((cap) => (
+                      <button
+                        key={cap}
+                        type="button"
+                        onClick={() => {
+                          setSeatCapacity(cap);
+                          if (!supportsEngineCover(cap)) {
+                            setHasEngineCoverSeats(false);
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          seatCapacity === cap
+                            ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20'
+                            : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-white'
+                        }`}
+                      >
+                        <div className="font-bold text-xs tabular-nums">{toBengaliDigits(cap)} সিট বাস</div>
+                        <div className="text-[10px] text-slate-600 leading-snug mt-0.5">
+                          {getSeatPlanDescription(cap)}
+                        </div>
+                      </button>
+                    ))}
                   </div>
+
+                  {/* Engine Cover Tick Option (E-1 to E-6 for 44/45/46 Seat Plans) */}
+                  <label
+                    className={`mt-2.5 flex items-start gap-2.5 p-3 rounded-xl border transition-all ${
+                      supportsEngineCover(seatCapacity)
+                        ? hasEngineCoverSeats
+                          ? 'bg-[#eff6ff] border-[#1d4ed8] cursor-pointer'
+                          : 'bg-[#f8fafc] border-slate-200 hover:bg-white cursor-pointer'
+                        : 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={supportsEngineCover(seatCapacity) && hasEngineCoverSeats}
+                      disabled={!supportsEngineCover(seatCapacity)}
+                      onChange={(e) => setHasEngineCoverSeats(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-[#1d4ed8] rounded cursor-pointer disabled:cursor-not-allowed"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-900">
+                        ইঞ্জিন কাভার সিট যুক্ত করুন (+৬ সিট: E-1 থেকে E-6)
+                      </div>
+                      <p className="text-[10.5px] text-slate-600 mt-0.5 leading-snug">
+                        {supportsEngineCover(seatCapacity)
+                          ? `চালক ও দরজার মাঝে ইঞ্জিনের ওপর ২×৩ গ্রিডে ৬টি বুকিংযোগ্য আসন বসবে (মোট ${toBengaliDigits(
+                              getEffectiveSeatCapacity(seatCapacity, hasEngineCoverSeats)
+                            )} সিট)।`
+                          : 'ইঞ্জিন কাভার সিট অপশনটি শুধুমাত্র ৪৪, ৪৫ ও ৪৬ সিট বাসের জন্য প্রযোজ্য।'}
+                      </p>
+                    </div>
+                  </label>
                 </div>
               </div>
 
@@ -1222,7 +1268,11 @@ export const VehiclesPage: React.FC = () => {
               <div className="min-w-0">
                 <h3 className="font-bold text-sm sm:text-base text-white truncate">{previewVehicle.regNo}</h3>
                 <p className="text-[11px] text-[#dbeafe] truncate">
-                  মালিক: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা: {toBengaliDigits(previewVehicle.seatCapacity)}
+                  মালিক: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা:{' '}
+                  {toBengaliDigits(getEffectiveSeatCapacity(previewVehicle.seatCapacity, previewVehicle.hasEngineCoverSeats))} সিট
+                  {previewVehicle.hasEngineCoverSeats && supportsEngineCover(previewVehicle.seatCapacity)
+                    ? ` (${toBengaliDigits(previewVehicle.seatCapacity)} + ৬ ইঞ্জিন)`
+                    : ''}
                 </p>
               </div>
               <button
@@ -1237,6 +1287,7 @@ export const VehiclesPage: React.FC = () => {
             <div className="flex-1 overflow-y-auto overscroll-contain p-4">
               <SeatMap
                 seatCapacity={previewVehicle.seatCapacity}
+                hasEngineCoverSeats={Boolean(previewVehicle.hasEngineCoverSeats)}
                 bookedSeats={[]}
                 selectedSeats={[]}
                 onSeatToggle={() => {}}

@@ -14,6 +14,26 @@ let currentVersion: string = (() => {
 })();
 
 let initialized = false;
+let activePortalSlug: string | null = null;
+
+function buildManifestHref(version: string = currentVersion, slug: string | null = activePortalSlug): string {
+  const params = new URLSearchParams();
+  if (slug && slug.trim()) {
+    params.set('company', slug.trim());
+  }
+  params.set('v', version);
+  return `/manifest.json?${params.toString()}`;
+}
+
+export function setManifestCompanyPortal(slug?: string | null): void {
+  activePortalSlug = slug && slug.trim() ? slug.trim() : null;
+  if (typeof document !== 'undefined') {
+    const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (manifestLink) {
+      manifestLink.href = buildManifestHref(currentVersion, activePortalSlug);
+    }
+  }
+}
 
 export function getCurrentBrandVersion(): string {
   return currentVersion;
@@ -54,8 +74,8 @@ export function applyBrandVersionToDocument(version: string | number): void {
     }
 
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (manifestLink && changed) {
-      manifestLink.href = `/manifest.json?v=${v}`;
+    if (manifestLink && (changed || activePortalSlug)) {
+      manifestLink.href = buildManifestHref(next, activePortalSlug);
     }
   }
 

@@ -23,6 +23,13 @@ import {
   Image as ImageIcon,
   RotateCcw,
   Smartphone,
+  Eye,
+  EyeOff,
+  Mail,
+  Globe,
+  Copy,
+  Check,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   useBrandLogoUrl,
@@ -34,7 +41,7 @@ import {
 type LocalBackupStats = Awaited<ReturnType<typeof browserDb.getLocalStorageStats>>;
 
 export const SettingsPage: React.FC = () => {
-  const { user, isMasterAdmin, isSuperAdmin, isCompanyAdmin, updateOwnCredentials } = useAuth();
+  const { user, isMasterAdmin, isSystemDeveloper, isCompanyAdmin, activeCompanyId, refreshUser, updateOwnCredentials } = useAuth();
   const [settings, setSettings] = useState<SystemSettings>({
     companyName: 'Vehicles Management System',
     subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
@@ -63,14 +70,51 @@ export const SettingsPage: React.FC = () => {
   const [restoringBackup, setRestoringBackup] = useState<boolean>(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Own Credentials (Login ID & PIN) Update State
-  const [credCurrentPin, setCredCurrentPin] = useState<string>('');
+  // Own Credentials (Email, Login ID, Password & Optional PIN) Update State
+  const canSetEmail =
+    user?.role === 'system_developer' ||
+    user?.role === 'super_admin' ||
+    user?.role === 'manager_1' ||
+    user?.role === 'manager_2' ||
+    user?.role === 'manager_3' ||
+    user?.role === 'master_admin' ||
+    user?.role === 'company_admin' ||
+    user?.role === 'moderator';
+
+  const [credCurrentSecret, setCredCurrentSecret] = useState<string>('');
+  const [showCurrentSecret, setShowCurrentSecret] = useState<boolean>(false);
+  const [credNewEmail, setCredNewEmail] = useState<string>(user?.email || '');
   const [credNewLoginId, setCredNewLoginId] = useState<string>(user?.loginId || '');
+  const [credNewPassword, setCredNewPassword] = useState<string>('');
+  const [credConfirmPassword, setCredConfirmPassword] = useState<string>('');
+  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
   const [credNewPin, setCredNewPin] = useState<string>('');
   const [credConfirmPin, setCredConfirmPin] = useState<string>('');
+  const [credDisablePin, setCredDisablePin] = useState<boolean>(false);
   const [updatingCreds, setUpdatingCreds] = useState<boolean>(false);
   const [credError, setCredError] = useState<string>('');
   const [credSuccess, setCredSuccess] = useState<string>('');
+
+  // Company Custom Login Portal & Security Policy State
+  const targetCompanyId = user?.company?.id || user?.companyId || activeCompanyId;
+  const [portalSlug, setPortalSlug] = useState<string>(user?.company?.slug || '');
+  const [portalCode, setPortalCode] = useState<string>(user?.company?.companyCode || '');
+  const [portalAuthMode, setPortalAuthMode] = useState<'pin_only' | 'password_only' | 'both'>(
+    user?.company?.loginConfig?.authMode || 'both'
+  );
+  const [requireCodeOnGlobal, setRequireCodeOnGlobal] = useState<boolean>(
+    Boolean(user?.company?.loginConfig?.requireCompanyCodeOnGlobal)
+  );
+  const [portalHeadline, setPortalHeadline] = useState<string>(
+    user?.company?.loginConfig?.customHeadline || ''
+  );
+  const [portalNotice, setPortalNotice] = useState<string>(
+    user?.company?.loginConfig?.customNotice || ''
+  );
+  const [savingPortal, setSavingPortal] = useState<boolean>(false);
+  const [portalSuccess, setPortalSuccess] = useState<string>('');
+  const [portalError, setPortalError] = useState<string>('');
+  const [copiedPortalUrl, setCopiedPortalUrl] = useState<boolean>(false);
 
   // Global App Icon, Favicon & Logo Upload State
   const brandLogoUrl = useBrandLogoUrl();
@@ -84,7 +128,19 @@ export const SettingsPage: React.FC = () => {
     if (user?.loginId) {
       setCredNewLoginId(user.loginId);
     }
-  }, [user?.loginId]);
+    setCredNewEmail(user?.email || '');
+  }, [user?.loginId, user?.email]);
+
+  useEffect(() => {
+    if (user?.company) {
+      setPortalSlug(user.company.slug || '');
+      setPortalCode(user.company.companyCode || '');
+      setPortalAuthMode(user.company.loginConfig?.authMode || 'both');
+      setRequireCodeOnGlobal(Boolean(user.company.loginConfig?.requireCompanyCodeOnGlobal));
+      setPortalHeadline(user.company.loginConfig?.customHeadline || '');
+      setPortalNotice(user.company.loginConfig?.customNotice || '');
+    }
+  }, [user?.company]);
 
   const loadLocalStats = useCallback(async () => {
     try {
@@ -130,7 +186,7 @@ export const SettingsPage: React.FC = () => {
     };
     fetchSettings();
     loadLocalStats();
-  }, [loadLocalStats]);
+  }, [loadLocalStats, activeCompanyId]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,41 +221,114 @@ export const SettingsPage: React.FC = () => {
     setCredError('');
     setCredSuccess('');
 
-    if (!credCurrentPin.trim()) {
-      setCredError('যাচাইয়ের জন্য আপনার বর্তমান পিন দিন।');
+    if (!credCurrentSecret.trim()) {
+      setCredError('যাচাইয়ের জন্য আপনার বর্তমান পাসওয়ার্ড অথবা পিন দিন।');
       return;
     }
-    if (!credNewLoginId.trim() || credNewLoginId.trim().length < 3) {
-      setCredError('লগইন আইডি কমপক্ষে ৩ অক্ষরের হতে হবে।');
+    const cleanLoginId = credNewLoginId.trim();
+    const cleanEmail = credNewEmail.trim().toLowerCase();
+    const cleanPwd = credNewPassword.trim();
+    const cleanConfirmPwd = credConfirmPassword.trim();
+    const cleanPin = credNewPin.trim();
+
+    if (!cleanLoginId || cleanLoginId.length < 3 || /\s/.test(cleanLoginId)) {
+      setCredError('লগইন আইডি কমপক্ষে ৩ অক্ষরের হতে হবে এবং কোনো স্পেস থাকা যাবে না।');
       return;
     }
-    if (credNewPin.trim()) {
-      if (credNewPin.trim().length < 4 || credNewPin.trim().length > 6 || !/^\d+$/.test(credNewPin.trim())) {
+    if (canSetEmail && cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setCredError('সঠিক ইমেইল ঠিকানা লিখুন।');
+      return;
+    }
+    if (cleanPwd) {
+      if (cleanPwd.length < 4) {
+        setCredError('নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+        return;
+      }
+      if (cleanPwd !== cleanConfirmPwd) {
+        setCredError('নতুন পাসওয়ার্ড ও নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।');
+        return;
+      }
+    }
+    if (!credDisablePin && cleanPin) {
+      if (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin)) {
         setCredError('নতুন পিন অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।');
         return;
       }
-      if (credNewPin.trim() !== credConfirmPin.trim()) {
+      if (cleanPin !== credConfirmPin.trim()) {
         setCredError('নতুন পিন ও নিশ্চিতকরণ পিন মিলছে না।');
         return;
       }
+    }
+    if (credDisablePin && !user?.hasPassword && !cleanPwd) {
+      setCredError('পিন লগইন বন্ধ করতে হলে আগে একটি পাসওয়ার্ড সেট করুন।');
+      return;
     }
 
     setUpdatingCreds(true);
     try {
       const res = await updateOwnCredentials({
-        currentPin: credCurrentPin.trim(),
-        newLoginId: credNewLoginId.trim(),
-        newPin: credNewPin.trim() || undefined,
+        currentSecret: credCurrentSecret.trim(),
+        newLoginId: cleanLoginId,
+        newEmail: canSetEmail ? cleanEmail : undefined,
+        newPassword: cleanPwd || undefined,
+        newPin: !credDisablePin && cleanPin ? cleanPin : undefined,
+        disablePin: credDisablePin,
       });
-      setCredSuccess(res?.message || 'আপনার লগইন আইডি ও পিন সফলভাবে আপডেট হয়েছে!');
-      setCredCurrentPin('');
+      setCredSuccess(res?.message || 'আপনার ইমেইল, লগইন আইডি ও নিরাপত্তা তথ্য সফলভাবে আপডেট হয়েছে!');
+      setCredCurrentSecret('');
+      setCredNewPassword('');
+      setCredConfirmPassword('');
       setCredNewPin('');
       setCredConfirmPin('');
+      setCredDisablePin(false);
     } catch (err: any) {
       setCredError(err.message || 'লগইন তথ্য আপডেট করা যায়নি।');
     } finally {
       setUpdatingCreds(false);
     }
+  };
+
+  const handleSavePortalSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPortalError('');
+    setPortalSuccess('');
+    setSavingPortal(true);
+    try {
+      const res = await api.updateCompanyLoginSettings({
+        slug: portalSlug.trim(),
+        companyCode: portalCode.trim().toUpperCase(),
+        loginConfig: {
+          authMode: portalAuthMode,
+          requireCompanyCodeOnGlobal: requireCodeOnGlobal,
+          customHeadline: portalHeadline.trim(),
+          customNotice: portalNotice.trim(),
+        },
+      });
+      if (res.company) {
+        setPortalSlug(res.company.slug || '');
+        setPortalCode(res.company.companyCode || '');
+      }
+      await refreshUser();
+      setPortalSuccess(res.message || 'কোম্পানির নিজস্ব লগইন পোর্টাল ও নীতি সংরক্ষিত হয়েছে!');
+    } catch (err: any) {
+      setPortalError(err.message || 'পোর্টাল সেটিংস সংরক্ষণ ব্যর্থ হয়েছে।');
+    } finally {
+      setSavingPortal(false);
+    }
+  };
+
+  const portalUrl =
+    typeof window !== 'undefined' && (portalSlug || user?.company?.slug)
+      ? `${window.location.origin}/?company=${encodeURIComponent(portalSlug || user?.company?.slug || '')}`
+      : '';
+
+  const handleCopyPortalUrl = async () => {
+    if (!portalUrl) return;
+    try {
+      await navigator.clipboard.writeText(portalUrl);
+      setCopiedPortalUrl(true);
+      setTimeout(() => setCopiedPortalUrl(false), 2000);
+    } catch {}
   };
 
   const handleSaveLocalSnapshot = async () => {
@@ -210,7 +339,7 @@ export const SettingsPage: React.FC = () => {
       const stats = await api.saveToLocalStorage();
       setLocalStats(stats);
       const sizeKb = Math.max(1, Math.round((stats.localStorageBytes || 0) / 1024));
-      const scopeLabel = isSuperAdmin
+      const scopeLabel = isSystemDeveloper
         ? `${toBengaliDigits(stats.companies)} টি কোম্পানি · ${toBengaliDigits(sizeKb)} KB`
         : `${toBengaliDigits(sizeKb)} KB`;
       setSuccessMsg(
@@ -387,7 +516,7 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const canManageBackup = isSuperAdmin || isCompanyAdmin || isMasterAdmin;
+  const canManageBackup = isSystemDeveloper || isCompanyAdmin || isMasterAdmin;
   const formattedLocalTime = localStats?.updatedAt
     ? formatBengaliDateTime(localStats.updatedAt)
     : 'এখনো সংরক্ষিত হয়নি';
@@ -434,15 +563,28 @@ export const SettingsPage: React.FC = () => {
       )}
 
       <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="bg-[#1d4ed8] px-3 py-2 text-white text-xs font-bold flex items-center gap-1.5">
-          <Settings className="w-3.5 h-3.5 text-[#93c5fd]" />
-          <span>প্রতিষ্ঠান ও অপারেশনাল সেটিংস</span>
+        <div className="bg-[#1d4ed8] px-3 py-2 text-white text-xs font-bold flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <Settings className="w-3.5 h-3.5 text-[#93c5fd]" />
+            <span>
+              {isSystemDeveloper && !activeCompanyId
+                ? 'কেন্দ্রীয় প্ল্যাটফর্ম ও সিস্টেম সেটিংস'
+                : 'প্রতিষ্ঠান ও অপারেশনাল সেটিংস'}
+            </span>
+          </div>
+          {isSystemDeveloper && !activeCompanyId && (
+            <span className="px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-bold">
+              গ্লোবাল প্ল্যাটফর্ম
+            </span>
+          )}
         </div>
         <div className="p-3.5 space-y-3.5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1">
-              প্রতিষ্ঠানের নাম (Company Brand)
+              {isSystemDeveloper && !activeCompanyId
+                ? 'কেন্দ্রীয় প্ল্যাটফর্মের নাম (Global Platform)'
+                : 'প্রতিষ্ঠানের নাম (Company Brand)'}
             </label>
             <input
               type="text"
@@ -646,21 +788,21 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Own Account Security — Change Login ID & PIN */}
+      {/* Own Account Security — Email, Login ID, Custom Password & Optional PIN */}
       <form onSubmit={handleUpdateCredentials} className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="bg-[#1e3a8a] px-3 py-2 text-white flex items-center justify-between gap-2">
           <h3 className="text-xs font-bold flex items-center gap-1.5">
             <KeyRound className="w-3.5 h-3.5 text-[#93c5fd]" />
-            <span>একাউন্ট নিরাপত্তা — লগইন আইডি ও পিন পরিবর্তন</span>
+            <span>একাউন্ট নিরাপত্তা — ইমেইল, লগইন আইডি ও ইচ্ছেমতো পাসওয়ার্ড</span>
           </h3>
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-bold">
             <Lock className="w-3 h-3" />
-            <span>সুরক্ষিত</span>
+            <span>{user?.hasPassword ? 'পাসওয়ার্ড সক্রিয়' : 'পাসওয়ার্ড সেট করুন'}</span>
           </span>
         </div>
         <div className="p-3.5 space-y-3">
-          <p className="text-[11px] text-slate-500">
-            আপনার ব্যক্তিগত লগইন আইডি ও গোপন পিন পরিবর্তন করুন। পরিবর্তিত তথ্য সম্পূর্ণ এনক্রিপ্টেড থাকবে।
+          <p className="text-[11px] text-slate-600">
+            নিরাপত্তার জন্য ইমেইল, লগইন আইডি এবং নিজের ইচ্ছেমতো শক্তিশালী পাসওয়ার্ড সেট করুন (অক্ষর, সংখ্যা বা চিহ্ন সহ ৪+ অক্ষর)। চাইলে ৪-৬ সংখ্যার পিন ঐচ্ছিক রাখতে বা সম্পূর্ণ বন্ধ করতে পারেন।
           </p>
 
         {credSuccess && (
@@ -677,25 +819,33 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              বর্তমান পিন কোড *
+              বর্তমান পাসওয়ার্ড অথবা পিন *
             </label>
-            <input
-              type="password"
-              maxLength={6}
-              value={credCurrentPin}
-              onChange={(e) => setCredCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="আপনার বর্তমান পিন"
-              className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-              required
-            />
+            <div className="relative">
+              <input
+                type={showCurrentSecret ? 'text' : 'password'}
+                value={credCurrentSecret}
+                onChange={(e) => setCredCurrentSecret(e.target.value)}
+                placeholder="আপনার বর্তমান পাসওয়ার্ড বা পিন"
+                className="w-full px-3 pr-9 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowCurrentSecret((v) => !v)}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-[#1d4ed8] cursor-pointer"
+              >
+                {showCurrentSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              লগইন আইডি *
+              লগইন আইডি (Login ID) *
             </label>
             <input
               type="text"
@@ -707,34 +857,113 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
 
+          {canSetEmail && (
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                <span>লগইন ইমেইল (Email — ইমেইল দিয়েও সরাসরি লগইন করা যাবে)</span>
+              </label>
+              <input
+                type="email"
+                value={credNewEmail}
+                onChange={(e) => setCredNewEmail(e.target.value)}
+                placeholder="যেমন: developer@domain.com"
+                className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+              />
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              নতুন ৪-৬ ডিজিট পিন (ঐচ্ছিক)
+              নতুন পাসওয়ার্ড (ইচ্ছেমতো, ৪+ অক্ষর)
             </label>
-            <input
-              type="password"
-              maxLength={6}
-              value={credNewPin}
-              onChange={(e) => setCredNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="পিন না বদলালে খালি রাখুন"
-              className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-            />
+            <div className="relative">
+              <input
+                type={showNewPassword ? 'text' : 'password'}
+                value={credNewPassword}
+                onChange={(e) => setCredNewPassword(e.target.value)}
+                placeholder="যেকোনো অক্ষর, সংখ্যা বা চিহ্ন"
+                className="w-full px-3 pr-9 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowNewPassword((v) => !v)}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-[#1d4ed8] cursor-pointer"
+              >
+                {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
-              নতুন পিন নিশ্চিত করুন
+              নতুন পাসওয়ার্ড নিশ্চিত করুন
             </label>
             <input
-              type="password"
-              maxLength={6}
-              value={credConfirmPin}
-              onChange={(e) => setCredConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="নতুন পিন পুনরায় লিখুন"
-              className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-              disabled={!credNewPin.trim()}
+              type={showNewPassword ? 'text' : 'password'}
+              value={credConfirmPassword}
+              onChange={(e) => setCredConfirmPassword(e.target.value)}
+              placeholder="পুনরায় পাসওয়ার্ড লিখুন"
+              className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-50"
+              disabled={!credNewPassword.trim()}
             />
           </div>
+        </div>
+
+        {/* Optional PIN Subsection */}
+        <div className="p-3 bg-[#f8fafc] border border-slate-200 rounded-xl space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-slate-800">
+              ঐচ্ছিক পিন সেটিংস (৪-৬ ডিজিট)
+            </span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1d4ed8]">
+              {user?.hasPin ? 'বর্তমানে পিন চালু আছে' : 'পিন বন্ধ (শুধু পাসওয়ার্ড)'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                নতুন ৪-৬ ডিজিট পিন (ঐচ্ছিক)
+              </label>
+              <input
+                type="password"
+                maxLength={6}
+                value={credNewPin}
+                onChange={(e) => setCredNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="পিন না বদলালে খালি রাখুন"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-50"
+                disabled={credDisablePin}
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                নতুন পিন নিশ্চিত করুন
+              </label>
+              <input
+                type="password"
+                maxLength={6}
+                value={credConfirmPin}
+                onChange={(e) => setCredConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="নতুন পিন পুনরায় লিখুন"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-50"
+                disabled={credDisablePin || !credNewPin.trim()}
+              />
+            </div>
+          </div>
+
+          {(user?.hasPassword || credNewPassword.trim().length >= 4) && (
+            <label className="flex items-center gap-2 pt-1 text-xs font-bold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={credDisablePin}
+                onChange={(e) => setCredDisablePin(e.target.checked)}
+                className="w-4 h-4 accent-[#1d4ed8] rounded"
+              />
+              <span>পিন লগইন বন্ধ রাখুন (শুধু ইমেইল/আইডি ও পাসওয়ার্ড দিয়ে লগইন করবো)</span>
+            </label>
+          )}
         </div>
 
         <button
@@ -743,10 +972,160 @@ export const SettingsPage: React.FC = () => {
           className="w-full min-h-[44px] py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <KeyRound className="w-3.5 h-3.5" />
-          <span>{updatingCreds ? 'আপডেট হচ্ছে...' : 'লগইন আইডি ও পিন আপডেট করুন'}</span>
+          <span>{updatingCreds ? 'আপডেট হচ্ছে...' : 'লগইন ও নিরাপত্তা তথ্য সংরক্ষণ করুন'}</span>
         </button>
         </div>
       </form>
+
+      {/* Company Custom Login Portal & Security Policy (Company Managers ONLY) */}
+      {!isSystemDeveloper && isMasterAdmin && Boolean(targetCompanyId) && (
+        <form onSubmit={handleSavePortalSettings} className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="bg-[#1d4ed8] px-3 py-2 text-white flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-[#93c5fd]" />
+              <span>কোম্পানির নিজস্ব লগইন পোর্টাল ও নীতি</span>
+            </h3>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-bold">
+              <ShieldCheck className="w-3 h-3" />
+              <span>কাস্টম পোর্টাল</span>
+            </span>
+          </div>
+
+          <div className="p-3.5 space-y-3.5">
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              আপনার কোম্পানির জন্য নিজস্ব ব্র্যান্ডেড লগইন লিংক এবং নিরাপত্তা নীতি নির্ধারণ করুন। এই লিংক থেকে ঢুকে ক্রোম থেকে হোম স্ক্রিনে অ্যাড করলে সরাসরি আপনার কোম্পানির নামে অ্যাপ ইনস্টল হবে।
+            </p>
+
+            {portalSuccess && (
+              <div className="p-2.5 bg-[#eff6ff] text-[#1e3a8a] rounded-xl text-xs font-semibold border border-[#bfdbfe] flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
+                <span>{portalSuccess}</span>
+              </div>
+            )}
+
+            {portalError && (
+              <div className="p-2.5 bg-red-50 text-red-700 rounded-xl text-xs font-semibold border border-red-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                <span>{portalError}</span>
+              </div>
+            )}
+
+            {portalUrl && (
+              <div className="p-3 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl space-y-1.5">
+                <div className="text-[11px] font-bold text-[#1e3a8a]">
+                  আপনার কোম্পানির নিজস্ব লগইন ও ইনস্টল লিংক:
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={portalUrl}
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-[#bfdbfe] rounded-lg text-[11px] font-mono font-bold text-slate-900 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyPortalUrl}
+                    className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedPortalUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedPortalUrl ? 'কপি হয়েছে' : 'লিংক কপি'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  পোর্টাল স্লাগ (URL Slug)
+                </label>
+                <input
+                  type="text"
+                  value={portalSlug}
+                  onChange={(e) => setPortalSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                  placeholder="যেমন: chandra-paribahan"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  কোম্পানি কোড (Company Code)
+                </label>
+                <input
+                  type="text"
+                  value={portalCode}
+                  onChange={(e) => setPortalCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+                  placeholder="যেমন: CHANDRA01"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-mono font-bold uppercase outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  অপারেটর / স্টাফ লগইন ধরন
+                </label>
+                <select
+                  value={portalAuthMode}
+                  onChange={(e) => setPortalAuthMode(e.target.value as any)}
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                >
+                  <option value="both">পিন ও পাসওয়ার্ড উভয়ই সচল</option>
+                  <option value="pin_only">শুধুমাত্র ৪-৬ ডিজিট পিন কোড</option>
+                  <option value="password_only">শুধুমাত্র শক্তিশালী পাসওয়ার্ড</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  লগইন পেইজ শিরোনাম (Headline)
+                </label>
+                <input
+                  type="text"
+                  value={portalHeadline}
+                  onChange={(e) => setPortalHeadline(e.target.value)}
+                  placeholder="যেমন: কাউন্টার টিকেটিং ও ফ্লিট পোর্টাল"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                লগইন পেইজের ঘোষণা / নোটিশ (ঐচ্ছিক)
+              </label>
+              <input
+                type="text"
+                value={portalNotice}
+                onChange={(e) => setPortalNotice(e.target.value)}
+                placeholder="যেমন: কাউন্টার কর্মীরা নিজ নিজ আইডি ও পিন ব্যবহার করুন"
+                className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 p-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={requireCodeOnGlobal}
+                onChange={(e) => setRequireCodeOnGlobal(e.target.checked)}
+                className="w-4 h-4 accent-[#1d4ed8] rounded"
+              />
+              <span>গ্লোবাল লগইন পেইজে প্রবেশের সময় কোম্পানি কোড বাধ্যতামূলক করুন</span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={savingPortal}
+              className="w-full min-h-[44px] py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingPortal ? 'সংরক্ষণ হচ্ছে...' : 'লগইন পোর্টাল ও নীতি সংরক্ষণ করুন'}</span>
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Local Storage & Backup Section */}
       {canManageBackup && (
@@ -768,23 +1147,27 @@ export const SettingsPage: React.FC = () => {
           {/* Unboxed Inline Metadata Summary */}
           <div className="text-xs text-slate-600 bg-[#f8fafc] px-4 py-3 rounded-xl border border-slate-200 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
             <span className="font-bold text-slate-800">সংরক্ষিত ডাটা:</span>
-            {isSuperAdmin && (
+            {isSystemDeveloper ? (
               <>
-                <span>কোম্পানি {toBengaliDigits(localStats?.companies || 0)}</span>
+                <span>নিবন্ধিত কোম্পানি {toBengaliDigits(localStats?.companies || 0)}</span>
                 <span className="text-slate-300">·</span>
+                <span className="text-[#1d4ed8] font-semibold">কোম্পানির অভ্যন্তরীণ ডাটা গোপন ও সুরক্ষিত</span>
+              </>
+            ) : (
+              <>
+                <span>গাড়ি {toBengaliDigits(localStats?.vehicles || 0)}</span>
+                <span className="text-slate-300">·</span>
+                <span>রুট {toBengaliDigits(localStats?.routes || 0)}</span>
+                <span className="text-slate-300">·</span>
+                <span>ট্রিপ {toBengaliDigits(localStats?.schedules || 0)}</span>
+                <span className="text-slate-300">·</span>
+                <span>বুকিং {toBengaliDigits(localStats?.bookings || 0)}</span>
+                <span className="text-slate-300">·</span>
+                <span>ট্রিপ সমন্বয় {toBengaliDigits(localStats?.reconciliations || 0)}</span>
+                <span className="text-slate-300">·</span>
+                <span>ফুয়েল লগ {toBengaliDigits(localStats?.fuelEntries || 0)}</span>
               </>
             )}
-            <span>গাড়ি {toBengaliDigits(localStats?.vehicles || 0)}</span>
-            <span className="text-slate-300">·</span>
-            <span>রুট {toBengaliDigits(localStats?.routes || 0)}</span>
-            <span className="text-slate-300">·</span>
-            <span>ট্রিপ {toBengaliDigits(localStats?.schedules || 0)}</span>
-            <span className="text-slate-300">·</span>
-            <span>বুকিং {toBengaliDigits(localStats?.bookings || 0)}</span>
-            <span className="text-slate-300">·</span>
-            <span>ট্রিপ সমন্বয় {toBengaliDigits(localStats?.reconciliations || 0)}</span>
-            <span className="text-slate-300">·</span>
-            <span>ফুয়েল লগ {toBengaliDigits(localStats?.fuelEntries || 0)}</span>
           </div>
 
           {/* Pending JSON Restore Confirmation Box */}
@@ -805,7 +1188,7 @@ export const SettingsPage: React.FC = () => {
               </div>
               <div className="text-xs text-[#1e3a8a] leading-relaxed tabular-nums">
                 এই ব্যাকআপ ফাইলে <strong>{toBengaliDigits(pendingRestoreVault.companiesCount)} টি কোম্পানি</strong> ও সংশ্লিষ্ট{' '}
-                <strong>{toBengaliDigits(pendingRestoreVault.recordsCount)} টি রেকর্ড</strong> রয়েছে। রিস্টোর করলে বর্তমান ডাটাবেইজের সাথে যুক্ত হবে এবং সুপার এডমিন অ্যাকাউন্ট সুরক্ষিত থাকবে।
+                <strong>{toBengaliDigits(pendingRestoreVault.recordsCount)} টি রেকর্ড</strong> রয়েছে। রিস্টোর করলে বর্তমান ডাটাবেইজের সাথে যুক্ত হবে এবং সিস্টেম ডেভেলপার অ্যাকাউন্ট সুরক্ষিত থাকবে।
               </div>
               <div className="flex items-center justify-end gap-2">
                 <button
@@ -851,7 +1234,7 @@ export const SettingsPage: React.FC = () => {
               <span>{exportingJson ? 'প্রস্তুত হচ্ছে...' : 'ব্যাকআপ ফাইল ডাউনলোড (.JSON)'}</span>
             </button>
 
-            {isSuperAdmin && (
+            {isSystemDeveloper && (
               <>
                 <label className="px-4 py-2.5 bg-[#f8fafc] hover:bg-[#eff6ff] text-slate-800 border border-slate-200 hover:border-[#bfdbfe] rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer">
                   <Upload className="w-4 h-4 text-[#1d4ed8]" />

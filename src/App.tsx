@@ -18,11 +18,11 @@ import { CompanyAdminPage } from './pages/CompanyAdminPage.tsx';
 import { DatabasePage } from './pages/DatabasePage.tsx';
 import { FuelManagementPage } from './pages/FuelManagementPage.tsx';
 import { PWAInstallBanner } from './components/PWAInstallBanner.tsx';
-import { useBrandLogoUrl } from './utils/brandAssets.ts';
+import { useBrandLogoUrl, setManifestCompanyPortal } from './utils/brandAssets.ts';
 
 const TAB_TITLES: Record<NavTab, string> = {
   dashboard: 'ড্যাশবোর্ড',
-  company_admin: 'কোম্পানি ও সাবস্ক্রিপশন এডমিন',
+  company_admin: 'সিস্টেম ডেভেলপার — কোম্পানি ও সাবস্ক্রিপশন',
   seat_booking: 'সিট বুকিং',
   ticket_print: 'টিকিট প্রিন্ট',
   daily_schedules: 'দৈনিক ট্রিপ শিডিউল ও ফিরতি লগ',
@@ -41,7 +41,7 @@ const VALID_TABS = new Set<NavTab>(Object.keys(TAB_TITLES) as NavTab[]);
 
 function MainLayout() {
   const brandLogoUrl = useBrandLogoUrl();
-  const { user, loading, isFuelManager, isChecker, isSuperAdmin, isMasterAdmin, isModerator, canManageTrips, canManageFuel } = useAuth();
+  const { user, loading, isFuelManager, isChecker, isSystemDeveloper, isMasterAdmin, isModerator, canManageTrips, canManageFuel } = useAuth();
   const [currentTab, setCurrentTabState] = useState<NavTab>(() => {
     try {
       const saved = localStorage.getItem('zb_active_tab') as NavTab | null;
@@ -50,6 +50,12 @@ function MainLayout() {
     return 'dashboard';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  React.useEffect(() => {
+    if (user?.company?.slug) {
+      setManifestCompanyPortal(user.company.slug);
+    }
+  }, [user?.company?.slug]);
 
   const setCurrentTab = (tab: NavTab) => {
     try {
@@ -84,13 +90,16 @@ function MainLayout() {
   }
 
   const isTabAllowed = (tab: NavTab): boolean => {
+    if (isSystemDeveloper) {
+      return tab === 'dashboard' || tab === 'company_admin' || tab === 'settings';
+    }
     if (isFuelManager) {
       return tab === 'dashboard' || tab === 'fuel_management' || tab === 'daily_schedules' || tab === 'database';
     }
     if (isChecker) {
       return tab === 'dashboard' || tab === 'seat_booking' || tab === 'ticket_print' || tab === 'daily_schedules' || tab === 'database';
     }
-    if (tab === 'company_admin') return isSuperAdmin;
+    if (tab === 'company_admin') return isSystemDeveloper;
     if (tab === 'settings') return isMasterAdmin;
     if (tab === 'schedule_maker' || tab === 'routes') return canManageTrips;
     if (tab === 'fuel_management') return canManageFuel;
@@ -113,7 +122,7 @@ function MainLayout() {
       case 'dashboard':
         return <DashboardPage onNavigateTo={navigateTo} />;
       case 'company_admin':
-        return <CompanyAdminPage />;
+        return <CompanyAdminPage onOpenSettings={() => navigateTo('settings')} />;
       case 'seat_booking':
         return <BookingPage />;
       case 'ticket_print':
@@ -172,6 +181,7 @@ function MainLayout() {
           <Header
             pageTitle={TAB_TITLES[effectiveTab] || 'Vehicles Management System'}
             onToggleMobileMenu={() => setMobileMenuOpen(!mobileMenuOpen)}
+            onOpenSettings={() => setCurrentTab('settings')}
           />
         </div>
 

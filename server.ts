@@ -45,12 +45,36 @@ async function startServer() {
     }
   });
 
-  // Explicitly serve dynamic manifest with current brand asset version (?v=...)
-  app.get(['/manifest.json', '/manifest.webmanifest'], (_req, res) => {
+  // Explicitly serve dynamic manifest with current brand asset version (?v=...) and optional company portal (?company=slug)
+  app.get(['/manifest.json', '/manifest.webmanifest'], (req, res) => {
     const version = db.getBrandAssetVersion();
+    const baseManifest = getDynamicManifest(version);
+    const rawCompany = typeof req.query.company === 'string' ? req.query.company.trim() : '';
+
+    if (rawCompany) {
+      const lower = rawCompany.toLowerCase();
+      const upper = rawCompany.toUpperCase();
+      const matchedCompany = db
+        .getCompanies()
+        .find(
+          (c) =>
+            c.slug?.toLowerCase() === lower ||
+            c.id === rawCompany ||
+            c.companyCode?.toUpperCase() === upper
+        );
+      if (matchedCompany) {
+        const portalSlug = matchedCompany.slug || matchedCompany.id;
+        baseManifest.name = matchedCompany.name;
+        baseManifest.short_name = matchedCompany.name.slice(0, 20);
+        baseManifest.description = `${matchedCompany.name} — Vehicles Management System`;
+        baseManifest.id = `/?company=${encodeURIComponent(portalSlug)}`;
+        baseManifest.start_url = `/?company=${encodeURIComponent(portalSlug)}`;
+      }
+    }
+
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.json(getDynamicManifest(version));
+    res.json(baseManifest);
   });
 
   // Serve brand icons/favicons/logos with instant revalidation (supports live uploaded icons)

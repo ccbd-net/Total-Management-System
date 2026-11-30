@@ -9,6 +9,7 @@ import {
 } from '../utils/formatters.ts';
 import { DigitalClockPicker } from './DigitalClockPicker.tsx';
 import { DateInput } from './DateInput.tsx';
+import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import {
   ChevronLeft,
   ChevronRight,
@@ -205,6 +206,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
         id: s.vehicleId,
         regNo: s.vehicleRegNo,
         seatCapacity: s.seatCapacity,
+        hasEngineCoverSeats: s.hasEngineCoverSeats,
         ownerName: s.vehicleOwnerName || 'সাধারণ',
         status: 'active',
         createdAt: s.createdAt,
@@ -345,7 +347,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                         {veh.regNo}
                       </div>
                       <div className="text-[11px] text-slate-600 mt-0.5 truncate max-w-[170px]">
-                        {veh.ownerName || 'সাধারণ'} · {toBengaliDigits(veh.seatCapacity)} সিট
+                        {veh.ownerName || 'সাধারণ'} · {toBengaliDigits(getEffectiveSeatCapacity(veh.seatCapacity, veh.hasEngineCoverSeats))} সিট
                       </div>
                       <div className="text-[11px] font-semibold text-[#1d4ed8] mt-1 tabular-nums">
                         সাপ্তাহিক: {toBengaliDigits(vehWeekTrips.length)} টি ট্রিপ
@@ -384,7 +386,8 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                             ) : (
                               cellTrips.map((sch) => {
                                 const booked = sch.totalBookedSeats || 0;
-                                const percent = Math.round((booked / (sch.seatCapacity || 42)) * 100);
+                                const effectiveCap = getEffectiveSeatCapacity(sch.seatCapacity || 42, sch.hasEngineCoverSeats);
+                                const percent = effectiveCap > 0 ? Math.round((booked / effectiveCap) * 100) : 0;
                                 const isBeingDragged = draggedTripId === sch.id;
                                 const isUpdating = reassigningId === sch.id;
 
@@ -439,7 +442,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                                     <div className="mt-1.5">
                                       <div className="flex items-center justify-between text-[10px] text-slate-600 tabular-nums mb-0.5">
                                         <span>
-                                          সিট: <strong className="text-slate-900">{toBengaliDigits(booked)}/{toBengaliDigits(sch.seatCapacity)}</strong>
+                                          সিট: <strong className="text-slate-900">{toBengaliDigits(booked)}/{toBengaliDigits(effectiveCap)}</strong>
                                         </span>
                                         <span>{toBengaliDigits(percent)}%</span>
                                       </div>
@@ -544,7 +547,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                   >
                     {vehicles.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {v.regNo} ({toBengaliDigits(v.seatCapacity)} সিট · {v.ownerName || 'সাধারণ'})
+                        {v.regNo} ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} সিট · {v.ownerName || 'সাধারণ'})
                       </option>
                     ))}
                   </select>

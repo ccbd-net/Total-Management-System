@@ -5,7 +5,15 @@ import {
   hashPin,
   generateSalt,
   verifyPin,
+  hashPassword,
+  verifyPassword,
+  isSystemDeveloperRole,
+  isCompanyManagerRole,
+  normalizeUserRole,
+  getDefaultCompanyLoginConfig,
   generateValidSeatList,
+  type StoredCompany,
+  type StoredUser,
 } from '../db.ts';
 import {
   generateBrandAssetsFromBuffer,
@@ -27,7 +35,14 @@ import type {
   Schedule,
   Reconciliation,
   SystemSettings,
+  SeatCapacity,
 } from '../../src/types/index.ts';
+import {
+  isValidSeatCapacity,
+  normalizeSeatCapacity,
+  supportsEngineCover,
+  getEffectiveSeatCapacity,
+} from '../../src/utils/seatPlan.ts';
 
 export const apiRouter = express.Router();
 
@@ -97,100 +112,296 @@ function getScheduleCollectionBreakdown(
 // 1. AUTHENTICATION ROUTES
 // ==========================================
 
-// Permission helper for Schedule and Route Management
+// Permission helper for Schedule and Route Management (Company users only; System Developer cannot manage internal company ops)
 export function canManageSchedules(user?: User): boolean {
   if (!user) return false;
-  if (
-    user.role === 'master_admin' ||
-    user.role === 'super_admin' ||
-    user.role === 'company_admin' ||
-    user.role === 'moderator' ||
-    user.role === 'down_counter_head'
-  ) {
+  if (isSystemDeveloperRole(user)) return false;
+  const role = normalizeUserRole(user.role, user.companyId, user.loginId);
+  if (isCompanyManagerRole(role) || role === 'down_counter_head') {
     return true;
   }
   // Master booking counter operators can add/edit/delete schedules
-  if (user.role === 'booking_point' && user.counterType === 'master_booking') {
+  if (role === 'booking_point' && user.counterType === 'master_booking') {
     return true;
   }
   return false;
 }
 
-// Request company resolver for multi-tenant isolation
+// Middleware to block System Developer from accessing any company's internal dashboard/operational data
+export function requireCompanyScope(req: AuthenticatedRequest, res: any, next: any) {
+  if (isSystemDeveloperRole(req.user)) {
+    return res.status(403).json({
+      error: 'কোম্পানির ডাটা নিরাপত্তার স্বার্থে সিস্টেম ডেভেলপার কোনো কোম্পানির অভ্যন্তরীণ ডাটা বা ড্যাশবোর্ডে প্রবেশ করতে পারবেন না।',
+    });
+  }
+  if (!req.user?.companyId) {
+    return res.status(403).json({ error: 'কোম্পানি অ্যাক্সেস পাওয়া যায়নি।' });
+  }
+  next();
+}
+
+// Request company resolver for strict company isolation (NEVER lets developer impersonate x-company-id)
 export function getRequestCompanyId(req: AuthenticatedRequest): string | undefined {
   if (!req.user) return undefined;
-  // If user belongs to a company, ALWAYS lock to their company!
   if (req.user.companyId) {
     return req.user.companyId;
-  }
-  // If super_admin, check if they passed x-company-id header or query companyId
-  if (req.user.role === 'super_admin' || req.user.role === 'master_admin') {
-    const headerCmp = req.headers['x-company-id'] as string;
-    const queryCmp = req.query.companyId as string;
-    return headerCmp || queryCmp || undefined;
   }
   return undefined;
 }
 
-// Guaranteed Target Company Resolver (Never leaves companyId undefined for created entities)
-export function resolveTargetCompanyId(req: AuthenticatedRequest, bodyCompanyId?: string): string {
-  // If user belongs to a specific company (company_admin, booking_point, etc.), lock to that company
+// Guaranteed Target Company Resolver for company users
+export function resolveTargetCompanyId(req: AuthenticatedRequest, _bodyCompanyId?: string): string {
   if (req.user?.companyId) {
     return req.user.companyId;
   }
-  // If Super Admin explicitly passed a companyId in the request body, prioritize it!
-  if (bodyCompanyId && bodyCompanyId.trim()) {
-    return bodyCompanyId.trim();
-  }
-  // Otherwise check active company from header or query param
-  const reqCompanyId = getRequestCompanyId(req);
-  if (reqCompanyId) return reqCompanyId;
-  // Fall back to first company if exists
-  const companies = db.getCompanies();
-  if (companies.length > 0) return companies[0].id;
-  throw new Error('কোনো কোম্পানি পাওয়া যায়নি! অনুগ্রহ করে প্রথমে একটি কোম্পানি তৈরি করুন।');
+  throw new Error('কোম্পানি অ্যাক্সেস পাওয়া যায়নি! সিস্টেম ডেভেলপার কোম্পানির অভ্যন্তরীণ ডাটায় পরিবর্তন করতে পারবেন না।');
 }
 
-// Login with Login ID and 4-6 digit PIN
+function buildSafeCompanyObj(company?: StoredCompany) {
+  if (!company) return undefined;
+  return {
+    id: company.id,
+    name: company.name,
+    slug: company.slug,
+    companyCode: company.companyCode,
+    logoUrl: company.logoUrl,
+    address: company.address,
+    phone: company.phone,
+    subscriptionExpiry: company.subscriptionExpiry,
+    status: company.status,
+    loginConfig: {
+      ...getDefaultCompanyLoginConfig(),
+      ...(company.loginConfig || {}),
+    },
+  };
+}
+
+function isDefaultDevCredential(user: StoredUser): boolean {
+  if (!isSystemDeveloperRole(user)) return false;
+  return !user.passwordHash;
+}
+
+function matchesLoginRoleGroup(role: User['role'], group?: string): boolean {
+  if (!group) return true;
+  if (group === 'counter_operator') {
+    return role === 'booking_point';
+  }
+  if (group === 'staff_manager') {
+    return (
+      role === 'fuel_manager' ||
+      role === 'checker' ||
+      role === 'down_counter_head'
+    );
+  }
+  if (group === 'managers' || group === 'master_admin') {
+    return isCompanyManagerRole(role);
+  }
+  if (group === 'system_developer') {
+    return role === 'system_developer' || role === 'super_admin';
+  }
+  return true;
+}
+
+// Public Company Portal Lookup (returns ONLY non-sensitive branding & auth policy for targeted slug/code)
+apiRouter.get('/auth/company-portal', (req, res) => {
+  const rawSlug = ((req.query.slug || req.query.company || req.query.code || '') as string).trim();
+  if (!rawSlug) {
+    return res.status(400).json({ error: 'কোম্পানি পোর্টাল স্লাগ আবশ্যক।' });
+  }
+  const lower = rawSlug.toLowerCase();
+  const upper = rawSlug.toUpperCase();
+  const company = db
+    .getCompanies()
+    .find(
+      (c) =>
+        c.slug?.toLowerCase() === lower ||
+        c.id === rawSlug ||
+        c.companyCode?.toUpperCase() === upper
+    );
+
+  if (!company) {
+    return res.status(404).json({ error: 'এই কোম্পানির লগইন পোর্টাল খুঁজে পাওয়া যায়নি।' });
+  }
+
+  return res.json({
+    company: {
+      id: company.id,
+      name: company.name,
+      slug: company.slug,
+      companyCode: company.companyCode,
+      logoUrl: company.logoUrl,
+      address: company.address,
+      phone: company.phone,
+      status: company.status,
+      loginConfig: {
+        ...getDefaultCompanyLoginConfig(),
+        ...(company.loginConfig || {}),
+      },
+    },
+  });
+});
+
+// Login with Email OR Login ID + Password OR PIN (with Role Group & Company Portal Enforcement)
 apiRouter.post('/auth/login', (req, res) => {
-  const { loginId, pin } = req.body;
-  if (!loginId || !pin) {
-    return res.status(400).json({ error: 'লগইন আইডি এবং পিন উভয়ই প্রদান করুন।' });
+  const {
+    identifier,
+    secret,
+    loginRoleGroup,
+    companySlug,
+    companyCode,
+    loginId,
+    pin,
+  } = req.body || {};
+
+  const toAsciiDigits = (val: string) =>
+    val.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+
+  const rawIdentifier = toAsciiDigits((identifier ?? loginId ?? '').toString().trim()).toLowerCase();
+  const rawSecret = (secret ?? pin ?? '').toString().trim();
+  const asciiSecret = toAsciiDigits(rawSecret);
+
+  if (!rawIdentifier || !rawSecret) {
+    return res.status(400).json({ error: 'লগইন আইডি বা ইমেইল এবং পাসওয়ার্ড বা পিন প্রদান করুন।' });
   }
 
-  const user = db.getUsers().find((u) => u.loginId.toLowerCase() === loginId.trim().toLowerCase());
+  let portalCompany: StoredCompany | undefined;
+  if (companySlug && String(companySlug).trim()) {
+    const rawSlug = String(companySlug).trim();
+    const lowerSlug = rawSlug.toLowerCase();
+    const upperSlug = rawSlug.toUpperCase();
+    portalCompany = db
+      .getCompanies()
+      .find(
+        (c) =>
+          c.slug?.toLowerCase() === lowerSlug ||
+          c.id === rawSlug ||
+          c.companyCode?.toUpperCase() === upperSlug
+      );
+    if (!portalCompany) {
+      return res.status(404).json({ error: 'এই কোম্পানির লগইন পোর্টাল খুঁজে পাওয়া যায়নি।' });
+    }
+  }
+
+  const allUsers = db.getUsers();
+  const matchingUsers = allUsers.filter(
+    (u) =>
+      u.loginId.toLowerCase() === rawIdentifier ||
+      (Boolean(u.email) && u.email!.toLowerCase() === rawIdentifier)
+  );
+
+  let user: StoredUser | undefined;
+  if (portalCompany) {
+    user = matchingUsers.find((u) => {
+      const counter = u.counterId ? db.getCounters().find((c) => c.id === u.counterId) : undefined;
+      const effectiveCmpId = u.companyId || counter?.companyId;
+      return effectiveCmpId === portalCompany!.id;
+    });
+    if (!user && matchingUsers.some((u) => isSystemDeveloperRole(u))) {
+      return res.status(403).json({
+        error: 'সিস্টেম ডেভেলপার অ্যাকাউন্ট কোম্পানির নিজস্ব পোর্টাল থেকে লগইন করা যাবে না।',
+      });
+    }
+  } else {
+    user =
+      matchingUsers.find(
+        (u) =>
+          u.status === 'active' &&
+          matchesLoginRoleGroup(normalizeUserRole(u.role, u.companyId, u.loginId), loginRoleGroup)
+      ) ||
+      matchingUsers.find((u) => u.status === 'active') ||
+      matchingUsers[0];
+  }
+
   if (!user || user.status !== 'active') {
-    return res.status(401).json({ error: 'ভুল লগইন আইডি অথবা ব্যবহারকারী নিষ্ক্রিয়।' });
+    return res.status(401).json({
+      error: portalCompany
+        ? `"${portalCompany.name}" পোর্টালে এই আইডি বা ইমেইল খুঁজে পাওয়া যায়নি অথবা অ্যাকাউন্ট নিষ্ক্রিয়।`
+        : 'ভুল লগইন আইডি/ইমেইল অথবা ব্যবহারকারী নিষ্ক্রিয়।',
+    });
   }
 
-  const isValidPin = verifyPin(pin.toString().trim(), user.pinHash, user.pinSalt);
-  if (!isValidPin) {
-    return res.status(401).json({ error: 'ভুল পিন কোড! অনুগ্রহ করে সঠিক পিন দিন।' });
+  const normalizedRole = normalizeUserRole(user.role, user.companyId, user.loginId);
+  if (portalCompany && normalizedRole === 'system_developer') {
+    return res.status(403).json({
+      error: 'সিস্টেম ডেভেলপার অ্যাকাউন্ট কোম্পানির নিজস্ব পোর্টাল থেকে লগইন করা যাবে না।',
+    });
   }
 
-  // Find counter details if assigned
+  if (!matchesLoginRoleGroup(normalizedRole, loginRoleGroup)) {
+    return res.status(403).json({
+      error: 'নির্বাচিত লগইন ধরনের (Role) সাথে আপনার অ্যাকাউন্ট মিলছে না। অনুগ্রহ করে সঠিক ট্যাব নির্বাচন করুন।',
+    });
+  }
+
   let counter = undefined;
   if (user.counterId) {
     counter = db.getCounters().find((c) => c.id === user.counterId);
   }
 
-  const assignedCompanyId = user.companyId || counter?.companyId;
-  const company = assignedCompanyId ? db.getCompanies().find((c) => c.id === assignedCompanyId) : undefined;
+  const assignedCompanyId =
+    normalizedRole === 'system_developer' ? undefined : user.companyId || counter?.companyId;
+  const company = assignedCompanyId
+    ? db.getCompanies().find((c) => c.id === assignedCompanyId)
+    : undefined;
+
+  if (!portalCompany && company?.loginConfig?.requireCompanyCodeOnGlobal && normalizedRole !== 'system_developer') {
+    const providedCode = (companyCode || '').toString().trim().toUpperCase();
+    if (!providedCode || providedCode !== (company.companyCode || '').toUpperCase()) {
+      return res.status(401).json({
+        error: 'গ্লোবাল পোর্টাল থেকে প্রবেশের জন্য সঠিক কোম্পানি কোড প্রদান করুন অথবা কোম্পানির নিজস্ব লিংক ব্যবহার করুন।',
+      });
+    }
+  }
+
+  const authMode = company?.loginConfig?.authMode || 'both';
+  const hasPwd = Boolean(user.passwordHash && user.passwordSalt);
+  const hasPinCode = Boolean(user.pinHash && user.pinSalt);
+  const validPwd = hasPwd ? verifyPassword(rawSecret, user.passwordHash!, user.passwordSalt!) : false;
+  const validPin = hasPinCode
+    ? verifyPin(rawSecret, user.pinHash, user.pinSalt) ||
+      (asciiSecret !== rawSecret && verifyPin(asciiSecret, user.pinHash, user.pinSalt))
+    : false;
+
+  let isAuthenticated = false;
+  if (normalizedRole === 'system_developer' || isCompanyManagerRole(normalizedRole)) {
+    isAuthenticated = validPwd || validPin;
+  } else if (authMode === 'password_only') {
+    isAuthenticated = hasPwd ? validPwd : validPin;
+  } else if (authMode === 'pin_only') {
+    isAuthenticated = hasPinCode ? validPin : validPwd;
+  } else {
+    isAuthenticated = validPwd || validPin;
+  }
+
+  if (!isAuthenticated) {
+    return res.status(401).json({ error: 'ভুল পাসওয়ার্ড বা পিন কোড! অনুগ্রহ করে সঠিক তথ্য দিন।' });
+  }
+
+  const companyObj = buildSafeCompanyObj(company);
 
   const sanitizedUser: User = {
     id: user.id,
     loginId: user.loginId,
+    email: user.email,
     name: user.name,
-    role: user.role,
+    role: normalizedRole,
     companyId: assignedCompanyId,
+    companyName: company?.name,
     counterId: user.counterId,
     counterName: counter?.name || user.counterName,
     counterCode: counter?.code || user.counterCode,
     counterColor: counter?.seatColor || user.counterColor,
-    counterType: counter?.counterType || user.counterType || (user.counterId === 'cnt-01' ? 'master_booking' : 'road_booking'),
+    counterType:
+      counter?.counterType ||
+      user.counterType ||
+      (user.counterId === 'cnt-01' ? 'master_booking' : 'road_booking'),
     phone: user.phone,
     status: user.status,
+    hasPassword: hasPwd,
+    hasPin: hasPinCode,
+    needsCredentialSetup: isDefaultDevCredential(user),
     createdAt: user.createdAt,
+    company: companyObj,
   };
 
   const token = createSession(sanitizedUser);
@@ -206,74 +417,23 @@ apiRouter.post('/auth/login', (req, res) => {
     details: `${sanitizedUser.name} সফলভাবে সিস্টেমে প্রবেশ করেছেন।`,
   });
 
-    const companyObj = company
-      ? {
-          id: company.id,
-          name: company.name,
-          logoUrl: company.logoUrl,
-          address: company.address,
-          phone: company.phone,
-          subscriptionExpiry: company.subscriptionExpiry,
-          status: company.status,
-        }
-      : undefined;
-
-    sanitizedUser.company = companyObj;
-
-    return res.json({
-      success: true,
-      token,
-      user: sanitizedUser,
-      company: companyObj,
-    });
+  return res.json({
+    success: true,
+    token,
+    user: sanitizedUser,
+    company: companyObj,
   });
-
-// Reset Admin credentials endpoint for quick recovery if login fails
-apiRouter.post('/auth/reset-admin', (req, res) => {
-  let adminUser = db.getUsers().find((u) => u.loginId.toLowerCase() === 'admin');
-  const salt = generateSalt();
-  const pinHash = hashPin('1234', salt);
-
-  if (adminUser) {
-    adminUser.status = 'active';
-    adminUser.role = 'super_admin';
-    adminUser.pinSalt = salt;
-    adminUser.pinHash = pinHash;
-  } else {
-    adminUser = {
-      id: 'usr-01',
-      loginId: 'admin',
-      name: 'মাস্টার এডমিন (Data&Code)',
-      role: 'super_admin',
-      phone: '01700-000000',
-      status: 'active',
-      pinHash,
-      pinSalt: salt,
-      createdAt: new Date().toISOString(),
-    };
-    db.getUsers().push(adminUser);
-  }
-  db.save();
-  res.json({ success: true, message: 'মাস্টার এডমিন অ্যাকাউন্ট সফলভাবে রিসেট করা হয়েছে। আইডি: admin, পিন: 1234' });
 });
 
 // Current User Profile
 apiRouter.get('/auth/me', authMiddleware, (req: AuthenticatedRequest, res) => {
-  const targetCmpId = req.user?.companyId || (req.headers['x-company-id'] as string) || (req.query.companyId as string);
+  const targetCmpId = isSystemDeveloperRole(req.user) ? undefined : req.user?.companyId;
   const company = targetCmpId ? db.getCompanies().find((c) => c.id === targetCmpId) : undefined;
-  const companyObj = company
-    ? {
-        id: company.id,
-        name: company.name,
-        logoUrl: company.logoUrl,
-        address: company.address,
-        phone: company.phone,
-        subscriptionExpiry: company.subscriptionExpiry,
-        status: company.status,
-      }
-    : undefined;
+  const companyObj = buildSafeCompanyObj(company);
 
-  const enrichedUser = req.user ? { ...req.user, company: companyObj } : undefined;
+  const enrichedUser = req.user
+    ? { ...req.user, companyName: company?.name || req.user.companyName, company: companyObj }
+    : undefined;
 
   res.json({
     user: enrichedUser,
@@ -290,34 +450,40 @@ apiRouter.post('/auth/logout', (req, res) => {
   res.json({ success: true, message: 'সফলভাবে লগআউট সম্পন্ন হয়েছে।' });
 });
 
-// Self-Service Update Own Login ID & PIN (Super Admin, Company Master Admin & All Users)
+// Self-Service Update Own Email, Login ID, Password & PIN
 apiRouter.put('/auth/credentials', authMiddleware, (req: AuthenticatedRequest, res) => {
   try {
-    const { currentPin, newLoginId, newPin } = req.body || {};
-    const updatedUser = db.updateOwnCredentials(req.user!.id, {
+    const {
+      currentSecret,
       currentPin,
       newLoginId,
+      newEmail,
+      newPassword,
       newPin,
+      disablePin,
+    } = req.body || {};
+    const updatedUser = db.updateOwnCredentials(req.user!.id, {
+      currentSecret,
+      currentPin,
+      newLoginId,
+      newEmail,
+      newPassword,
+      newPin,
+      disablePin,
     });
 
     const company = updatedUser.companyId
       ? db.getCompanies().find((c) => c.id === updatedUser.companyId)
       : undefined;
-    const companyObj = company
-      ? {
-          id: company.id,
-          name: company.name,
-          logoUrl: company.logoUrl,
-          address: company.address,
-          phone: company.phone,
-          subscriptionExpiry: company.subscriptionExpiry,
-          status: company.status,
-        }
-      : undefined;
+    const companyObj = buildSafeCompanyObj(company);
 
-    const enrichedUser: User = { ...updatedUser, company: companyObj };
+    const enrichedUser: User = {
+      ...updatedUser,
+      companyName: company?.name,
+      needsCredentialSetup: false,
+      company: companyObj,
+    };
 
-    // Issue fresh session token reflecting any updated loginId and invalidate old one
     const authHeader = req.headers.authorization;
     const oldToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : undefined;
     const newToken = createSession(enrichedUser);
@@ -333,61 +499,106 @@ apiRouter.put('/auth/credentials', authMiddleware, (req: AuthenticatedRequest, r
       actionType: 'UPDATE_CREDENTIALS',
       entityType: 'USER',
       entityId: enrichedUser.id,
-      details: `${enrichedUser.name} নিজস্ব লগইন তথ্য (আইডি/পিন) নিরাপদভাবে আপডেট করেছেন।`,
+      details: `${enrichedUser.name} নিজস্ব লগইন তথ্য (আইডি/ইমেইল/পাসওয়ার্ড/পিন) নিরাপদভাবে আপডেট করেছেন।`,
     });
 
     res.json({
       success: true,
       token: newToken,
       user: enrichedUser,
-      message: 'আপনার লগইন আইডি ও পিন সফলভাবে পরিবর্তন হয়েছে!',
+      message: 'আপনার লগইন ও নিরাপত্তা তথ্য সফলভাবে পরিবর্তন হয়েছে!',
     });
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'লগইন তথ্য পরিবর্তন করা যায়নি।' });
   }
 });
 
-// List Users (Super Admin, Company Admin, Master Admin and Moderator)
+// Company Custom Login Portal & Security Policy Settings (Company Managers ONLY)
+apiRouter.put(
+  '/company/login-settings',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId) {
+      return res.status(400).json({ error: 'প্রথমে একটি কোম্পানি নির্বাচন করুন।' });
+    }
+    try {
+      const { slug, companyCode, loginConfig } = req.body || {};
+      const updated = db.updateCompanyLoginSettings(companyId, {
+        slug,
+        companyCode,
+        loginConfig,
+      });
+
+      db.logAudit({
+        companyId: updated.id,
+        userId: req.user!.id,
+        userName: req.user!.name,
+        role: req.user!.role,
+        actionType: 'SETTINGS_CHANGE',
+        entityType: 'COMPANY',
+        entityId: updated.id,
+        details: `কোম্পানি "${updated.name}" এর নিজস্ব লগইন পোর্টাল ও নীতি আপডেট করা হয়েছে (/${updated.slug})।`,
+      });
+
+      res.json({
+        success: true,
+        company: buildSafeCompanyObj(updated),
+        message: 'কোম্পানির নিজস্ব লগইন পোর্টাল ও নীতি সফলভাবে সংরক্ষিত হয়েছে!',
+      });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message || 'পোর্টাল সেটিংস সংরক্ষণ ব্যর্থ হয়েছে।' });
+    }
+  }
+);
+
+// List Users (Company Managers ONLY — System Developer cannot inspect company users)
 apiRouter.get(
   '/users',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    const isPlatformSuperAdmin = req.user!.role === 'super_admin' && !req.user!.companyId;
-    const companyId = isPlatformSuperAdmin ? getRequestCompanyId(req) : req.user!.companyId;
+    const isDeveloper = isSystemDeveloperRole(req.user);
+    const companyId = isDeveloper ? getRequestCompanyId(req) : req.user!.companyId;
 
-    if (!isPlatformSuperAdmin && !companyId) {
+    if (!isDeveloper && !companyId) {
       return res.json({ users: [] });
     }
 
+    const validCompanies = db.getCompanies();
+    const companyMap = new Map(validCompanies.map((c) => [c.id, c.name]));
+
     const users = db
       .getUsers(companyId)
-      .filter((u) => {
-        // Non-super-admin users NEVER see super_admin accounts
-        if (!isPlatformSuperAdmin && u.role === 'super_admin') return false;
-        return true;
-      })
+      .filter((u) => !isSystemDeveloperRole(u) && Boolean(u.companyId && companyMap.has(u.companyId)))
       .map((u) => {
+        const normalizedRole = normalizeUserRole(u.role, u.companyId, u.loginId);
         const counter = db.getCounters().find((c) => c.id === u.counterId);
-        // Super Admin cannot inspect any company master/admin's changed Login ID
         const hideIdFromViewer =
-          isPlatformSuperAdmin &&
+          isDeveloper &&
           u.id !== req.user!.id &&
-          (u.role === 'company_admin' || u.role === 'master_admin');
+          isCompanyManagerRole(normalizedRole);
 
         return {
           id: u.id,
           loginId: hideIdFromViewer ? '••••••••' : u.loginId,
+          email: hideIdFromViewer ? undefined : u.email,
           isCredentialHidden: hideIdFromViewer,
           name: u.name,
-          role: u.role,
+          role: normalizedRole,
           companyId: u.companyId,
+          companyName: u.companyId ? companyMap.get(u.companyId) : undefined,
           counterId: u.counterId,
           counterName: counter?.name,
           counterCode: counter?.code,
           counterColor: counter?.seatColor,
           phone: u.phone,
           status: u.status,
+          hasPassword: Boolean(u.passwordHash),
+          hasPin: Boolean(u.pinHash),
           createdAt: u.createdAt,
         };
       });
@@ -395,23 +606,34 @@ apiRouter.get(
   }
 );
 
-// Create User (Super Admin, Master Admin or Company Admin)
+// Create User (Company Managers ONLY)
 apiRouter.post(
   '/users',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    const { loginId, name, role, counterId, phone, pin } = req.body;
-    if (!loginId || !name || !role || !pin) {
-      return res.status(400).json({ error: 'সকল প্রয়োজনীয় তথ্য প্রদান করুন।' });
+    const { loginId, email, name, role, counterId, phone, pin, password } = req.body || {};
+    const cleanPin = (pin || '').toString().trim();
+    const cleanPassword = (password || '').toString().trim();
+    const cleanEmail = email ? email.toString().trim().toLowerCase() : undefined;
+
+    if (!loginId || !name || !role || (!cleanPin && !cleanPassword)) {
+      return res.status(400).json({ error: 'লগইন আইডি, নাম, ভূমিকা এবং পিন অথবা পাসওয়ার্ড প্রদান করুন।' });
     }
 
-    if (role === 'super_admin') {
-      return res.status(403).json({ error: 'সুপার এডমিন রোল তৈরি করার অনুমতি নেই।' });
+    if (role === 'system_developer' || role === 'super_admin') {
+      return res.status(403).json({ error: 'সিস্টেম ডেভেলপার রোল তৈরি করার অনুমতি নেই।' });
     }
 
-    if (pin.length < 4 || pin.length > 6) {
-      return res.status(400).json({ error: 'পিন অবশ্যই ৪ থেকে ৬ ডিজিটের হতে হবে।' });
+    if (cleanPin && (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin))) {
+      return res.status(400).json({ error: 'পিন অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।' });
+    }
+    if (cleanPassword && cleanPassword.length < 4) {
+      return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা লিখুন।' });
     }
 
     const targetCompanyId = resolveTargetCompanyId(req, req.body.companyId);
@@ -420,16 +642,22 @@ apiRouter.post(
     if (existing) {
       return res.status(400).json({ error: 'এই লগইন আইডি ইতিমধ্যেই ব্যবহৃত হয়েছে।' });
     }
+    if (cleanEmail && db.getUsers().find((u) => u.email?.toLowerCase() === cleanEmail)) {
+      return res.status(400).json({ error: 'এই ইমেইল ইতিমধ্যেই ব্যবহৃত হয়েছে।' });
+    }
 
-    const salt = generateSalt();
-    const pinHash = hashPin(pin.toString().trim(), salt);
+    const salt = cleanPin ? generateSalt() : '';
+    const pinHash = cleanPin ? hashPin(cleanPin, salt) : '';
+    const pwdSalt = cleanPassword ? generateSalt() : undefined;
+    const passwordHash = cleanPassword && pwdSalt ? hashPassword(cleanPassword, pwdSalt) : undefined;
     const counter = counterId ? db.getCounters().find((c) => c.id === counterId) : undefined;
 
-    const newUser = {
+    const newUser: StoredUser = {
       id: `usr-${Date.now()}`,
       loginId: loginId.trim(),
+      email: cleanEmail,
       name: name.trim(),
-      role: role as User['role'],
+      role: normalizeUserRole(role, targetCompanyId),
       companyId: targetCompanyId,
       counterId: counterId || undefined,
       counterName: counter?.name,
@@ -439,6 +667,8 @@ apiRouter.post(
       status: 'active' as const,
       pinHash,
       pinSalt: salt,
+      passwordHash,
+      passwordSalt: pwdSalt,
       createdAt: new Date().toISOString(),
     };
 
@@ -456,36 +686,58 @@ apiRouter.post(
       details: `নতুন ব্যবহারকারী "${newUser.name}" (${newUser.role}) তৈরি করা হয়েছে।`,
     });
 
-    const { pinHash: _ph, pinSalt: _ps, ...safeUser } = newUser;
-    res.json({ success: true, user: safeUser });
+    const { pinHash: _ph, pinSalt: _ps, passwordHash: _pwh, passwordSalt: _pws, ...safeUser } = newUser;
+    res.json({
+      success: true,
+      user: { ...safeUser, hasPassword: Boolean(_pwh), hasPin: Boolean(_ph) },
+    });
   }
 );
 
-// Update User (Super Admin, Master Admin or Company Admin)
+// Update User (System Developer or Company Master Admin)
 apiRouter.put(
   '/users/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    const { name, role, counterId, phone, status, pin } = req.body;
+    const { name, role, counterId, phone, status, pin, email, password } = req.body || {};
     const user = db.getUsers().find((u) => u.id === id);
     if (!user) {
       return res.status(404).json({ error: 'ব্যবহারকারী খুঁজে পাওয়া যায়নি।' });
     }
 
-    const isPlatformSuperAdmin = req.user!.role === 'super_admin' && !req.user!.companyId;
-    if (!isPlatformSuperAdmin) {
-      if (user.role === 'super_admin' || user.companyId !== req.user!.companyId) {
+    const isDeveloper = isSystemDeveloperRole(req.user);
+    if (!isDeveloper) {
+      if (isSystemDeveloperRole(user) || user.companyId !== req.user!.companyId) {
         return res.status(403).json({ error: 'অন্য কোনো একাউন্ট বা কোম্পানির ইউজার পরিবর্তনের অনুমতি নেই।' });
       }
-      if (role === 'super_admin') {
+      if (role === 'system_developer' || role === 'super_admin') {
         return res.status(403).json({ error: 'অননুমোদিত রোল পরিবর্তন।' });
       }
     }
 
+    if (email !== undefined) {
+      const cleanEmail = email ? String(email).trim().toLowerCase() : '';
+      if (cleanEmail) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return res.status(400).json({ error: 'সঠিক ইমেইল ঠিকানা লিখুন।' });
+        }
+        const dupEmail = db.getUsers().find((u) => u.id !== id && u.email?.toLowerCase() === cleanEmail);
+        if (dupEmail) {
+          return res.status(400).json({ error: 'এই ইমেইল ইতিমধ্যেই ব্যবহৃত হচ্ছে।' });
+        }
+        user.email = cleanEmail;
+      } else {
+        user.email = undefined;
+      }
+    }
+
     if (name) user.name = name.trim();
-    if (role && role !== 'super_admin') user.role = role;
+    if (role && role !== 'system_developer' && role !== 'super_admin') {
+      user.role = normalizeUserRole(role, user.companyId);
+    }
     if (counterId !== undefined) {
       user.counterId = counterId || undefined;
       const counter = db.getCounters().find((c) => c.id === counterId);
@@ -495,10 +747,23 @@ apiRouter.put(
     }
     if (phone !== undefined) user.phone = phone.trim();
     if (status) user.status = status;
-    if (pin && pin.trim().length >= 4 && pin.trim().length <= 6) {
+    if (pin && String(pin).trim()) {
+      const cleanPin = String(pin).trim();
+      if (cleanPin.length < 4 || cleanPin.length > 6 || !/^\d+$/.test(cleanPin)) {
+        return res.status(400).json({ error: 'পিন অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।' });
+      }
       const salt = generateSalt();
       user.pinSalt = salt;
-      user.pinHash = hashPin(pin.trim(), salt);
+      user.pinHash = hashPin(cleanPin, salt);
+    }
+    if (password && String(password).trim()) {
+      const cleanPwd = String(password).trim();
+      if (cleanPwd.length < 4) {
+        return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+      }
+      const pSalt = generateSalt();
+      user.passwordSalt = pSalt;
+      user.passwordHash = hashPassword(cleanPwd, pSalt);
     }
 
     db.save();
@@ -514,24 +779,28 @@ apiRouter.put(
       details: `ব্যবহারকারী "${user.name}" এর তথ্য আপডেট করা হয়েছে।`,
     });
 
-    const { pinHash: _ph, pinSalt: _ps, ...safeUser } = user;
-    res.json({ success: true, user: safeUser });
+    const { pinHash: _ph, pinSalt: _ps, passwordHash: _pwh, passwordSalt: _pws, ...safeUser } = user;
+    res.json({
+      success: true,
+      user: { ...safeUser, hasPassword: Boolean(_pwh), hasPin: Boolean(_ph) },
+    });
   }
 );
 
-// Delete User (Super Admin, Master Admin or Company Admin)
+// Delete User (System Developer or Company Master Admin)
 apiRouter.delete(
   '/users/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       const targetUser = db.getUsers().find((u) => u.id === req.params.id);
       if (!targetUser) {
         return res.status(404).json({ error: 'ব্যবহারকারী খুঁজে পাওয়া যায়নি।' });
       }
-      const isPlatformSuperAdmin = req.user!.role === 'super_admin' && !req.user!.companyId;
-      if (!isPlatformSuperAdmin && (targetUser.role === 'super_admin' || targetUser.companyId !== req.user!.companyId)) {
+      const isDeveloper = isSystemDeveloperRole(req.user);
+      if (!isDeveloper && (isSystemDeveloperRole(targetUser) || targetUser.companyId !== req.user!.companyId)) {
         return res.status(403).json({ error: 'এই ব্যবহারকারীকে মুছে ফেলার অনুমতি নেই।' });
       }
 
@@ -563,9 +832,9 @@ apiRouter.get('/companies/public', (_req, res) => {
 });
 
 apiRouter.get('/companies', authMiddleware, (req: AuthenticatedRequest, res) => {
-  const isPlatformSuperAdmin = req.user?.role === 'super_admin' && !req.user?.companyId;
+  const isDeveloper = isSystemDeveloperRole(req.user);
   const allCompanies = db.getCompanies();
-  const visibleCompanies = isPlatformSuperAdmin
+  const visibleCompanies = isDeveloper
     ? allCompanies
     : allCompanies.filter((c) => c.id === req.user?.companyId);
 
@@ -579,22 +848,38 @@ apiRouter.get('/companies', authMiddleware, (req: AuthenticatedRequest, res) => 
 apiRouter.post(
   '/companies',
   authMiddleware,
-  requireRole(['super_admin']),
+  requireRole(['system_developer']),
   (req: AuthenticatedRequest, res) => {
-    const { name, logoUrl, address, phone, subscriptionExpiry, adminLoginId, pin } = req.body;
-    if (!name || !adminLoginId || !pin || !subscriptionExpiry) {
-      return res.status(400).json({ error: 'কোম্পানির নাম, এডমিন লগইন আইডি, পিন এবং সাবস্ক্রিপশন মেয়াদ আবশ্যক।' });
+    const {
+      name,
+      slug,
+      companyCode,
+      logoUrl,
+      address,
+      phone,
+      subscriptionExpiry,
+      adminLoginId,
+      adminEmail,
+      pin,
+      password,
+    } = req.body || {};
+    if (!name || !adminLoginId || (!pin && !password) || !subscriptionExpiry) {
+      return res.status(400).json({ error: 'কোম্পানির নাম, ম্যানেজার-১ লগইন আইডি, পাসওয়ার্ড/পিন এবং সাবস্ক্রিপশন মেয়াদ আবশ্যক।' });
     }
 
     try {
       const company = db.createCompany({
         name,
+        slug,
+        companyCode,
         logoUrl,
         address: address || '',
         phone: phone || '',
         subscriptionExpiry,
         adminLoginId,
+        adminEmail,
         pin,
+        password,
       });
 
       db.logAudit({
@@ -618,7 +903,7 @@ apiRouter.post(
 apiRouter.put(
   '/companies/:id',
   authMiddleware,
-  requireRole(['super_admin']),
+  requireRole(['system_developer']),
   (req: AuthenticatedRequest, res) => {
     try {
       const updated = db.updateCompany(req.params.id, req.body);
@@ -642,7 +927,7 @@ apiRouter.put(
 apiRouter.get(
   '/companies/:id/stats',
   authMiddleware,
-  requireRole(['super_admin']),
+  requireRole(['system_developer']),
   (req: AuthenticatedRequest, res) => {
     const comp = db.getCompanies().find((c) => c.id === req.params.id);
     if (!comp) {
@@ -659,7 +944,7 @@ apiRouter.get(
 apiRouter.delete(
   '/companies/:id',
   authMiddleware,
-  requireRole(['super_admin']),
+  requireRole(['system_developer']),
   (req: AuthenticatedRequest, res) => {
     try {
       const { deletedName, removedCount } = db.deleteCompany(req.params.id);
@@ -689,18 +974,19 @@ apiRouter.delete(
 // 2. COUNTER MANAGEMENT
 // ==========================================
 
-apiRouter.get('/counters', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/counters', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
-  const isPlatformSuperAdmin = req.user?.role === 'super_admin' && !req.user?.companyId;
+  const isDeveloper = isSystemDeveloperRole(req.user);
   const users = db.getUsers(companyId);
   const countersWithUsers = db.getCounters(companyId).map((counter) => {
     const assignedUsers = users
       .filter((u) => u.counterId === counter.id)
       .map((u) => {
+        const normalizedRole = normalizeUserRole(u.role, u.companyId, u.loginId);
         const hideId =
-          isPlatformSuperAdmin &&
+          isDeveloper &&
           u.id !== req.user?.id &&
-          (u.role === 'company_admin' || u.role === 'master_admin');
+          isCompanyManagerRole(normalizedRole);
         return {
           id: u.id,
           name: u.name,
@@ -716,11 +1002,12 @@ apiRouter.get('/counters', authMiddleware, (req: AuthenticatedRequest, res) => {
   res.json({ counters: countersWithUsers });
 });
 
-// Add Counter (Super Admin, Master Admin or Company Admin)
+// Add Counter (Company Managers ONLY)
 apiRouter.post(
   '/counters',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { name, code, address, phone, seatColor, counterType, tripDirection } = req.body;
     if (!name || !code || !seatColor) {
@@ -781,11 +1068,12 @@ apiRouter.post(
   }
 );
 
-// Update Counter (Super Admin, Master Admin or Company Admin)
+// Update Counter
 apiRouter.put(
   '/counters/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const { name, code, address, phone, seatColor, status, counterType, tripDirection } = req.body;
@@ -847,11 +1135,12 @@ apiRouter.put(
   }
 );
 
-// Delete Counter (Super Admin, Master Admin or Company Admin)
+// Delete Counter
 apiRouter.delete(
   '/counters/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       const deleted = db.deleteCounter(req.params.id);
@@ -875,7 +1164,7 @@ apiRouter.delete(
 // 3. VEHICLE MANAGEMENT (Only Reg No & Owner Name)
 // ==========================================
 
-apiRouter.get('/vehicles', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/vehicles', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   res.json({ vehicles: db.getVehicles(companyId) });
 });
@@ -883,11 +1172,12 @@ apiRouter.get('/vehicles', authMiddleware, (req: AuthenticatedRequest, res) => {
 apiRouter.post(
   '/vehicles',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী গাড়ি যুক্ত করতে পারেন।' });
     }
-    const { regNo, seatCapacity, ownerName, ownerPhone, driverName, model, notes } = req.body;
+    const { regNo, seatCapacity, hasEngineCoverSeats, ownerName, ownerPhone, driverName, model, notes } = req.body;
     if (!regNo || !regNo.trim()) {
       return res.status(400).json({ error: 'গাড়ির নম্বর আবশ্যক।' });
     }
@@ -902,13 +1192,18 @@ apiRouter.post(
       return res.status(400).json({ error: 'এই গাড়ি নম্বরটি ইতিমধ্যেই নিবন্ধিত রয়েছে।' });
     }
 
-    const capacity = Number(seatCapacity) === 46 ? 46 : 42;
+    if (seatCapacity !== undefined && !isValidSeatCapacity(seatCapacity)) {
+      return res.status(400).json({ error: 'সিট ক্যাপাসিটি অবশ্যই ৪০, ৪২, ৪৪, ৪৫ অথবা ৪৬ হতে হবে।' });
+    }
+    const capacity: SeatCapacity = normalizeSeatCapacity(seatCapacity, 42);
+    const engineCover = supportsEngineCover(capacity) ? Boolean(hasEngineCoverSeats) : false;
 
     const newVehicle: Vehicle = {
       id: `veh-${Date.now()}`,
       companyId,
       regNo: cleanReg,
       seatCapacity: capacity,
+      hasEngineCoverSeats: engineCover,
       ownerName: ownerName.trim(),
       ownerPhone: ownerPhone?.trim() || '',
       driverName: driverName?.trim() || '',
@@ -928,7 +1223,7 @@ apiRouter.post(
       actionType: 'CREATE_VEHICLE',
       entityType: 'VEHICLE',
       entityId: newVehicle.id,
-      details: `নতুন গাড়ি "${newVehicle.regNo}" (${newVehicle.seatCapacity} সিট, মালিক: ${newVehicle.ownerName}${newVehicle.driverName ? `, ড্রাইভার: ${newVehicle.driverName}` : ''}) যুক্ত করা হয়েছে।`,
+      details: `নতুন গাড়ি "${newVehicle.regNo}" (${newVehicle.seatCapacity} সিট${engineCover ? ' + ৬ ইঞ্জিন কাভার সিট' : ''}, মালিক: ${newVehicle.ownerName}${newVehicle.driverName ? `, ড্রাইভার: ${newVehicle.driverName}` : ''}) যুক্ত করা হয়েছে।`,
     });
 
     res.json({ success: true, vehicle: newVehicle });
@@ -938,21 +1233,32 @@ apiRouter.post(
 apiRouter.put(
   '/vehicles/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    const { regNo, seatCapacity, ownerName, ownerPhone, driverName, model, status, notes } = req.body;
-    const vehicle = db.getVehicles().find((v) => v.id === id);
+    const { regNo, seatCapacity, hasEngineCoverSeats, ownerName, ownerPhone, driverName, model, status, notes } = req.body;
+    const companyId = getRequestCompanyId(req);
+    const vehicle = db.getVehicles(companyId).find((v) => v.id === id);
     if (!vehicle) {
       return res.status(404).json({ error: 'গাড়ি পাওয়া যায়নি।' });
     }
 
-    if (seatCapacity && seatCapacity !== 42 && seatCapacity !== 46) {
-      return res.status(400).json({ error: 'সিট ক্যাপাসিটি শুধুমাত্র ৪২ অথবা ৪৬ হতে পারে।' });
+    if (seatCapacity !== undefined && !isValidSeatCapacity(seatCapacity)) {
+      return res.status(400).json({ error: 'সিট ক্যাপাসিটি অবশ্যই ৪০, ৪২, ৪৪, ৪৫ অথবা ৪৬ হতে হবে।' });
     }
 
     if (regNo) vehicle.regNo = regNo.trim();
-    if (seatCapacity) vehicle.seatCapacity = Number(seatCapacity) as 42 | 46;
+    if (seatCapacity !== undefined) {
+      vehicle.seatCapacity = normalizeSeatCapacity(seatCapacity, vehicle.seatCapacity);
+    }
+    if (hasEngineCoverSeats !== undefined) {
+      vehicle.hasEngineCoverSeats = supportsEngineCover(vehicle.seatCapacity)
+        ? Boolean(hasEngineCoverSeats)
+        : false;
+    } else if (!supportsEngineCover(vehicle.seatCapacity)) {
+      vehicle.hasEngineCoverSeats = false;
+    }
     if (ownerName !== undefined) vehicle.ownerName = ownerName.trim();
     if (ownerPhone !== undefined) vehicle.ownerPhone = ownerPhone.trim();
     if (driverName !== undefined) vehicle.driverName = driverName.trim();
@@ -969,7 +1275,7 @@ apiRouter.put(
       actionType: 'UPDATE_VEHICLE',
       entityType: 'VEHICLE',
       entityId: vehicle.id,
-      details: `গাড়ি "${vehicle.regNo}" (মালিক: ${vehicle.ownerName}${vehicle.driverName ? `, ড্রাইভার: ${vehicle.driverName}` : ''}) এর তথ্য আপডেট করা হয়েছে।`,
+      details: `গাড়ি "${vehicle.regNo}" (${vehicle.seatCapacity} সিট${vehicle.hasEngineCoverSeats ? ' + ৬ ইঞ্জিন কাভার' : ''}, মালিক: ${vehicle.ownerName}${vehicle.driverName ? `, ড্রাইভার: ${vehicle.driverName}` : ''}) এর তথ্য আপডেট করা হয়েছে।`,
     });
 
     res.json({ success: true, vehicle });
@@ -977,24 +1283,27 @@ apiRouter.put(
 );
 
 // Get Valid Seats for Vehicle
-apiRouter.get('/vehicles/:id/seats', authMiddleware, (req, res) => {
-  const vehicle = db.getVehicles().find((v) => v.id === req.params.id);
+apiRouter.get('/vehicles/:id/seats', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const vehicle = db.getVehicles(getRequestCompanyId(req)).find((v) => v.id === req.params.id);
   if (!vehicle) {
     return res.status(404).json({ error: 'গাড়ি পাওয়া যায়নি।' });
   }
-  const seats = generateValidSeatList(vehicle.seatCapacity);
+  const seats = generateValidSeatList(vehicle.seatCapacity, vehicle.hasEngineCoverSeats);
   res.json({
     vehicleId: vehicle.id,
     regNo: vehicle.regNo,
     seatCapacity: vehicle.seatCapacity,
+    hasEngineCoverSeats: Boolean(vehicle.hasEngineCoverSeats),
+    effectiveSeatCapacity: getEffectiveSeatCapacity(vehicle.seatCapacity, vehicle.hasEngineCoverSeats),
     seats,
   });
 });
 
-// Delete Vehicle (Master Admin, Moderator, Master Booking)
+// Delete Vehicle (Company Managers & Master Booking)
 apiRouter.delete(
   '/vehicles/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী গাড়ি ডিলিট করতে পারেন।' });
@@ -1021,7 +1330,7 @@ apiRouter.delete(
 // 3.1 SUPERVISORS DIRECTORY (NO LOGIN)
 // ==========================================
 
-apiRouter.get('/supervisors', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/supervisors', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const rawSupervisors = db.getSupervisors(companyId);
   const reconciliations = db.getReconciliations(companyId);
@@ -1058,6 +1367,7 @@ apiRouter.get('/supervisors', authMiddleware, (req: AuthenticatedRequest, res) =
 apiRouter.post(
   '/supervisors',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী সুপারভাইজার যুক্ত করতে পারেন।' });
@@ -1102,6 +1412,7 @@ apiRouter.post(
 apiRouter.put(
   '/supervisors/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী সুপারভাইজার সম্পাদনা করতে পারেন।' });
@@ -1127,6 +1438,7 @@ apiRouter.put(
 apiRouter.delete(
   '/supervisors/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী সুপারভাইজার মুছে ফেলতে পারেন।' });
@@ -1153,7 +1465,7 @@ apiRouter.delete(
 // 3.2 DRIVERS DIRECTORY (NAME & OPTIONAL PHONE, NO LOGIN)
 // ==========================================
 
-apiRouter.get('/drivers', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/drivers', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const rawDrivers = db.getDrivers(companyId);
   const reconciliations = db.getReconciliations(companyId);
@@ -1190,6 +1502,7 @@ apiRouter.get('/drivers', authMiddleware, (req: AuthenticatedRequest, res) => {
 apiRouter.post(
   '/drivers',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী ড্রাইভার যুক্ত করতে পারেন।' });
@@ -1234,6 +1547,7 @@ apiRouter.post(
 apiRouter.put(
   '/drivers/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী ড্রাইভার সম্পাদনা করতে পারেন।' });
@@ -1259,6 +1573,7 @@ apiRouter.put(
 apiRouter.delete(
   '/drivers/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী ড্রাইভার মুছে ফেলতে পারেন।' });
@@ -1285,7 +1600,7 @@ apiRouter.delete(
 // 4. ROUTE MANAGEMENT (With UP/DOWN Direction, Edit & Delete)
 // ==========================================
 
-apiRouter.get('/routes', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/routes', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   res.json({ routes: db.getRoutes(companyId) });
 });
@@ -1293,9 +1608,10 @@ apiRouter.get('/routes', authMiddleware, (req: AuthenticatedRequest, res) => {
 apiRouter.post(
   '/routes',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার রুট তৈরি করতে পারে।' });
+      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার রুট তৈরি করতে পারে।' });
     }
 
     const { routeNumber, name, origin, destination, intermediateStops, baseFare, distanceKm, direction } = req.body;
@@ -1348,9 +1664,10 @@ apiRouter.post(
 apiRouter.put(
   '/routes/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার রুট এডিট করতে পারে।' });
+      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার রুট এডিট করতে পারে।' });
     }
 
     try {
@@ -1374,9 +1691,10 @@ apiRouter.put(
 apiRouter.delete(
   '/routes/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার রুট মুছে ফেলতে পারে।' });
+      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার রুট মুছে ফেলতে পারে।' });
     }
 
     try {
@@ -1401,7 +1719,7 @@ apiRouter.delete(
 // 5. SCHEDULE MAKER & DAILY TRIPS (Master Booking Counters Can Manage)
 // ==========================================
 
-apiRouter.get('/schedules', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { date, exactDateOnly, startDate, endDate, direction, vehicleId, supervisor, ownerName } = req.query;
   let schedules = [...db.getSchedules(companyId)];
@@ -1521,14 +1839,15 @@ apiRouter.get('/schedules', authMiddleware, (req: AuthenticatedRequest, res) => 
   res.json({ schedules: enrichedSchedules });
 });
 
-apiRouter.get('/schedules/:id', authMiddleware, (req, res) => {
-  const schedule = db.getSchedules().find((s) => s.id === req.params.id);
+apiRouter.get('/schedules/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req);
+  const schedule = db.getSchedules(companyId).find((s) => s.id === req.params.id);
   if (!schedule) {
     return res.status(404).json({ error: 'শিডিউল পাওয়া যায়নি।' });
   }
 
-  const bookings = db.getBookings().filter((b) => b.scheduleId === schedule.id && b.status === 'booked');
-  const validSeats = generateValidSeatList(schedule.seatCapacity);
+  const bookings = db.getBookings(companyId).filter((b) => b.scheduleId === schedule.id && b.status === 'booked');
+  const validSeats = generateValidSeatList(schedule.seatCapacity, schedule.hasEngineCoverSeats);
 
   res.json({
     schedule,
@@ -1541,10 +1860,11 @@ apiRouter.get('/schedules/:id', authMiddleware, (req, res) => {
 apiRouter.post(
   '/schedules',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল তৈরি করতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল তৈরি করতে পারে।',
       });
     }
 
@@ -1673,6 +1993,7 @@ apiRouter.post(
       tripSequenceOnDay: tripSequence,
       tripSequenceLabel,
       seatCapacity: vehicle.seatCapacity,
+      hasEngineCoverSeats: Boolean(vehicle.hasEngineCoverSeats && supportsEngineCover(vehicle.seatCapacity)),
       routeId: route.id,
       routeNumber: route.routeNumber,
       routeName: route.name,
@@ -1725,10 +2046,11 @@ apiRouter.post(
 apiRouter.post(
   '/schedules/forward-up',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার শিডিউল ফরোয়ার্ড করতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার শিডিউল ফরোয়ার্ড করতে পারে।',
       });
     }
 
@@ -1822,6 +2144,7 @@ apiRouter.post(
         tripSequenceOnDay: tripSequence,
         tripSequenceLabel,
         seatCapacity: src.seatCapacity,
+        hasEngineCoverSeats: Boolean(src.hasEngineCoverSeats && supportsEngineCover(src.seatCapacity)),
         routeId: src.routeId,
         routeNumber: src.routeNumber ?? linkedRoute?.routeNumber,
         routeName: src.routeName,
@@ -1873,14 +2196,16 @@ apiRouter.post(
 apiRouter.put(
   '/schedules/:id/status',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
     const { status } = req.body;
     const validStatuses = ['scheduled', 'running', 'completed', 'cancelled'];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({ error: 'অবৈধ ট্রিপ স্ট্যাটাস।' });
     }
 
-    const schedule = db.getSchedules().find((s) => s.id === req.params.id);
+    const schedule = db.getSchedules(companyId).find((s) => s.id === req.params.id);
     if (!schedule) {
       return res.status(404).json({ error: 'শিডিউল পাওয়া যায়নি।' });
     }
@@ -1906,14 +2231,65 @@ apiRouter.put(
   }
 );
 
+// Update Checker Passenger Counts (Counter Booking & Road Booking manual entry by Checker or Managers)
+apiRouter.put(
+  '/schedules/:id/checker-counts',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['checker', 'manager_1', 'manager_2', 'manager_3']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    const schedule = db.getSchedules(companyId).find((s) => s.id === req.params.id);
+    if (!schedule) {
+      return res.status(404).json({ error: 'ট্রিপ শিডিউল পাওয়া যায়নি।' });
+    }
+
+    const rawCounter = Number(req.body?.checkerCounterSeats);
+    const rawRoad = Number(req.body?.checkerRoadSeats);
+
+    if (!Number.isFinite(rawCounter) || rawCounter < 0 || rawCounter > 200) {
+      return res.status(400).json({ error: 'কাউন্টার বুকিংয়ের সঠিক যাত্রী সংখ্যা (০-২০০) লিখুন।' });
+    }
+    if (!Number.isFinite(rawRoad) || rawRoad < 0 || rawRoad > 200) {
+      return res.status(400).json({ error: 'রোড বুকিংয়ের সঠিক যাত্রী সংখ্যা (০-২০০) লিখুন।' });
+    }
+
+    const counterSeats = Math.round(rawCounter);
+    const roadSeats = Math.round(rawRoad);
+
+    schedule.checkerCounterSeats = counterSeats;
+    schedule.checkerRoadSeats = roadSeats;
+    schedule.checkerUpdatedAt = new Date().toISOString();
+    schedule.checkerUpdatedBy = req.user!.name;
+    schedule.updatedAt = schedule.checkerUpdatedAt;
+    db.save();
+
+    db.logAudit({
+      companyId,
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE_CHECKER_COUNTS',
+      entityType: 'SCHEDULE',
+      entityId: schedule.id,
+      tripIdAffected: schedule.id,
+      details: `চেকার এন্ট্রি (${schedule.direction === 'UP' ? 'আপ' : 'ডাউন'} ট্রিপ ${schedule.tripNo}, গাড়ি: ${schedule.vehicleRegNo}) — কাউন্টার বুকিং: ${counterSeats} জন, রোড বুকিং: ${roadSeats} জন (মোট ${counterSeats + roadSeats} জন)।`,
+      newValues: { checkerCounterSeats: counterSeats, checkerRoadSeats: roadSeats },
+    });
+
+    res.json({ success: true, schedule });
+  }
+);
+
 // Update Schedule (Trigger red alert on booking screen)
 apiRouter.put(
   '/schedules/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল পরিবর্তন করতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল পরিবর্তন করতে পারে।',
       });
     }
 
@@ -1971,6 +2347,7 @@ apiRouter.put(
         schedule.vehicleRegNo = veh.regNo;
         schedule.vehicleOwnerName = veh.ownerName || '';
         schedule.seatCapacity = veh.seatCapacity;
+        schedule.hasEngineCoverSeats = Boolean(veh.hasEngineCoverSeats && supportsEngineCover(veh.seatCapacity));
         db.getBookings().forEach((b) => {
           if (b.scheduleId === schedule.id) {
             b.vehicleRegNo = veh.regNo;
@@ -2045,10 +2422,11 @@ apiRouter.put(
 apiRouter.delete(
   '/schedules/:id',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র এডমিন, মডারেটর এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল মুছে ফেলতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল মুছে ফেলতে পারে।',
       });
     }
 
@@ -2074,7 +2452,7 @@ apiRouter.delete(
 // 6. SEAT BOOKING
 // ==========================================
 
-apiRouter.post('/bookings', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   if (req.user?.role === 'fuel_manager' || req.user?.role === 'checker') {
     return res.status(403).json({ error: 'আপনার রোল থেকে টিকিট বুকিং করার অনুমতি নেই।' });
   }
@@ -2164,6 +2542,7 @@ apiRouter.post('/bookings', authMiddleware, (req: AuthenticatedRequest, res) => 
 apiRouter.post(
   '/bookings/:id/cancel',
   authMiddleware,
+  requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
     if (req.user?.role === 'fuel_manager' || req.user?.role === 'checker') {
       return res.status(403).json({ error: 'আপনার রোল থেকে বুকিং বাতিল করার অনুমতি নেই।' });
@@ -2182,7 +2561,7 @@ apiRouter.post(
 );
 
 // Thermal Print Tracking
-apiRouter.post('/bookings/:id/print', authMiddleware, (req, res) => {
+apiRouter.post('/bookings/:id/print', authMiddleware, requireCompanyScope, (req, res) => {
   try {
     const booking = db.incrementPrintCount(req.params.id);
     res.json({ success: true, booking });
@@ -2192,7 +2571,7 @@ apiRouter.post('/bookings/:id/print', authMiddleware, (req, res) => {
 });
 
 // Search & List Bookings
-apiRouter.get('/bookings', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/bookings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { scheduleId, ticketNo, counterId, phone, date } = req.query;
   let bookings = [...db.getBookings(companyId)];
@@ -2224,7 +2603,7 @@ apiRouter.get('/bookings', authMiddleware, (req: AuthenticatedRequest, res) => {
 // ==========================================
 
 // Get reconciliation pairs for a given date
-apiRouter.get('/reconciliations/candidates', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { date } = req.query;
   const targetDate = (date as string) || new Date().toISOString().split('T')[0];
@@ -2361,7 +2740,8 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, (req: Authenticated
 apiRouter.post(
   '/reconciliations',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { operationalDate, vehicleId, upTripId, downTripId, notes } = req.body;
 
@@ -2473,14 +2853,15 @@ apiRouter.post(
 apiRouter.post(
   '/reconciliations/batch',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { operationalDate } = req.body;
     if (!operationalDate) {
       return res.status(400).json({ error: 'অপারেশনাল তারিখ আবশ্যক।' });
     }
 
-    const companyId = getRequestCompanyId(req) || req.body.companyId;
+    const companyId = getRequestCompanyId(req);
     const allSchedules = db.getSchedules(companyId).filter((s) => s.status !== 'cancelled');
     const activeBookings = db.getBookings(companyId).filter((b) => b.status === 'booked');
     const vehicles = db.getVehicles(companyId);
@@ -2592,7 +2973,7 @@ apiRouter.post(
   }
 );
 
-apiRouter.get('/reconciliations', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { date } = req.query;
   let recons = [...db.getReconciliations(companyId)];
@@ -2609,11 +2990,14 @@ apiRouter.get('/reconciliations', authMiddleware, (req: AuthenticatedRequest, re
 
 apiRouter.get('/audit-logs', authMiddleware, (req: AuthenticatedRequest, res) => {
   const { actionType, limit } = req.query;
-  const isPlatformSuperAdmin = req.user?.role === 'super_admin' && !req.user?.companyId;
-  const companyId = isPlatformSuperAdmin ? getRequestCompanyId(req) : req.user?.companyId;
+  const isDeveloper = isSystemDeveloperRole(req.user);
+  const companyId = isDeveloper ? undefined : req.user?.companyId;
   let logs = [...db.getAuditLogs(companyId)];
-  if (!isPlatformSuperAdmin) {
-    logs = logs.filter((l) => l.role !== 'super_admin');
+  if (isDeveloper) {
+    // Platform Developer may only view platform/company-lifecycle logs, never internal company operational audit trails
+    logs = logs.filter((l) => !l.companyId || l.entityType === 'COMPANY' || l.entityType === 'SYSTEM');
+  } else {
+    logs = logs.filter((l) => l.role !== 'system_developer' && l.role !== 'super_admin');
   }
   if (actionType) {
     logs = logs.filter((l) => l.actionType === actionType);
@@ -2628,7 +3012,7 @@ apiRouter.get('/audit-logs', authMiddleware, (req: AuthenticatedRequest, res) =>
 // 9. DASHBOARD & ANALYTICS
 // ==========================================
 
-apiRouter.get('/analytics/summary', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { date } = req.query;
   const today = (date as string) || new Date().toISOString().split('T')[0];
@@ -2716,7 +3100,7 @@ apiRouter.get('/analytics/summary', authMiddleware, (req: AuthenticatedRequest, 
   });
 });
 
-apiRouter.get('/analytics/weekly-trends', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { startDate, endDate, date } = req.query as Record<string, string>;
 
@@ -2819,7 +3203,7 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, (req: AuthenticatedReq
 // 9.1 TRIP DATABASE & FILTERABLE REPORT
 // ==========================================
 
-apiRouter.get('/reports/trip-database', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/reports/trip-database', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { startDate, endDate, date, vehicleId, counterId, direction } = req.query;
 
@@ -2938,15 +3322,17 @@ apiRouter.get('/reports/trip-database', authMiddleware, (req: AuthenticatedReque
 apiRouter.post(
   '/ai/daily-summary',
   authMiddleware,
-  requireRole(['master_admin']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   async (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
     const { date } = req.body;
     const targetDate = date || new Date().toISOString().split('T')[0];
 
-    const schedules = db.getSchedules().filter((s) => s.date === targetDate && s.status !== 'cancelled');
-    const bookings = db.getBookings().filter((b) => b.tripDate === targetDate && b.status === 'booked');
-    const counters = db.getCounters();
-    const auditLogs = db.getAuditLogs().slice(0, 20);
+    const schedules = db.getSchedules(companyId).filter((s) => s.date === targetDate && s.status !== 'cancelled');
+    const bookings = db.getBookings(companyId).filter((b) => b.tripDate === targetDate && b.status === 'booked');
+    const counters = db.getCounters(companyId);
+    const auditLogs = db.getAuditLogs(companyId).slice(0, 20);
 
     const totalSeatsSold = bookings.reduce((sum, b) => sum + b.totalSeats, 0);
     const totalRevenue = bookings.reduce((sum, b) => sum + b.totalFare, 0);
@@ -2963,18 +3349,21 @@ apiRouter.post(
       };
     });
 
-    const tripBreakdown = schedules.map((s) => ({
-      tripNo: s.tripNo,
-      direction: s.direction,
-      vehicle: s.vehicleRegNo,
-      time: s.departureTime,
-      bookedSeats: s.totalBookedSeats,
-      capacity: s.seatCapacity,
-      occupancy: `${Math.round((s.totalBookedSeats / s.seatCapacity) * 100)}%`,
-      collection: s.totalCollection,
-      reconciled: s.reconciled ? 'সম্পন্ন' : 'বাকি',
-      isNightHold: s.isNightHold ? 'হ্যাঁ' : 'না',
-    }));
+    const tripBreakdown = schedules.map((s) => {
+      const cap = getEffectiveSeatCapacity(s.seatCapacity, s.hasEngineCoverSeats);
+      return {
+        tripNo: s.tripNo,
+        direction: s.direction,
+        vehicle: s.vehicleRegNo,
+        time: s.departureTime,
+        bookedSeats: s.totalBookedSeats,
+        capacity: cap,
+        occupancy: `${Math.round((s.totalBookedSeats / cap) * 100)}%`,
+        collection: s.totalCollection,
+        reconciled: s.reconciled ? 'সম্পন্ন' : 'বাকি',
+        isNightHold: s.isNightHold ? 'হ্যাঁ' : 'না',
+      };
+    });
 
     const promptContext = `
 তারিখ: ${targetDate}
@@ -3045,9 +3434,13 @@ ${promptContext}`,
 
     // Fallback rule-based Bengali executive intelligence report
     const bestCounter = [...counterBreakdown].sort((a, b) => b.revenue - a.revenue)[0];
+    const totalEffectiveCap = schedules.reduce(
+      (s, t) => s + getEffectiveSeatCapacity(t.seatCapacity, t.hasEngineCoverSeats),
+      0
+    );
     const avgLoad =
-      schedules.length > 0
-        ? Math.round((totalSeatsSold / schedules.reduce((s, t) => s + t.seatCapacity, 0)) * 100)
+      schedules.length > 0 && totalEffectiveCap > 0
+        ? Math.round((totalSeatsSold / totalEffectiveCap) * 100)
         : 0;
 
     const fallbackReport = `### 📊 ZB SYSTEM — দৈনিক অপারেশনাল ও আর্থিক এআই সারসংক্ষেপ (${targetDate})
@@ -3097,7 +3490,7 @@ apiRouter.get('/settings', authMiddleware, (req: AuthenticatedRequest, res) => {
 apiRouter.put(
   '/settings',
   authMiddleware,
-  requireRole(['super_admin', 'company_admin', 'master_admin']),
+  requireRole(['system_developer', 'manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const companyId = getRequestCompanyId(req);
     const updated = db.updateSettings(req.body, companyId);
@@ -3136,7 +3529,7 @@ apiRouter.get('/brand/meta', (_req, res) => {
 apiRouter.post(
   '/brand/upload',
   authMiddleware,
-  requireRole(['super_admin', 'company_admin', 'master_admin']),
+  requireRole(['system_developer', 'manager_1', 'manager_2', 'manager_3']),
   async (req: AuthenticatedRequest, res) => {
     try {
       const { imageDataUrl } = req.body || {};
@@ -3185,7 +3578,7 @@ apiRouter.post(
 apiRouter.post(
   '/brand/reset',
   authMiddleware,
-  requireRole(['super_admin', 'company_admin', 'master_admin']),
+  requireRole(['system_developer', 'manager_1', 'manager_2', 'manager_3']),
   async (req: AuthenticatedRequest, res) => {
     try {
       await restoreDefaultBrandAssets();
@@ -3217,7 +3610,7 @@ apiRouter.post(
 // 12. FUEL MANAGEMENT (ফুয়েল লগ)
 // ==========================================
 
-apiRouter.get('/fuel/settings', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/fuel/settings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const settings = db.getFuelSettings(companyId);
   res.json({ success: true, settings });
@@ -3226,7 +3619,8 @@ apiRouter.get('/fuel/settings', authMiddleware, (req: AuthenticatedRequest, res)
 apiRouter.post(
   '/fuel/settings',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator', 'fuel_manager']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
     const { commonMileage, fuelPricePerLiter } = req.body;
@@ -3241,7 +3635,7 @@ apiRouter.post(
   }
 );
 
-apiRouter.get('/fuel/entries', authMiddleware, (req: AuthenticatedRequest, res) => {
+apiRouter.get('/fuel/entries', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   let entries = db.getFuelEntries(companyId);
   const { startDate, endDate, date, search } = req.query as Record<string, string>;
@@ -3274,7 +3668,8 @@ apiRouter.get('/fuel/entries', authMiddleware, (req: AuthenticatedRequest, res) 
 apiRouter.post(
   '/fuel/entries',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator', 'fuel_manager']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
     const body = req.body;
@@ -3347,11 +3742,13 @@ apiRouter.post(
 apiRouter.put(
   '/fuel/entries/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator', 'fuel_manager']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    const companyId = getRequestCompanyId(req);
     const updates = { ...req.body };
-    const existing = db.getFuelEntries().find((f) => f.id === id);
+    const existing = db.getFuelEntries(companyId).find((f) => f.id === id);
     if (!existing) {
       return res.status(404).json({ error: 'ফুয়েল রেকর্ড পাওয়া যায়নি।' });
     }
@@ -3396,9 +3793,15 @@ apiRouter.put(
 apiRouter.delete(
   '/fuel/entries/:id',
   authMiddleware,
-  requireRole(['super_admin', 'master_admin', 'company_admin', 'moderator', 'fuel_manager']),
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
+    const companyId = getRequestCompanyId(req);
+    const existing = db.getFuelEntries(companyId).find((f) => f.id === id);
+    if (!existing) {
+      return res.status(404).json({ error: 'ফুয়েল রেকর্ড পাওয়া যায়নি।' });
+    }
     const ok = db.deleteFuelEntry(id);
     if (!ok) {
       return res.status(404).json({ error: 'ফুয়েল রেকর্ড পাওয়া যায়নি।' });
@@ -3414,13 +3817,14 @@ apiRouter.delete(
 apiRouter.get('/sync/status', (_req, res) => {
   res.json({
     isEmptyFreshState: db.isEmptyFreshState(),
+    deletedCompanyIds: db.getDeletedCompanyIds(),
   });
 });
 
 apiRouter.get('/sync/vault', authMiddleware, (req: AuthenticatedRequest, res) => {
-  const isPlatformSuperAdmin = req.user?.role === 'super_admin' && !req.user?.companyId;
-  const vault = isPlatformSuperAdmin
-    ? db.getVaultSnapshot()
+  const isDeveloper = isSystemDeveloperRole(req.user);
+  const vault = isDeveloper
+    ? db.getPlatformVaultSnapshot()
     : req.user?.companyId
     ? db.getScopedVaultSnapshot(req.user.companyId)
     : { companies: [], deletedCompanyIds: [], users: [] };
@@ -3463,7 +3867,7 @@ apiRouter.post('/sync/rehydrate', (req, res) => {
 apiRouter.post(
   '/sync/cleanup-orphans',
   authMiddleware,
-  requireRole(['super_admin']),
+  requireRole(['system_developer']),
   (req: AuthenticatedRequest, res) => {
     try {
       const { removedCount } = db.purgeOrphanedCompanyRecords(true);
@@ -3481,7 +3885,7 @@ apiRouter.post(
 apiRouter.post(
   '/sync/restore-backup',
   authMiddleware,
-  requireRole(['super_admin']),
+  requireRole(['system_developer']),
   (req: AuthenticatedRequest, res) => {
     const vault = req.body?.vault || req.body;
     if (!vault || typeof vault !== 'object') {

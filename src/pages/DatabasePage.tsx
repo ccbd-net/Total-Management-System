@@ -17,6 +17,7 @@ import {
 } from '../utils/whatsapp.ts';
 import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
+import { useDataSync } from '../hooks/useDataSync.ts';
 import {
   Database,
   Calendar,
@@ -62,11 +63,13 @@ export interface DatabaseRow {
   upSeatFare: number;
   upCargoFare: number;
   upFare: number;
+  upCheckerDisplay?: string;
   downSeatsAndFare: string;
   downBookedSeats: number;
   downSeatFare: number;
   downCargoFare: number;
   downFare: number;
+  downCheckerDisplay?: string;
   totalSeatsAndFare: string;
   combinedSeats: number;
   combinedSeatFare: number;
@@ -218,6 +221,16 @@ function getScheduleFareBreakdown(s?: Schedule): { seat: number; cargo: number; 
   return { seat, cargo, total: seat + cargo };
 }
 
+function formatCheckerSummary(s?: Schedule): string | undefined {
+  if (!s) return undefined;
+  const hasCounter = s.checkerCounterSeats !== undefined && s.checkerCounterSeats !== null;
+  const hasRoad = s.checkerRoadSeats !== undefined && s.checkerRoadSeats !== null;
+  if (!hasCounter && !hasRoad) return undefined;
+  const c = Math.max(0, Number(s.checkerCounterSeats) || 0);
+  const r = Math.max(0, Number(s.checkerRoadSeats) || 0);
+  return `চেকার: কাউন্টার ${toBengaliDigits(c)} · রোড ${toBengaliDigits(r)} (মোট ${toBengaliDigits(c + r)})`;
+}
+
 export const DatabasePage: React.FC = () => {
   const { user, isMasterAdmin } = useAuth();
   const [date, setDate] = useState<string>(getTodayDhakaDate());
@@ -266,6 +279,12 @@ export const DatabasePage: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, [date]);
+
+  useDataSync(
+    React.useCallback(() => {
+      fetchData();
+    }, [date])
+  );
 
   // Construct Data Table rows implementing the exact Night Hold logic:
   // - If an UP trip (e.g. 1-11-26) has isNightHold: true, its round trip completes on return day (2-11-26).
@@ -447,11 +466,13 @@ export const DatabasePage: React.FC = () => {
           upSeatFare: upFares.seat,
           upCargoFare: upFares.cargo,
           upFare: upFares.total,
+          upCheckerDisplay: formatCheckerSummary(upTrip),
           downSeatsAndFare,
           downBookedSeats,
           downSeatFare: downFares.seat,
           downCargoFare: downFares.cargo,
           downFare: downFares.total,
+          downCheckerDisplay: formatCheckerSummary(downTrip),
           totalSeatsAndFare,
           combinedSeats,
           combinedSeatFare,
@@ -560,11 +581,13 @@ export const DatabasePage: React.FC = () => {
           upSeatFare: upFares.seat,
           upCargoFare: upFares.cargo,
           upFare: upFares.total,
+          upCheckerDisplay: formatCheckerSummary(upTrip),
           downSeatsAndFare,
           downBookedSeats,
           downSeatFare: downFares.seat,
           downCargoFare: downFares.cargo,
           downFare: downFares.total,
+          downCheckerDisplay: formatCheckerSummary(downTrip),
           totalSeatsAndFare,
           combinedSeats,
           combinedSeatFare,
@@ -633,11 +656,13 @@ export const DatabasePage: React.FC = () => {
           upSeatFare: upFares.seat,
           upCargoFare: upFares.cargo,
           upFare: upFares.total,
+          upCheckerDisplay: formatCheckerSummary(upTrip),
           downSeatsAndFare,
           downBookedSeats: 0,
           downSeatFare: 0,
           downCargoFare: 0,
           downFare: 0,
+          downCheckerDisplay: undefined,
           totalSeatsAndFare,
           combinedSeats: upBookedSeats,
           combinedSeatFare: upFares.seat,
@@ -837,8 +862,8 @@ export const DatabasePage: React.FC = () => {
       r.timeDiffDisplay,
       `"${r.routeMerged}"`,
       `"${r.distanceKmDisplay}"`,
-      `"${r.upSeatsAndFare}"`,
-      `"${r.downSeatsAndFare}"`,
+      `"${r.upSeatsAndFare}${r.upCheckerDisplay ? ` [${r.upCheckerDisplay}]` : ''}"`,
+      `"${r.downSeatsAndFare}${r.downCheckerDisplay ? ` [${r.downCheckerDisplay}]` : ''}"`,
       r.combinedSeats,
       r.combinedSeatFare,
       r.combinedCargoFare,
@@ -1328,6 +1353,11 @@ export const DatabasePage: React.FC = () => {
                           সিট: {formatTaka(row.upSeatFare)} | মাল: {formatTaka(row.upCargoFare)}
                         </div>
                       )}
+                      {row.upCheckerDisplay && (
+                        <div className="text-[10px] text-[#1d4ed8] font-bold mt-0.5 tabular-nums">
+                          {row.upCheckerDisplay}
+                        </div>
+                      )}
                     </td>
 
                     {/* 11. ডাউন ট্রিপ সিট বুকিং সংখ্যা + মোট ভাড়া */}
@@ -1336,6 +1366,11 @@ export const DatabasePage: React.FC = () => {
                       {row.downCargoFare > 0 && (
                         <div className="text-[10px] text-slate-600 font-semibold">
                           সিট: {formatTaka(row.downSeatFare)} | মাল: {formatTaka(row.downCargoFare)}
+                        </div>
+                      )}
+                      {row.downCheckerDisplay && (
+                        <div className="text-[10px] text-[#1e3a8a] font-bold mt-0.5 tabular-nums">
+                          {row.downCheckerDisplay}
                         </div>
                       )}
                     </td>
@@ -1541,8 +1576,18 @@ export const DatabasePage: React.FC = () => {
                 <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center', fontWeight: 700 }}>{row.timeDiffDisplay}</td>
                 <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, fontWeight: 600 }}>{row.routeMerged}</td>
                 <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'center' }}>{row.distanceKmDisplay}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>{row.upSeatsAndFare}</td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>{row.downSeatsAndFare}</td>
+                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>
+                  <div>{row.upSeatsAndFare}</div>
+                  {row.upCheckerDisplay && (
+                    <div style={{ fontSize: '8.5px', color: '#1d4ed8', fontWeight: 700 }}>{row.upCheckerDisplay}</div>
+                  )}
+                </td>
+                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6 }}>
+                  <div>{row.downSeatsAndFare}</div>
+                  {row.downCheckerDisplay && (
+                    <div style={{ fontSize: '8.5px', color: '#1e3a8a', fontWeight: 700 }}>{row.downCheckerDisplay}</div>
+                  )}
+                </td>
                 <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTaka(row.combinedSeatFare)}</td>
                 <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{formatTaka(row.combinedCargoFare)}</td>
                 <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 4px', lineHeight: 1.6, textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{formatTaka(row.combinedFare)}</td>

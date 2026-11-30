@@ -1,36 +1,60 @@
+export type CompanyAuthMode = 'pin_only' | 'password_only' | 'both';
+
+export interface CompanyLoginConfig {
+  authMode: CompanyAuthMode;
+  requireCompanyCodeOnGlobal: boolean;
+  customHeadline?: string;
+  customNotice?: string;
+}
+
 export interface Company {
   id: string;
   name: string;
+  slug?: string;
+  companyCode?: string;
   logoUrl?: string;
   address: string;
   phone: string;
   subscriptionExpiry: string; // YYYY-MM-DD
   adminLoginId: string;
+  adminCredentialClaimed?: boolean;
+  loginConfig?: CompanyLoginConfig;
   status: 'active' | 'expired' | 'suspended';
   createdAt: string;
 }
 
+export type UserRole =
+  | 'system_developer'
+  | 'manager_1'
+  | 'manager_2'
+  | 'manager_3'
+  | 'booking_point'
+  | 'down_counter_head'
+  | 'fuel_manager'
+  | 'checker'
+  | 'master_admin'
+  | 'moderator'
+  | 'super_admin'
+  | 'company_admin';
+
 export interface User {
   id: string;
   loginId: string;
+  email?: string;
   name: string;
-  role:
-    | 'super_admin'
-    | 'company_admin'
-    | 'master_admin'
-    | 'moderator'
-    | 'booking_point'
-    | 'down_counter_head'
-    | 'fuel_manager'
-    | 'checker';
+  role: UserRole;
   companyId?: string;
+  companyName?: string;
   company?: {
     id?: string;
     name: string;
+    slug?: string;
+    companyCode?: string;
     logoUrl?: string;
     address?: string;
     phone?: string;
     subscriptionExpiry?: string;
+    loginConfig?: CompanyLoginConfig;
     status?: string;
   };
   counterId?: string;
@@ -41,12 +65,17 @@ export interface User {
   phone: string;
   status: 'active' | 'inactive';
   isCredentialHidden?: boolean;
+  hasPassword?: boolean;
+  hasPin?: boolean;
+  needsCredentialSetup?: boolean;
   createdAt: string;
 }
 
 export interface CompanySummaryStats {
   id: string;
   name: string;
+  slug?: string;
+  companyCode?: string;
   logoUrl?: string;
   phone: string;
   adminLoginId: string;
@@ -100,13 +129,14 @@ export interface Counter {
   createdAt: string;
 }
 
-export type SeatCapacity = 42 | 46;
+export type SeatCapacity = 40 | 42 | 44 | 45 | 46;
 
 export interface Vehicle {
   id: string;
   companyId?: string;
   regNo: string;
   seatCapacity: SeatCapacity;
+  hasEngineCoverSeats?: boolean; // ইঞ্জিন কাভারে অতিরিক্ত ৬টি সিট (E-1 থেকে E-6)
   ownerName: string; // গাড়ি মালিকের নাম
   ownerPhone?: string; // মালিকের ফোন নম্বর
   driverName?: string; // ড্রাইভারের নাম
@@ -145,6 +175,11 @@ export interface Schedule {
   tripSequenceOnDay?: number; // একই দিনে এই গাড়ির ট্রিপ নম্বর (১, ২, ৩...)
   tripSequenceLabel?: string; // '১ম ট্রিপ', '২য় ট্রিপ', '৩য় ট্রিপ'...
   seatCapacity: SeatCapacity;
+  hasEngineCoverSeats?: boolean; // ইঞ্জিন কাভারে অতিরিক্ত ৬টি সিট (E-1 থেকে E-6)
+  checkerCounterSeats?: number; // চেকার এন্ট্রি: কাউন্টার বুকিং যাত্রী সংখ্যা
+  checkerRoadSeats?: number; // চেকার এন্ট্রি: রোড বুকিং যাত্রী সংখ্যা
+  checkerUpdatedAt?: string;
+  checkerUpdatedBy?: string;
   routeId: string;
   routeNumber?: number; // রুট নং (১, ২, ৩...)
   routeName: string;

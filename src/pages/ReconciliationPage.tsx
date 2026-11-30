@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 
 export const ReconciliationPage: React.FC = () => {
-  const { user, isSuperAdmin, isCompanyAdmin, isMasterAdmin, isModerator } = useAuth();
+  const { user, isSystemDeveloper, isCompanyAdmin, isMasterAdmin, isModerator } = useAuth();
   const [date, setDate] = useState<string>(getTodayDhakaDate());
   const [loading, setLoading] = useState<boolean>(true);
   const [pairs, setPairs] = useState<any[]>([]);
@@ -70,7 +70,7 @@ export const ReconciliationPage: React.FC = () => {
   }, [date]);
 
   const handleReconcile = async (pair: any) => {
-    if (!isMasterAdmin && !isModerator && !isCompanyAdmin && !isSuperAdmin) {
+    if (!isMasterAdmin && !isModerator && !isCompanyAdmin && !isSystemDeveloper) {
       setErrorMsg('আপনার ট্রিপ সমন্বয় করার অনুমতি নেই!');
       return;
     }
@@ -99,7 +99,7 @@ export const ReconciliationPage: React.FC = () => {
 
   // Reconcile all ready pairs in one click
   const handleBatchReconcile = async () => {
-    if (!isMasterAdmin && !isModerator && !isCompanyAdmin && !isSuperAdmin) {
+    if (!isMasterAdmin && !isModerator && !isCompanyAdmin && !isSystemDeveloper) {
       setErrorMsg('আপনার ট্রিপ সমন্বয় করার অনুমতি নেই!');
       return;
     }

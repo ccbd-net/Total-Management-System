@@ -2,8 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { db } from './db.ts';
-import type { User } from '../src/types/index.ts';
+import { db, normalizeUserRole } from './db.ts';
+import type { User, UserRole } from '../src/types/index.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
@@ -60,7 +60,7 @@ export function createSession(user: User): string {
   const payload = {
     uid: user.id,
     lid: user.loginId,
-    role: user.role,
+    role: normalizeUserRole(user.role, user.companyId, user.loginId),
     cid: user.companyId || null,
     iat: now,
     exp: expiresAt,
@@ -127,19 +127,29 @@ export function getSessionUser(token?: string): User | null {
   const counter = rawUser.counterId ? db.getCounters().find((c) => c.id === rawUser.counterId) : undefined;
   const assignedCompanyId = rawUser.companyId || counter?.companyId;
   const company = assignedCompanyId ? db.getCompanies().find((c) => c.id === assignedCompanyId) : undefined;
+  const canonicalRole = normalizeUserRole(rawUser.role, assignedCompanyId, rawUser.loginId);
+  const usingDefaultWeakPin =
+    canonicalRole === 'system_developer' && !rawUser.passwordHash;
 
   const user: User = {
     id: rawUser.id,
     loginId: rawUser.loginId,
+    email: rawUser.email,
     name: rawUser.name,
-    role: rawUser.role,
+    role: canonicalRole,
     companyId: assignedCompanyId,
+    companyName: company?.name,
     company: company
       ? {
           id: company.id,
           name: company.name,
+          slug: company.slug,
+          companyCode: company.companyCode,
           logoUrl: company.logoUrl,
+          address: company.address,
+          phone: company.phone,
           subscriptionExpiry: company.subscriptionExpiry,
+          loginConfig: company.loginConfig,
           status: company.status,
         }
       : undefined,
@@ -147,13 +157,20 @@ export function getSessionUser(token?: string): User | null {
     counterName: counter?.name || rawUser.counterName,
     counterCode: counter?.code || rawUser.counterCode,
     counterColor: counter?.seatColor || rawUser.counterColor,
-    counterType: counter?.counterType || rawUser.counterType || (rawUser.counterId === 'cnt-01' ? 'master_booking' : 'road_booking'),
+    counterType: counter?.counterType || rawUser.counterType || (userCounterFallback(rawUser.counterId)),
     phone: rawUser.phone,
     status: rawUser.status,
+    hasPassword: Boolean(rawUser.passwordHash),
+    hasPin: Boolean(rawUser.pinHash),
+    needsCredentialSetup: usingDefaultWeakPin,
     createdAt: rawUser.createdAt,
   };
 
   return user;
+}
+
+function userCounterFallback(counterId?: string): 'master_booking' | 'road_booking' {
+  return counterId === 'cnt-01' ? 'master_booking' : 'road_booking';
 }
 
 export function destroySession(token?: string) {
@@ -183,16 +200,26 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
   next();
 }
 
-export function requireRole(allowedRoles: Array<User['role']>) {
+export function requireRole(allowedRoles: Array<UserRole>) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ error: 'অননুমোদিত এক্সেস!' });
     }
-    if (!allowedRoles.includes(req.user.role)) {
+    const normalizedUserRole = normalizeUserRole(req.user.role, req.user.companyId, req.user.loginId);
+    const normalizedAllowed: Array<UserRole> = allowedRoles.map((r) =>
+      r === 'super_admin'
+        ? 'system_developer'
+        : r === 'company_admin' || r === 'master_admin'
+        ? 'manager_1'
+        : r === 'moderator'
+        ? 'manager_2'
+        : r
+    );
+    if (!normalizedAllowed.includes(normalizedUserRole)) {
       return res.status(403).json({
         error: 'আপনার এই অপশন ব্যবহারের অনুমতি নেই!',
-        requiredRoles: allowedRoles,
-        userRole: req.user.role,
+        requiredRoles: normalizedAllowed,
+        userRole: normalizedUserRole,
       });
     }
     next();

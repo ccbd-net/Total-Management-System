@@ -30,6 +30,8 @@ interface WeeklyTrendsChartProps {
   onResetCurrentWeek: () => void;
   isCurrentWeek: boolean;
   onNavigateTo: (tab: any) => void;
+  canManageFuel?: boolean;
+  canBookSeats?: boolean;
 }
 
 type ChartMode = 'area' | 'bar';
@@ -126,6 +128,8 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
   onResetCurrentWeek,
   isCurrentWeek,
   onNavigateTo,
+  canManageFuel = true,
+  canBookSeats = true,
 }) => {
   const [chartMode, setChartMode] = useState<ChartMode>('area');
 
@@ -252,14 +256,16 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigateTo('fuel_management')}
-            className="text-[11px] font-bold text-[#1e3a8a] hover:bg-[#eff6ff] flex items-center gap-0.5 px-2 py-1 bg-white rounded-lg whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
-          >
-            <span>ফুয়েল লগ</span>
-            <ArrowUpRight className="w-3 h-3" />
-          </button>
+          {canManageFuel && (
+            <button
+              type="button"
+              onClick={() => onNavigateTo('fuel_management')}
+              className="text-[11px] font-bold text-[#1e3a8a] hover:bg-[#eff6ff] flex items-center gap-0.5 px-2 py-1 bg-white rounded-lg whitespace-nowrap shrink-0 shadow-2xs cursor-pointer"
+            >
+              <span>ফুয়েল লগ</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -428,24 +434,30 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
                   <p className="text-xs font-bold text-slate-700">
                     এই সপ্তাহে এখনো কোনো টিকিট বিক্রয় বা ফুয়েল খরচ নেই
                   </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 mt-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTo('seat_booking')}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Armchair className="w-3 h-3" />
-                      <span>সিট বুকিং</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTo('fuel_management')}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1e3a8a] hover:bg-[#1e40af] text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Fuel className="w-3 h-3" />
-                      <span>ফুয়েল এন্ট্রি</span>
-                    </button>
-                  </div>
+                  {(canBookSeats || canManageFuel) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 mt-2.5">
+                      {canBookSeats && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTo('seat_booking')}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Armchair className="w-3 h-3" />
+                          <span>সিট বুকিং</span>
+                        </button>
+                      )}
+                      {canManageFuel && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateTo('fuel_management')}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1e3a8a] hover:bg-[#1e40af] text-white text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Fuel className="w-3 h-3" />
+                          <span>ফুয়েল এন্ট্রি</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -22,6 +22,7 @@ import { ForwardUpTripsModal } from '../components/ForwardUpTripsModal.tsx';
 import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { normalizeRegNo, type OwnerReportSummaryItem } from '../utils/whatsapp.ts';
+import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import {
   WeeklyScheduleTimeline,
   getWeekStartSaturday,
@@ -1364,7 +1365,8 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       <tbody className="divide-y divide-slate-200 font-medium">
                         {group.trips.map((sch) => {
                           const booked = sch.totalBookedSeats || 0;
-                          const percent = Math.round((booked / sch.seatCapacity) * 100);
+                          const effectiveCap = getEffectiveSeatCapacity(sch.seatCapacity, sch.hasEngineCoverSeats);
+                          const percent = effectiveCap > 0 ? Math.round((booked / effectiveCap) * 100) : 0;
                           const fares = getScheduleFares(sch);
 
                           return (
@@ -1386,7 +1388,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                               <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold text-slate-900">
                                 <div>{sch.vehicleRegNo}</div>
                                 <span className="text-[10px] text-slate-500 font-normal">
-                                  {toBengaliDigits(sch.seatCapacity)} সিট · ৳{toBengaliDigits(sch.fare)}
+                                  {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
                                 </span>
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-700">
@@ -1403,7 +1405,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
                                 <div className="font-bold text-slate-800">
-                                  {toBengaliDigits(booked)}/{toBengaliDigits(sch.seatCapacity)}
+                                  {toBengaliDigits(booked)}/{toBengaliDigits(effectiveCap)}
                                 </div>
                                 <div className="text-[10px] text-slate-500 font-semibold">
                                   {toBengaliDigits(percent)}% পূর্ণ
@@ -1583,8 +1585,8 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
           ) : (
             filtered.map((sch) => {
               const booked = sch.totalBookedSeats || 0;
-              const available = sch.seatCapacity - booked;
-              const percent = Math.round((booked / sch.seatCapacity) * 100);
+              const effectiveCap = getEffectiveSeatCapacity(sch.seatCapacity, sch.hasEngineCoverSeats);
+              const percent = effectiveCap > 0 ? Math.round((booked / effectiveCap) * 100) : 0;
 
               return (
                 <div
@@ -1720,7 +1722,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                     <div className="pt-2 border-t border-slate-200">
                       <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
                         <span>
-                          বুকড: <strong>{toBengaliDigits(booked)}</strong>/{toBengaliDigits(sch.seatCapacity)} সিট
+                          বুকড: <strong>{toBengaliDigits(booked)}</strong>/{toBengaliDigits(effectiveCap)} সিট
                         </span>
                         <span className="font-semibold">{toBengaliDigits(percent)}% পূর্ণ</span>
                       </div>
