@@ -15,6 +15,9 @@ import {
   sortRoutesByNumber,
   resolveRouteNumber,
   parseDepartureTimeToMinutes,
+  formatCompactRouteDisplay,
+  stripRouteNumberPrefix,
+  getDownTripProximityRankMap,
 } from '../utils/routeSort.ts';
 import { downloadDailyTripsPDF, printElementById } from '../utils/pdfGenerator.ts';
 import { DigitalClockPicker } from '../components/DigitalClockPicker.tsx';
@@ -55,9 +58,9 @@ import {
   X,
 } from 'lucide-react';
 
-export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: string) => void }> = ({
-  onSelectTripForBooking,
-}) => {
+export const DailySchedulesPage: React.FC<{
+  onSelectTripForBooking?: (tripId: string, direction?: 'UP' | 'DOWN') => void;
+}> = ({ onSelectTripForBooking }) => {
   const { user, isMasterAdmin, isModerator, canManageTrips } = useAuth();
 
   // Filter States
@@ -258,7 +261,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
       setReturnModalTrip(null);
       await fetchSchedules();
       if (onSelectTripForBooking) {
-        onSelectTripForBooking(res.schedule.id);
+        onSelectTripForBooking(res.schedule.id, 'DOWN');
       }
     } catch (err: any) {
       alert(err.message || 'ফিরতি ট্রিপ তৈরিতে সমস্যা হয়েছে।');
@@ -417,10 +420,21 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
 
   const vehicleStatsList = Object.values(vehicleStatsMap);
 
-  // Group trips by Route Number (1, 2, 3...) and sort chronologically by departure time
+  // Group UP trips by Route Number (1, 2, 3...) and sort DOWN trips strictly chronologically (NO route grouping)
   type RouteTripGroup = ReturnType<typeof groupSchedulesByRouteNumber>[number];
   const upRouteGroups = groupSchedulesByRouteNumber(upTrips);
-  const downRouteGroups = groupSchedulesByRouteNumber(downTrips);
+  const sortedDownTrips = useMemo(
+    () =>
+      [...downTrips].sort((a, b) => {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        return (
+          parseDepartureTimeToMinutes(a.departureTime) -
+          parseDepartureTimeToMinutes(b.departureTime)
+        );
+      }),
+    [downTrips]
+  );
+  const downProximityMap = useMemo(() => getDownTripProximityRankMap(downTrips), [downTrips]);
 
   // Export CSV (Excel)
   const handleExportCSV = () => {
@@ -454,7 +468,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
         formatTime12Hour(s.departureTime),
         s.vehicleRegNo,
         s.vehicleOwnerName || 'সাধারণ',
-        s.routeName,
+        stripRouteNumberPrefix(s.routeName),
         s.supervisor,
         s.supervisorPhone || '',
         s.totalBookedSeats || 0,
@@ -524,7 +538,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
       entry.cargoFare = (entry.cargoFare || 0) + fares.cargoCol;
       entry.totalFare += fares.totalCol;
       entry.customLines?.push(
-        `${s.direction === 'UP' ? 'আপ' : 'ডাউন'} (${formatTime12Hour(s.departureTime)}) • ${s.vehicleRegNo} • ${s.routeName} • ${formatTaka(fares.totalCol)}`
+        `${s.direction === 'UP' ? 'আপ' : 'ডাউন'} (${formatTime12Hour(s.departureTime)}) • ${s.vehicleRegNo} • ${stripRouteNumberPrefix(s.routeName)} • ${formatTaka(fares.totalCol)}`
       );
     });
 
@@ -602,7 +616,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                   lineHeight: 1.5,
                 }}
               >
-                {toBengaliDigits(rg.routeNumber)} নং রুট : {rg.routeName} (মোট {toBengaliDigits(rg.trips.length)} টি ট্রিপ)
+                {toBengaliDigits(rg.routeNumber)} নং রুট : {stripRouteNumberPrefix(rg.routeName)} (মোট {toBengaliDigits(rg.trips.length)} টি ট্রিপ)
               </div>
               <table className="report-table recon-compact-table" style={{ ...tableStyle, tableLayout: 'fixed' }}>
                 <colgroup>
@@ -637,26 +651,26 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                   {rg.trips.map((s, idx) => {
                     const fares = getScheduleFares(s);
                     return (
-                      <tr key={s.id} style={{ backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff' }}>
-                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700 }}>
+                      <tr key={s.id} style={{ backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff', color: '#0f172a' }}>
+                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
                           {toBengaliDigits(s.serialInRoute)}
                         </td>
-                        <td style={{ ...cellStyle, fontWeight: 800 }}>{s.tripNo}</td>
-                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700 }}>{formatTime12Hour(s.departureTime)}</td>
-                        <td style={{ ...cellStyle, fontWeight: 700 }}>{s.vehicleRegNo}</td>
-                        <td style={cellStyle}>{s.vehicleOwnerName || 'সাধারণ'}</td>
-                        <td style={cellStyle}>{s.supervisor || '-'}</td>
-                        <td style={cellStyle}>{s.driver || '-'}</td>
-                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700 }}>
+                        <td style={{ ...cellStyle, fontWeight: 800, color: '#0f172a' }}>{s.tripNo}</td>
+                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>{formatTime12Hour(s.departureTime)}</td>
+                        <td style={{ ...cellStyle, fontWeight: 700, color: '#0f172a' }}>{s.vehicleRegNo}</td>
+                        <td style={{ ...cellStyle, color: '#0f172a' }}>{s.vehicleOwnerName || 'সাধারণ'}</td>
+                        <td style={{ ...cellStyle, color: '#0f172a' }}>{s.supervisor || '-'}</td>
+                        <td style={{ ...cellStyle, color: '#0f172a' }}>{s.driver || '-'}</td>
+                        <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
                           {toBengaliDigits(s.totalBookedSeats || 0)}/{toBengaliDigits(s.seatCapacity)}
                         </td>
-                        <td style={{ ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        <td style={{ ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: '#0f172a' }}>
                           {formatTaka(fares.seatCol)}
                         </td>
-                        <td style={{ ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                        <td style={{ ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: '#0f172a' }}>
                           {formatTaka(fares.cargoCol)}
                         </td>
-                        <td style={{ ...cellStyle, textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
+                        <td style={{ ...cellStyle, textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: '#0f172a' }}>
                           {formatTaka(fares.totalCol)}
                         </td>
                       </tr>
@@ -682,6 +696,118 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
               </table>
             </div>
           ))}
+        </div>
+      );
+
+    const renderFlatDownTable = () =>
+      sortedDownTrips.length > 0 && (
+        <div style={{ marginTop: '12px' }}>
+          <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#15803d', marginBottom: '6px' }}>
+            ২.২ ডাউন / ফিরতি ট্রিপ সময়ানুক্রমিক সিরিয়াল তালিকা (মোট {toBengaliDigits(sortedDownTrips.length)} টি ট্রিপ):
+          </div>
+          <table className="report-table recon-compact-table" style={{ ...tableStyle, tableLayout: 'fixed' }}>
+            <colgroup>
+              <col style={{ width: '4%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '9%' }} />
+              <col style={{ width: '8%' }} />
+              <col style={{ width: '9.5%' }} />
+              <col style={{ width: '9.5%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '6.5%' }} />
+              <col style={{ width: '6.5%' }} />
+              <col style={{ width: '6.5%' }} />
+              <col style={{ width: '7.5%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th style={thStyle}>ক্র.</th>
+                <th style={{ ...thStyle, textAlign: 'left' }}>রুট</th>
+                <th style={{ ...thStyle, textAlign: 'left' }}>ট্রিপ নং</th>
+                <th style={thStyle}>ছাড়ার সময়</th>
+                <th style={{ ...thStyle, textAlign: 'left' }}>গাড়ি নম্বর</th>
+                <th style={{ ...thStyle, textAlign: 'left' }}>মালিক</th>
+                <th style={{ ...thStyle, textAlign: 'left' }}>সুপারভাইজার</th>
+                <th style={{ ...thStyle, textAlign: 'left' }}>ড্রাইভার</th>
+                <th style={thStyle}>সিট</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>সিট ভাড়া</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>মালের ভাড়া</th>
+                <th style={{ ...thStyle, textAlign: 'right' }}>মোট টাকা</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedDownTrips.map((s, idx) => {
+                const fares = getScheduleFares(s);
+                const rank = downProximityMap.get(s.id);
+                const rowBg =
+                  rank === 1
+                    ? '#fef2f2'
+                    : rank === 2
+                    ? '#fff7ed'
+                    : rank === 3
+                    ? '#fffbeb'
+                    : idx % 2 === 1
+                    ? '#f8fafc'
+                    : '#ffffff';
+                const rowFg =
+                  rank === 1
+                    ? '#dc2626'
+                    : rank === 2
+                    ? '#ea580c'
+                    : rank === 3
+                    ? '#d97706'
+                    : '#15803d';
+                return (
+                  <tr key={s.id} style={{ backgroundColor: rowBg, color: rowFg }}>
+                    <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: rowFg }}>
+                      {toBengaliDigits(idx + 1)}
+                    </td>
+                    <td style={{ ...cellStyle, fontWeight: 700, color: rowFg }}>
+                      {formatCompactRouteDisplay(s.routeNumber, s.routeName)}
+                    </td>
+                    <td style={{ ...cellStyle, fontWeight: 800, color: rowFg }}>{s.tripNo}</td>
+                    <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: rowFg }}>
+                      {formatTime12Hour(s.departureTime)}
+                      {rank ? ` (#${toBengaliDigits(rank)})` : ''}
+                    </td>
+                    <td style={{ ...cellStyle, fontWeight: 700, color: rowFg }}>{s.vehicleRegNo}</td>
+                    <td style={{ ...cellStyle, color: rowFg }}>{s.vehicleOwnerName || 'সাধারণ'}</td>
+                    <td style={{ ...cellStyle, color: rowFg }}>{s.supervisor || '-'}</td>
+                    <td style={{ ...cellStyle, color: rowFg }}>{s.driver || '-'}</td>
+                    <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: rowFg }}>
+                      {toBengaliDigits(s.totalBookedSeats || 0)}/{toBengaliDigits(s.seatCapacity)}
+                    </td>
+                    <td style={{ ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: rowFg }}>
+                      {formatTaka(fares.seatCol)}
+                    </td>
+                    <td style={{ ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: rowFg }}>
+                      {formatTaka(fares.cargoCol)}
+                    </td>
+                    <td style={{ ...cellStyle, textAlign: 'right', fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: rowFg }}>
+                      {formatTaka(fares.totalCol)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr style={{ backgroundColor: '#e2e8f0', fontWeight: 800 }}>
+                <td colSpan={9} style={{ ...cellStyle, padding: '8px 6px', textAlign: 'right', backgroundColor: '#e2e8f0' }}>
+                  ডাউন মোট ({toBengaliDigits(sortedDownTrips.length)} টি ট্রিপ):
+                </td>
+                <td style={{ ...cellStyle, padding: '8px 5px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                  {formatTaka(sortedDownTrips.reduce((sum, s) => sum + getScheduleFares(s).seatCol, 0))}
+                </td>
+                <td style={{ ...cellStyle, padding: '8px 5px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                  {formatTaka(sortedDownTrips.reduce((sum, s) => sum + getScheduleFares(s).cargoCol, 0))}
+                </td>
+                <td style={{ ...cellStyle, padding: '8px 5px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                  {formatTaka(sortedDownTrips.reduce((sum, s) => sum + getScheduleFares(s).totalCol, 0))}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       );
 
@@ -778,8 +904,8 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
           </div>
         )}
 
-        {renderDirectionRouteTable('২.১ আপ ট্রিপ রুটভিত্তিক তালিকা (সময় অনুযায়ী):', '#1e3a8a', upRouteGroups, 'print-up')}
-        {renderDirectionRouteTable('২.২ ডাউন / ফিরতি ট্রিপ রুটভিত্তিক তালিকা (সময় অনুযায়ী):', '#065f46', downRouteGroups, 'print-dn')}
+        {renderDirectionRouteTable('২.১ আপ ট্রিপ রুটভিত্তিক তালিকা (সময় অনুযায়ী):', '#0f172a', upRouteGroups, 'print-up')}
+        {renderFlatDownTable()}
 
         {filtered.length === 0 && (
           <div style={{ padding: '18px', textAlign: 'center', color: '#64748b', border: '1px solid #475569', fontWeight: 600 }}>
@@ -1157,7 +1283,6 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
           <div className="bg-[#1e3a8a] px-5 py-3 border-b border-[#1e40af] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-white">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#93c5fd] animate-pulse" />
                 <h3 className="text-sm font-black text-white flex items-center gap-2">
                   <span>ফিরতি বাকি — ঢাকায় আসা গাড়ি</span>
                   <span className="text-xs font-bold text-white bg-white/15 px-2 py-0.5 rounded-full">
@@ -1198,7 +1323,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       )}
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-700 border-r border-slate-200">
-                      <div className="font-semibold text-slate-800">{trip.routeName}</div>
+                      <div className="font-semibold text-slate-800">{stripRouteNumberPrefix(trip.routeName)}</div>
                       <div className="text-[10px] text-[#1d4ed8] font-mono font-bold">{trip.tripNo}</div>
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-700 border-r border-slate-200">
@@ -1216,7 +1341,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       <button
                         type="button"
                         onClick={() => handleOpenReturnModal(trip)}
-                        className="px-3.5 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl font-bold text-xs shadow-xs hover:shadow-md transition-all inline-flex items-center gap-1 cursor-pointer"
+                        className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none px-1 py-0.5 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer underline-offset-2 hover:underline"
                       >
                         <span>➔ ফিরতি ট্রিপ</span>
                       </button>
@@ -1331,7 +1456,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                         {toBengaliDigits(group.routeNumber)} নং রুট
                       </span>
                       <h4 className="font-bold text-sm tracking-wide">
-                        {group.routeName}
+                        {stripRouteNumberPrefix(group.routeName)}
                       </h4>
                     </div>
                     <div className="text-xs font-semibold flex items-center gap-2">
@@ -1362,7 +1487,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                           <th className="py-2.5 px-2.5 text-right">পদক্ষেপ</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200 font-medium">
+                      <tbody className="divide-y divide-slate-200 font-medium text-slate-950">
                         {group.trips.map((sch) => {
                           const booked = sch.totalBookedSeats || 0;
                           const effectiveCap = getEffectiveSeatCapacity(sch.seatCapacity, sch.hasEngineCoverSeats);
@@ -1370,54 +1495,54 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                           const fares = getScheduleFares(sch);
 
                           return (
-                            <tr key={sch.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-center font-mono font-bold text-[#1e3a8a]">
+                            <tr key={sch.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors text-slate-950">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-center font-mono font-bold text-slate-950">
                                 {toBengaliDigits(sch.serialInRoute)}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-900">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950">
                                 {sch.tripNo}
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200">
-                                <span className="font-bold text-[#1e3a8a] text-xs px-2 py-0.5 rounded bg-[#f8fafc] border border-slate-200 font-mono whitespace-nowrap">
+                                <span className="font-bold text-slate-950 text-xs px-2 py-0.5 rounded bg-[#f8fafc] border border-slate-200 font-mono whitespace-nowrap">
                                   {formatTime12Hour(sch.departureTime)}
                                 </span>
-                                <span className="text-[10px] text-slate-500 block font-normal mt-0.5">
+                                <span className="text-[10px] text-slate-600 block font-normal mt-0.5">
                                   {formatBengaliDate(sch.date)}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold text-slate-900">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold text-slate-950">
                                 <div>{sch.vehicleRegNo}</div>
-                                <span className="text-[10px] text-slate-500 font-normal">
+                                <span className="text-[10px] text-slate-600 font-normal">
                                   {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-700">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
                                 {sch.vehicleOwnerName || 'সাধারণ'}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-800">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
                                 <div>{sch.supervisor || 'অনির্ধারিত'}</div>
                                 {sch.supervisorPhone && (
-                                  <div className="text-[10px] text-slate-500">{sch.supervisorPhone}</div>
+                                  <div className="text-[10px] text-slate-600">{sch.supervisorPhone}</div>
                                 )}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-800">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
                                 {sch.driver || 'অনির্ধারিত'}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
-                                <div className="font-bold text-slate-800">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-center text-slate-950">
+                                <div className="font-bold text-slate-950">
                                   {toBengaliDigits(booked)}/{toBengaliDigits(effectiveCap)}
                                 </div>
-                                <div className="text-[10px] text-slate-500 font-semibold">
+                                <div className="text-[10px] text-slate-600 font-semibold">
                                   {toBengaliDigits(percent)}% পূর্ণ
                                 </div>
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold text-[#1e3a8a] tabular-nums whitespace-nowrap">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold text-slate-950 tabular-nums whitespace-nowrap">
                                 {formatTaka(fares.seatCol)}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold text-[#1e3a8a] tabular-nums whitespace-nowrap">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold text-slate-950 tabular-nums whitespace-nowrap">
                                 {formatTaka(fares.cargoCol)}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-black text-[#1d4ed8] tabular-nums whitespace-nowrap">
+                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-black text-slate-950 tabular-nums whitespace-nowrap">
                                 {formatTaka(fares.totalCol)}
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
@@ -1425,7 +1550,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                                   <button
                                     type="button"
                                     onClick={() => handleOpenReturnModal(sch)}
-                                    className="px-2.5 py-1 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                    className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-extrabold cursor-pointer inline-flex items-center gap-1 hover:underline"
                                   >
                                     <span>➔ ফিরতি ট্রিপ</span>
                                   </button>
@@ -1453,7 +1578,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      if (onSelectTripForBooking) onSelectTripForBooking(sch.id);
+                                      if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
                                     }}
                                     className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
                                   >
@@ -1514,15 +1639,27 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
               );
             };
 
+            const flatDownTotals = sortedDownTrips.reduce(
+              (acc, sch) => {
+                const fares = getScheduleFares(sch);
+                acc.seats += sch.totalBookedSeats || 0;
+                acc.seatCol += fares.seatCol;
+                acc.cargoCol += fares.cargoCol;
+                acc.totalCol += fares.totalCol;
+                return acc;
+              },
+              { seats: 0, seatCol: 0, cargoCol: 0, totalCol: 0 }
+            );
+
             return (
               <>
-                {/* 1. UP Trips List */}
+                {/* 1. UP Trips List (Grouped by Route, crisp Black text) */}
                 {(directionTab === 'ALL' || directionTab === 'UP') && (
                   <div>
                     <div className="flex items-center justify-between pb-2.5 mb-4 border-b-2 border-[#1e3a8a]">
                       <div className="flex items-center gap-2.5">
                         <span className="w-3.5 h-3.5 rounded-full bg-[#1e3a8a] shadow-xs" />
-                        <h3 className="text-base sm:text-lg font-black text-[#1e3a8a] tracking-tight">
+                        <h3 className="text-base sm:text-lg font-black text-slate-950 tracking-tight">
                           ১. আপ ট্রিপ পূর্ণাঙ্গ তালিকা
                         </h3>
                         <span className="px-3 py-0.5 rounded-full text-xs font-black bg-[#1e3a8a] text-white">
@@ -1544,30 +1681,200 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                   </div>
                 )}
 
-                {/* 2. DOWN Trips List */}
+                {/* 2. DOWN Trips List (Single flat chronological table, NO route grouping, Top 1/2/3 proximity colors) */}
                 {(directionTab === 'ALL' || directionTab === 'DOWN') && (
                   <div className="pt-2">
-                    <div className="flex items-center justify-between pb-2.5 mb-4 border-b-2 border-[#1d4ed8]">
+                    <div className="flex items-center justify-between pb-2.5 mb-4 border-b-2 border-[#16a34a]">
                       <div className="flex items-center gap-2.5">
-                        <span className="w-3.5 h-3.5 rounded-full bg-[#1d4ed8] shadow-xs" />
-                        <h3 className="text-base sm:text-lg font-black text-[#1e3a8a] tracking-tight">
-                          ২. ডাউন ট্রিপ পূর্ণাঙ্গ তালিকা
+                        <span className="w-3.5 h-3.5 rounded-full bg-[#16a34a] shadow-xs" />
+                        <h3 className="text-base sm:text-lg font-black text-[#15803d] tracking-tight">
+                          ২. ডাউন ট্রিপ পূর্ণাঙ্গ তালিকা (সময়ানুক্রমিক সিরিয়াল)
                         </h3>
-                        <span className="px-3 py-0.5 rounded-full text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]">
-                          {toBengaliDigits(downTrips.length)} টি ট্রিপ
+                        <span className="px-3 py-0.5 rounded-full text-xs font-black bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0]">
+                          {toBengaliDigits(sortedDownTrips.length)} টি ট্রিপ
                         </span>
                       </div>
                       <span className="text-xs text-slate-500 font-semibold hidden sm:inline">
-                        রুট অনুযায়ী ১ নং, ২ নং ও ছাড়ার সময় অনুযায়ী ক্রমানুসারে (১, ২, ৩...)
+                        রুট নির্বিশেষে ছাড়ার সময় অনুযায়ী সিরিয়াল (শীর্ষ ৩টি আসন্ন ট্রিপ হাইলাইট)
                       </span>
                     </div>
 
-                    {downRouteGroups.length === 0 ? (
+                    {sortedDownTrips.length === 0 ? (
                       <div className="py-10 text-center text-xs text-slate-400 bg-white rounded-2xl border border-slate-200">
                         কোনো ডাউন ট্রিপ শিডিউল পাওয়া যায়নি।
                       </div>
                     ) : (
-                      downRouteGroups.map((group) => renderRouteTable(group, 'DOWN'))
+                      <div className="mb-6 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="bg-[#1d4ed8] border-b border-[#1e40af] text-white font-bold uppercase text-[11px]">
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-center w-12">সিরিয়াল</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">রুট</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">ট্রিপ নং</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">ছাড়ার সময়</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">গাড়ি নম্বর</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">মালিকের নাম</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">সুপারভাইজার</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60">ড্রাইভার</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-center">সিট বুকিং</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-right">সিট ভাড়া</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-right">মালের ভাড়া</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-right font-black">মোট টাকা</th>
+                                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-center">সমন্বয়</th>
+                                <th className="py-2.5 px-2.5 text-right">পদক্ষেপ</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200 font-medium">
+                              {sortedDownTrips.map((sch, idx) => {
+                                const booked = sch.totalBookedSeats || 0;
+                                const effectiveCap = getEffectiveSeatCapacity(sch.seatCapacity, sch.hasEngineCoverSeats);
+                                const percent = effectiveCap > 0 ? Math.round((booked / effectiveCap) * 100) : 0;
+                                const fares = getScheduleFares(sch);
+                                const proximityRank = downProximityMap.get(sch.id);
+                                const rowClass =
+                                  proximityRank === 1
+                                    ? 'bg-[#fef2f2] text-[#dc2626] font-bold hover:bg-[#fee2e2]'
+                                    : proximityRank === 2
+                                    ? 'bg-[#fff7ed] text-[#ea580c] font-bold hover:bg-[#ffedd5]'
+                                    : proximityRank === 3
+                                    ? 'bg-[#fffbeb] text-[#d97706] font-bold hover:bg-[#fef3c7]'
+                                    : 'odd:bg-white even:bg-[#f1f5f9] text-[#15803d] hover:bg-[#f0fdf4]';
+
+                                return (
+                                  <tr key={sch.id} className={`transition-colors ${rowClass}`}>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 text-center font-mono font-bold">
+                                      {toBengaliDigits(idx + 1)}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold whitespace-nowrap">
+                                      {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 font-mono font-bold">
+                                      {sch.tripNo}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200">
+                                      <span className="font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-current/20 font-mono whitespace-nowrap">
+                                        {formatTime12Hour(sch.departureTime)}
+                                      </span>
+                                      {proximityRank && (
+                                        <span className="text-[10px] font-extrabold block mt-0.5">
+                                          আসন্ন #{toBengaliDigits(proximityRank)}
+                                        </span>
+                                      )}
+                                      <span className="text-[10px] opacity-80 block font-normal mt-0.5">
+                                        {formatBengaliDate(sch.date)}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold">
+                                      <div>{sch.vehicleRegNo}</div>
+                                      <span className="text-[10px] opacity-80 font-normal">
+                                        {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200">
+                                      {sch.vehicleOwnerName || 'সাধারণ'}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200">
+                                      <div>{sch.supervisor || 'অনির্ধারিত'}</div>
+                                      {sch.supervisorPhone && (
+                                        <div className="text-[10px] opacity-80">{sch.supervisorPhone}</div>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200">
+                                      {sch.driver || 'অনির্ধারিত'}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
+                                      <div className="font-bold">
+                                        {toBengaliDigits(booked)}/{toBengaliDigits(effectiveCap)}
+                                      </div>
+                                      <div className="text-[10px] opacity-80 font-semibold">
+                                        {toBengaliDigits(percent)}% পূর্ণ
+                                      </div>
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold tabular-nums whitespace-nowrap">
+                                      {formatTaka(fares.seatCol)}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold tabular-nums whitespace-nowrap">
+                                      {formatTaka(fares.cargoCol)}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-black tabular-nums whitespace-nowrap">
+                                      {formatTaka(fares.totalCol)}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
+                                      {sch.linkedTripId ? (
+                                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80 border border-current/25 inline-flex items-center gap-1">
+                                          <ArrowRight className="w-3 h-3" />
+                                          <span>ফিরতি ডাউন</span>
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-white/80 border border-slate-200">
+                                          স্বতন্ত্র ডাউন
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-2.5 text-right">
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
+                                          }}
+                                          className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                        >
+                                          <Armchair className="w-3 h-3" />
+                                          <span>বুকিং</span>
+                                        </button>
+                                        {canManageTrips && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleOpenEdit(sch)}
+                                              className="p-1 text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
+                                              title="এডিট"
+                                            >
+                                              <Edit3 className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteTrip(sch)}
+                                              className="p-1 text-[#1e3a8a] hover:bg-[#1e3a8a] hover:text-white rounded transition-colors cursor-pointer"
+                                              title="মুছে ফেলুন"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                            <tfoot className="bg-[#eff6ff] border-t-2 border-[#bfdbfe] font-black text-xs text-[#1e3a8a]">
+                              <tr>
+                                <td colSpan={8} className="py-2 px-3 border-r border-[#bfdbfe] text-right">
+                                  ডাউন সর্বমোট ({toBengaliDigits(sortedDownTrips.length)} টি ট্রিপ):
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-[#bfdbfe] text-center tabular-nums">
+                                  {toBengaliDigits(flatDownTotals.seats)} সিট
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-[#bfdbfe] text-right text-[#1e3a8a] tabular-nums whitespace-nowrap">
+                                  {formatTaka(flatDownTotals.seatCol)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-[#bfdbfe] text-right text-[#1e3a8a] tabular-nums whitespace-nowrap">
+                                  {formatTaka(flatDownTotals.cargoCol)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-[#bfdbfe] text-right text-[#1d4ed8] tabular-nums whitespace-nowrap">
+                                  {formatTaka(flatDownTotals.totalCol)}
+                                </td>
+                                <td colSpan={2} className="py-2 px-2.5 text-center text-[10px] text-slate-600">
+                                  সিট + মাল = মোট
+                                </td>
+                              </tr>
+                            </tfoot>
+                          </table>
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}
@@ -1642,7 +1949,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500">রুট:</span>
                         <span className="font-semibold text-slate-700 truncate max-w-[190px]">
-                          {sch.routeName}
+                          {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
                         </span>
                       </div>
 
@@ -1683,13 +1990,12 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       {sch.direction === 'UP' && !sch.returnTripCreated && (
                         <div className="flex items-center justify-between p-2.5 bg-[#f8fafc] rounded-2xl border border-slate-200">
                           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1e3a8a]">
-                            <span className="w-2 h-2 rounded-full bg-[#1d4ed8] animate-pulse" />
                             <span>ফিরতি বাকি (ঢাকায় আসা)</span>
                           </div>
                           <button
                             type="button"
                             onClick={() => handleOpenReturnModal(sch)}
-                            className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-black shadow-xs cursor-pointer flex items-center gap-1 transition-all"
+                            className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-black cursor-pointer flex items-center gap-1 transition-colors hover:underline"
                           >
                             <span>➔ ফিরতি ট্রিপ</span>
                           </button>
@@ -1765,7 +2071,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       type="button"
                       onClick={() => {
                         if (onSelectTripForBooking) {
-                          onSelectTripForBooking(sch.id);
+                          onSelectTripForBooking(sch.id, sch.direction);
                         }
                       }}
                       className="flex-1 py-2 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-1 cursor-pointer"
@@ -1791,7 +2097,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                   ফিরতি ট্রিপ তৈরি (ডাউন ট্রিপ)
                 </h3>
                 <p className="text-[11px] text-[#dbeafe] mt-0.5 truncate">
-                  গাড়ি: <strong className="text-white font-mono">{returnModalTrip.vehicleRegNo}</strong> · আপ ট্রিপ: {returnModalTrip.tripNo} ({returnModalTrip.routeName})
+                  গাড়ি: <strong className="text-white font-mono">{returnModalTrip.vehicleRegNo}</strong> · আপ ট্রিপ: {returnModalTrip.tripNo} ({stripRouteNumberPrefix(returnModalTrip.routeName)})
                 </p>
               </div>
               <button
@@ -1831,7 +2137,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                             .filter((r) => r.status === 'active' && r.direction === 'DOWN')
                             .map((r) => (
                               <option key={r.id} value={r.id}>
-                                {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{r.name} {r.baseFare ? `(৳${toBengaliDigits(r.baseFare)})` : ''}
+                                {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{stripRouteNumberPrefix(r.name)} {r.baseFare ? `(৳${toBengaliDigits(r.baseFare)})` : ''}
                               </option>
                             ))}
                         </optgroup>
@@ -1842,7 +2148,7 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                             .filter((r) => r.status === 'active' && r.direction !== 'DOWN')
                             .map((r) => (
                               <option key={r.id} value={r.id}>
-                                {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{r.name} ({r.direction === 'UP' ? 'আপ' : r.direction})
+                                {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{stripRouteNumberPrefix(r.name)} ({r.direction === 'UP' ? 'আপ' : r.direction})
                               </option>
                             ))}
                         </optgroup>
@@ -2043,12 +2349,12 @@ export const DailySchedulesPage: React.FC<{ onSelectTripForBooking?: (tripId: st
                       onChange={(e) => setEditRouteId(e.target.value)}
                       className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8]"
                     >
-                      <option value="">বর্তমান রুট ({editingSchedule.routeName})</option>
+                      <option value="">বর্তমান রুট ({stripRouteNumberPrefix(editingSchedule.routeName)})</option>
                       {routesList
                         .filter((r) => r.status === 'active')
                         .map((r) => (
                           <option key={r.id} value={r.id}>
-                            {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{r.name} ({r.direction === 'UP' ? 'আপ' : 'ডাউন'})
+                            {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{stripRouteNumberPrefix(r.name)} ({r.direction === 'UP' ? 'আপ' : 'ডাউন'})
                           </option>
                         ))}
                     </select>

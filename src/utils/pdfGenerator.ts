@@ -2,15 +2,20 @@ import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import type { Booking, Schedule, SystemSettings } from '../types/index.ts';
 
+import { stripRouteNumberPrefix } from './routeSort.ts';
+
 /**
  * Cleanly combines UP and DOWN route names into a single sequential result route
  * Example: "মাদারীপুর - ঢাকা" + "ঢাকা - মাদারীপুর" => "মাদারীপুর - ঢাকা - মাদারীপুর"
  * Example: "কালকিনি - গুলিস্তান" + "কদমতলী - মাদারীপুর" => "কালকিনি - গুলিস্তান - কদমতলী - মাদারীপুর"
  */
 export function combineRouteNames(upRouteName?: string, downRouteName?: string): string {
-  if (!upRouteName && !downRouteName) return '-';
-  if (!upRouteName) return downRouteName || '-';
-  if (!downRouteName) return upRouteName || '-';
+  const cleanUp = stripRouteNumberPrefix(upRouteName);
+  const cleanDown = stripRouteNumberPrefix(downRouteName);
+
+  if (!cleanUp && !cleanDown) return '-';
+  if (!cleanUp) return cleanDown || '-';
+  if (!cleanDown) return cleanUp || '-';
 
   const parseStops = (r: string) =>
     r
@@ -18,11 +23,11 @@ export function combineRouteNames(upRouteName?: string, downRouteName?: string):
       .map((s) => s.trim())
       .filter(Boolean);
 
-  const upStops = parseStops(upRouteName);
-  const downStops = parseStops(downRouteName);
+  const upStops = parseStops(cleanUp);
+  const downStops = parseStops(cleanDown);
 
-  if (upStops.length === 0) return downRouteName;
-  if (downStops.length === 0) return upRouteName;
+  if (upStops.length === 0) return cleanDown;
+  if (downStops.length === 0) return cleanUp;
 
   const combined: string[] = [...upStops];
   for (let i = 0; i < downStops.length; i++) {
@@ -103,10 +108,11 @@ export function toBnDigits(num: number | string): string {
  * Shared standalone pure-HEX print/PDF stylesheet (zero Tailwind oklch/oklab rules so html2canvas never crashes)
  */
 function getIsolatedDocumentStyles(
-  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' = 'A4-landscape'
+  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = 'A4-landscape'
 ): { pageCss: string; containerWidth: string; cssText: string } {
   let pageCss = '';
   let containerWidth = '100%';
+  let wrapperPadding = '10px 12px';
 
   if (paperSize === '58mm') {
     pageCss = '@page { size: 58mm auto; margin: 0.5mm; }';
@@ -114,6 +120,10 @@ function getIsolatedDocumentStyles(
   } else if (paperSize === '80mm') {
     pageCss = '@page { size: 80mm auto; margin: 1mm; }';
     containerWidth = '74mm';
+  } else if (paperSize === 'legal-landscape') {
+    pageCss = '@page { size: legal landscape; margin: 3mm; }';
+    containerWidth = '100%';
+    wrapperPadding = '4px 6px';
   } else if (paperSize === 'A4-landscape') {
     pageCss = '@page { size: A4 landscape; margin: 5mm; }';
     containerWidth = '100%';
@@ -145,7 +155,7 @@ function getIsolatedDocumentStyles(
       width: ${containerWidth};
       max-width: 100%;
       margin: 0 auto;
-      padding: 10px 12px;
+      padding: ${wrapperPadding};
       background: #ffffff;
       color: #0f172a;
     }
@@ -412,21 +422,25 @@ export async function downloadElementAsPDF(
   elementId: string,
   fileName: string,
   orientation: 'portrait' | 'landscape' = 'portrait',
-  paperFormat: 'a4' | [number, number] = 'a4'
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
 ) {
   const element = document.getElementById(elementId);
   if (!element) {
     throw new Error(`Element #${elementId} not found for PDF export.`);
   }
 
-  const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' = Array.isArray(paperFormat)
+  const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = Array.isArray(paperFormat)
     ? '80mm'
+    : paperFormat === 'legal' && orientation === 'landscape'
+    ? 'legal-landscape'
     : orientation === 'landscape'
     ? 'A4-landscape'
     : 'A4';
 
   const targetWidth = Array.isArray(paperFormat)
     ? 320
+    : paperFormat === 'legal' && orientation === 'landscape'
+    ? 1680
     : orientation === 'landscape'
     ? 1440
     : 820;
@@ -498,7 +512,7 @@ export async function downloadElementAsPDF(
 
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
-    const margin = Array.isArray(paperFormat) ? 2 : 4;
+    const margin = Array.isArray(paperFormat) ? 2 : paperFormat === 'legal' ? 2.5 : 4;
     const printableWidth = pageWidth - margin * 2;
     const printableHeight = pageHeight - margin * 2;
 
@@ -558,7 +572,7 @@ export async function downloadTicketPDF(booking: Booking, companyName?: string) 
 export function openPrintWindow(
   htmlContent: string,
   title: string = 'প্রিন্ট ডকুমেন্ট',
-  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' = '58mm'
+  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = '58mm'
 ) {
   const existing = document.getElementById('zb-print-iframe');
   if (existing) {
@@ -570,7 +584,8 @@ export function openPrintWindow(
   iframe.style.position = 'fixed';
   iframe.style.left = '-10000px';
   iframe.style.top = '0';
-  iframe.style.width = paperSize === 'A4-landscape' ? '1440px' : '820px';
+  iframe.style.width =
+    paperSize === 'legal-landscape' ? '1680px' : paperSize === 'A4-landscape' ? '1440px' : '820px';
   iframe.style.height = '900px';
   iframe.style.border = 'none';
   document.body.appendChild(iframe);
@@ -619,7 +634,7 @@ export function openPrintWindow(
 export function printElementById(
   elementId: string,
   title: string = 'প্রিন্ট ডকুমেন্ট',
-  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' = 'A4-landscape'
+  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = 'A4-landscape'
 ) {
   const el = document.getElementById(elementId);
   if (el) {

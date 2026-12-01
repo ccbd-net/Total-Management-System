@@ -466,32 +466,82 @@ export const SettingsPage: React.FC = () => {
     setBrandError('');
     setBrandSuccess('');
 
-    if (!file.type.startsWith('image/')) {
+    const isImageFile =
+      file.type.startsWith('image/') ||
+      /\.(png|jpe?g|webp|gif|bmp|svg|avif|heic|ico)$/i.test(file.name);
+    if (!isImageFile) {
       setBrandError('অনুগ্রহ করে PNG, JPG অথবা WEBP ফরম্যাটের ছবি নির্বাচন করুন।');
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setBrandError('ছবির সাইজ ১০ মেগাবাইটের কম হতে হবে।');
+    if (file.size > 20 * 1024 * 1024) {
+      setBrandError('ছবির সাইজ ২০ মেগাবাইটের কম হতে হবে।');
       return;
     }
 
     setUploadingBrand(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
+
+    const submitDataUrl = async (dataUrl: string) => {
       try {
-        const dataUrl = String(reader.result || '');
         const res = await api.uploadBrandIcon(dataUrl);
         applyBrandVersionToDocument(res.version);
         await syncBrandAssetsFromServer(true);
+        await refreshUser().catch(() => {});
         setBrandSuccess(
-          'অ্যাপ আইকন, ফেবিকন ও লোগো সফলভাবে আপডেট হয়েছে! সকল মোবাইল ও ইনস্টল করা PWA অ্যাপে স্বয়ংক্রিয়ভাবে নতুন আইকন সিঙ্ক হবে।'
+          'কোম্পানি লোগো, অ্যাপ আইকন ও ফেবিকন সফলভাবে আপডেট হয়েছে! সকল মোবাইল ও ইনস্টল করা PWA অ্যাপে নতুন লোগো দেখা যাবে।'
         );
       } catch (err: any) {
         setBrandError(err?.message || 'আইকন ও লোগো আপলোড ব্যর্থ হয়েছে।');
       } finally {
         setUploadingBrand(false);
       }
+    };
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      if (!rawDataUrl) {
+        setBrandError('ছবি ফাইলটি পড়া যায়নি।');
+        setUploadingBrand(false);
+        return;
+      }
+
+      // Normalize & resize large mobile photos cleanly to max 1024x1024 PNG before upload
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const MAX_DIM = 1024;
+          let width = img.naturalWidth || img.width || 512;
+          let height = img.naturalHeight || img.height || 512;
+          if (width > MAX_DIM || height > MAX_DIM) {
+            if (width >= height) {
+              height = Math.max(1, Math.round((height * MAX_DIM) / width));
+              width = MAX_DIM;
+            } else {
+              width = Math.max(1, Math.round((width * MAX_DIM) / height));
+              height = MAX_DIM;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            const normalizedPng = canvas.toDataURL('image/png');
+            void submitDataUrl(normalizedPng);
+            return;
+          }
+        } catch {
+          // Fall back to raw data URL
+        }
+        void submitDataUrl(rawDataUrl);
+      };
+      img.onerror = () => {
+        // Fallback: let server sharp process the raw file if browser couldn't preview it
+        void submitDataUrl(rawDataUrl);
+      };
+      img.src = rawDataUrl;
     };
     reader.onerror = () => {
       setBrandError('ছবি ফাইলটি পড়া যায়নি।');
@@ -508,6 +558,7 @@ export const SettingsPage: React.FC = () => {
       const res = await api.resetBrandIcon();
       applyBrandVersionToDocument(res.version);
       await syncBrandAssetsFromServer(true);
+      await refreshUser().catch(() => {});
       setBrandSuccess('অ্যাপ আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে!');
     } catch (err: any) {
       setBrandError(err?.message || 'ডিফল্ট লোগো রিস্টোর করা যায়নি।');
@@ -767,7 +818,7 @@ export const SettingsPage: React.FC = () => {
                 <input
                   ref={brandFileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/*"
                   onChange={handleUploadBrandIcon}
                   disabled={uploadingBrand || resettingBrand}
                   className="hidden"

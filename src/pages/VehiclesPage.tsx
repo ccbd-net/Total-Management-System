@@ -1094,42 +1094,89 @@ export const VehiclesPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Shareholder Name Input */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    শেয়ারহোল্ডারের নাম *
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <User className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="text"
-                      value={ownerName ?? ''}
-                      onChange={(e) => setOwnerName(e.target.value)}
-                      placeholder="যেমন: কানন ভুইয়া"
-                      className="w-full pl-9 pr-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                      required
-                    />
+                {/* Shareholder Group Quick Selector & Name Input */}
+                <div className="p-3 rounded-xl bg-[#f8fafc] border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold text-slate-800">
+                      শেয়ারহোল্ডার গ্রুপ ও নাম *
+                    </label>
+                    {ownerStats.length > 0 && (
+                      <span className="text-[10px] font-bold text-[#1d4ed8]">
+                        মোট {toBengaliDigits(ownerStats.length)}টি গ্রুপ
+                      </span>
+                    )}
                   </div>
-                </div>
 
-                {/* Shareholder Mobile Number Input (Optional) */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    শেয়ারহোল্ডারের মোবাইল নম্বর <span className="text-slate-400 font-normal">(ঐচ্ছিক)</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <Phone className="w-4 h-4" />
+                  {ownerStats.length > 0 && (
+                    <div>
+                      <select
+                        value={
+                          ownerStats.some((o) => o.ownerName === ownerName.trim())
+                            ? ownerName.trim()
+                            : '__NEW__'
+                        }
+                        onChange={(e) => {
+                          const selectedName = e.target.value;
+                          if (selectedName === '__NEW__') {
+                            setOwnerName('');
+                            setOwnerPhone('');
+                          } else {
+                            const matched = ownerStats.find((o) => o.ownerName === selectedName);
+                            if (matched) {
+                              setOwnerName(matched.ownerName);
+                              setOwnerPhone(matched.ownerPhone || '');
+                            }
+                          }
+                        }}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                      >
+                        <option value="__NEW__">+ নতুন শেয়ারহোল্ডার গ্রুপ তৈরি করুন</option>
+                        {ownerStats.map((o) => (
+                          <option key={o.ownerName} value={o.ownerName}>
+                            {o.ownerName} ({toBengaliDigits(o.vehicles.length)} টি গাড়ি)
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                    <input
-                      type="tel"
-                      value={ownerPhone ?? ''}
-                      onChange={(e) => setOwnerPhone(e.target.value)}
-                      placeholder="যেমন: 01711-000000"
-                      className="w-full pl-9 pr-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold font-mono outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    />
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        শেয়ারহোল্ডারের নাম *
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <User className="w-3.5 h-3.5" />
+                        </div>
+                        <input
+                          type="text"
+                          value={ownerName ?? ''}
+                          onChange={(e) => setOwnerName(e.target.value)}
+                          placeholder="যেমন: কানন ভুইয়া"
+                          className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 font-bold outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        মোবাইল নম্বর <span className="text-slate-400 font-normal">(ঐচ্ছিক)</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Phone className="w-3.5 h-3.5" />
+                        </div>
+                        <input
+                          type="tel"
+                          value={ownerPhone ?? ''}
+                          onChange={(e) => setOwnerPhone(e.target.value)}
+                          placeholder="01711-000000"
+                          className="w-full pl-8 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-900 font-bold font-mono outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 

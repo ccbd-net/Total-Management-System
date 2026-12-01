@@ -1199,6 +1199,7 @@ export const api = {
     boardingPoint: string;
     destination: string;
     seatNumbers: string[];
+    grossSeatFare?: number;
     seatFare?: number;
     cargoFare?: number;
     manualFare?: number;

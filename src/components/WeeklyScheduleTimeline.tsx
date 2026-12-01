@@ -43,7 +43,7 @@ interface WeeklyScheduleTimelineProps {
       updateReason?: string;
     }
   ) => Promise<void>;
-  onSelectTripForBooking?: (tripId: string) => void;
+  onSelectTripForBooking?: (tripId: string, direction?: 'UP' | 'DOWN') => void;
 }
 
 const BN_DAYS_SHORT = ['রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র', 'শনি'];
@@ -460,7 +460,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                                     <div className="mt-2 pt-1.5 border-t border-slate-200 flex items-center justify-between gap-1">
                                       <button
                                         type="button"
-                                        onClick={() => onSelectTripForBooking && onSelectTripForBooking(sch.id)}
+                                        onClick={() => onSelectTripForBooking && onSelectTripForBooking(sch.id, sch.direction)}
                                         className="flex-1 py-1 px-1.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors"
                                         title="সিট বুকিং পেজে যান"
                                       >

@@ -6,7 +6,7 @@ import { PrinterSettingsModal } from '../components/PrinterSettingsModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { formatTaka, toBengaliDigits, formatBengaliDateTime, getTodayDhakaDate, formatTime12Hour } from '../utils/formatters.ts';
-import { getBookingFareParts } from '../utils/routeSort.ts';
+import { getBookingTicketPrintParts, stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import {
   Printer,
   Search,
@@ -172,7 +172,7 @@ export const TicketPrintPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {filteredBookings.map((b) => {
-                  const parts = getBookingFareParts(b);
+                  const parts = getBookingTicketPrintParts(b);
                   return (
                     <tr key={b.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
                       <td className="py-2.5 px-3 border-r border-slate-200">
@@ -193,7 +193,7 @@ export const TicketPrintPage: React.FC = () => {
 
                       <td className="py-2.5 px-3 border-r border-slate-200">
                         <div className="font-bold text-slate-800">{b.tripNo} ({formatTime12Hour(b.tripTime)})</div>
-                        <div className="text-[10px] text-slate-500 truncate max-w-[150px]">{b.routeName}</div>
+                        <div className="text-[10px] text-slate-500 truncate max-w-[150px]">{stripRouteNumberPrefix(b.routeName)}</div>
                       </td>
 
                       <td className="py-2.5 px-3 border-r border-slate-200">
@@ -227,7 +227,12 @@ export const TicketPrintPage: React.FC = () => {
                       </td>
 
                       <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums whitespace-nowrap">
-                        {formatTaka(parts.seatFare)}
+                        <div>{formatTaka(parts.grossSeatFare)}</div>
+                        {parts.commissionAmount > 0 && (
+                          <div className="text-[9.5px] font-semibold text-slate-500">
+                            নিট: {formatTaka(parts.netSeatFare)} (-{toBengaliDigits(parts.commissionPercent)}%)
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-2.5 px-3 text-right font-bold text-[#1e3a8a] border-r border-slate-200 tabular-nums whitespace-nowrap">
@@ -235,7 +240,12 @@ export const TicketPrintPage: React.FC = () => {
                       </td>
 
                       <td className="py-2.5 px-3 text-right font-black text-[#1d4ed8] border-r border-slate-200 text-xs sm:text-sm tabular-nums whitespace-nowrap">
-                        {formatTaka(parts.totalFare)}
+                        <div>{formatTaka(parts.grossTotalFare)}</div>
+                        {parts.commissionAmount > 0 && (
+                          <div className="text-[9.5px] font-bold text-slate-600">
+                            জমা: {formatTaka(parts.netTotalFare)}
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-2.5 px-3 text-center border-r border-slate-200">
@@ -270,16 +280,19 @@ export const TicketPrintPage: React.FC = () => {
                     সর্বমোট ({toBengaliDigits(filteredBookings.length)} টি ভাউচার):
                   </td>
                   <td className="py-2.5 px-3 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingFareParts(b).seatFare, 0))}
+                    {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).grossSeatFare, 0))}
                   </td>
                   <td className="py-2.5 px-3 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingFareParts(b).cargoFare, 0))}
+                    {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).cargoFare, 0))}
                   </td>
                   <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingFareParts(b).totalFare, 0))}
+                    <div>{formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).grossTotalFare, 0))}</div>
+                    <div className="text-[9.5px] font-bold text-slate-600">
+                      নিট জমা: {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).netTotalFare, 0))}
+                    </div>
                   </td>
                   <td colSpan={2} className="py-2.5 px-3 text-center text-[10px] text-slate-600">
-                    সিট + মাল = মোট
+                    প্রদানকৃত / নিট জমা
                   </td>
                 </tr>
               </tfoot>

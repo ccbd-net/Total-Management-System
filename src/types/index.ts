@@ -125,6 +125,8 @@ export interface Counter {
   address: string;
   phone: string;
   seatColor: string; // HEX color code
+  passengerFare?: number; // কাউন্টার অনুযায়ী যাত্রী ভাড়া (প্রতি সিট)
+  commissionPercent?: number; // কাউন্টার কমিশন (%)
   status: 'active' | 'inactive';
   createdAt: string;
 }
@@ -238,9 +240,13 @@ export interface Booking {
   seatNumbers: string[];
   totalSeats: number;
   farePerSeat: number;
-  seatFare?: number; // সিট বুকিং ভাড়া (ম্যানুয়াল)
+  grossSeatFare?: number; // যাত্রীর প্রদানকৃত সিট ভাড়া (কমিশন বাদ দেওয়ার আগে)
+  commissionPercent?: number; // কাউন্টার কমিশন (%)
+  commissionAmount?: number; // কর্তনকৃত কমিশন টাকা
+  seatFare?: number; // নিট সিট বুকিং ভাড়া (ডাটাবেইজ জমা)
   cargoFare?: number; // মালের ভাড়া (ম্যানুয়াল)
-  totalFare: number; // সিট ভাড়া + মালের ভাড়া
+  grossTotalFare?: number; // টিকিটে প্রদর্শিত যাত্রীর প্রদানকৃত মোট টাকা
+  totalFare: number; // নিট সিট ভাড়া + মালের ভাড়া (ডাটাবেইজ মোট)
   status: 'booked' | 'cancelled';
   bookedAt: string;
   printedCount: number;

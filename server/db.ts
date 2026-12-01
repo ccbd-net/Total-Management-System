@@ -917,9 +917,13 @@ class Database {
           ? parsedNum
           : undefined;
     }
-    if (data.name) route.name = data.name.trim();
     if (data.origin) route.origin = data.origin.trim();
     if (data.destination) route.destination = data.destination.trim();
+    if (data.name && data.name.trim()) {
+      route.name = data.name.trim();
+    } else if (data.origin || data.destination) {
+      route.name = `${route.origin} - ${route.destination}`;
+    }
     if (data.intermediateStops) route.intermediateStops = data.intermediateStops;
     if (data.direction) route.direction = data.direction;
     if (data.baseFare !== undefined) route.baseFare = data.baseFare;
@@ -930,7 +934,7 @@ class Database {
     this.data.schedules.forEach((s) => {
       if (s.routeId === id) {
         if (data.routeNumber !== undefined) s.routeNumber = route.routeNumber;
-        if (data.name) s.routeName = route.name;
+        s.routeName = route.name;
         if (data.baseFare !== undefined) s.vehicleRent = route.baseFare || 0;
       }
     });
@@ -1387,7 +1391,7 @@ class Database {
     return entry;
   }
 
-  // ATOMIC SEAT BOOKING with Race-Condition Protection & Optional Cargo Fare
+  // ATOMIC SEAT BOOKING with Race-Condition Protection & Counter Commission Calculation
   public atomicBookSeats(params: {
     scheduleId: string;
     counterId: string;
@@ -1398,6 +1402,7 @@ class Database {
     boardingPoint: string;
     destination: string;
     seatNumbers: string[];
+    grossSeatFare?: number;
     seatFare?: number;
     cargoFare?: number;
     customTotalFare?: number;
@@ -1455,27 +1460,60 @@ class Database {
       throw new Error('কাউন্টার সনাক্ত করা যায়নি!');
     }
 
-    // 4. Calculate Seat Fare + Cargo Fare = Total Fare (Supports manual fare & cargo-only)
-    let seatFare = 0;
+    // 4. Calculate Gross Passenger Payment, Counter Commission %, & Net Seat Fare (Database)
+    let grossSeatFare = 0;
     let farePerSeat = 0;
 
     if (seatList.length === 0) {
-      seatFare = 0;
+      grossSeatFare = 0;
       farePerSeat = 0;
-    } else if (params.seatFare !== undefined && params.seatFare !== null && !isNaN(Number(params.seatFare))) {
-      seatFare = Math.max(0, Number(params.seatFare));
-      farePerSeat = Math.round(seatFare / seatList.length);
-    } else if (params.customFarePerSeat !== undefined && params.customFarePerSeat !== null && !isNaN(Number(params.customFarePerSeat))) {
-      farePerSeat = Math.max(0, Number(params.customFarePerSeat));
-      seatFare = farePerSeat * seatList.length;
-    } else if (params.customTotalFare !== undefined && params.customTotalFare !== null && !isNaN(Number(params.customTotalFare))) {
-      seatFare = Math.max(0, Number(params.customTotalFare) - cargoFare);
-      farePerSeat = Math.round(seatFare / seatList.length);
+    } else if (
+      params.grossSeatFare !== undefined &&
+      params.grossSeatFare !== null &&
+      !isNaN(Number(params.grossSeatFare))
+    ) {
+      grossSeatFare = Math.max(0, Math.round(Number(params.grossSeatFare)));
+      farePerSeat = Math.round(grossSeatFare / seatList.length);
+    } else if (
+      params.seatFare !== undefined &&
+      params.seatFare !== null &&
+      !isNaN(Number(params.seatFare))
+    ) {
+      grossSeatFare = Math.max(0, Math.round(Number(params.seatFare)));
+      farePerSeat = Math.round(grossSeatFare / seatList.length);
+    } else if (
+      params.customFarePerSeat !== undefined &&
+      params.customFarePerSeat !== null &&
+      !isNaN(Number(params.customFarePerSeat))
+    ) {
+      farePerSeat = Math.max(0, Math.round(Number(params.customFarePerSeat)));
+      grossSeatFare = farePerSeat * seatList.length;
+    } else if (
+      params.customTotalFare !== undefined &&
+      params.customTotalFare !== null &&
+      !isNaN(Number(params.customTotalFare))
+    ) {
+      grossSeatFare = Math.max(0, Math.round(Number(params.customTotalFare) - cargoFare));
+      farePerSeat = Math.round(grossSeatFare / seatList.length);
     } else {
-      farePerSeat = schedule.fare || 0;
-      seatFare = farePerSeat * seatList.length;
+      const defaultRate =
+        counter.passengerFare !== undefined && Number(counter.passengerFare) > 0
+          ? Number(counter.passengerFare)
+          : (schedule.fare || 0);
+      farePerSeat = Math.max(0, Math.round(defaultRate));
+      grossSeatFare = farePerSeat * seatList.length;
     }
 
+    const commissionPercent =
+      seatList.length > 0
+        ? Math.min(100, Math.max(0, Number(counter.commissionPercent) || 0))
+        : 0;
+    const commissionAmount =
+      seatList.length > 0 && commissionPercent > 0
+        ? Math.round((grossSeatFare * commissionPercent) / 100)
+        : 0;
+    const seatFare = Math.max(0, grossSeatFare - commissionAmount);
+    const grossTotalFare = grossSeatFare + cargoFare;
     const totalFare = seatFare + cargoFare;
 
     // 5. Generate Ticket Number
@@ -1507,15 +1545,19 @@ class Database {
       seatNumbers: seatList,
       totalSeats: seatList.length,
       farePerSeat,
+      grossSeatFare,
+      commissionPercent,
+      commissionAmount,
       seatFare,
       cargoFare,
+      grossTotalFare,
       totalFare,
       status: 'booked',
       bookedAt: new Date().toISOString(),
       printedCount: 0,
     };
 
-    // 6. Commit booking and update schedule aggregate
+    // 6. Commit booking and update schedule aggregate with NET amount
     this.data.bookings.push(newBooking);
     schedule.totalBookedSeats = (schedule.totalBookedSeats || 0) + seatList.length;
     const prevSeatCollection =
@@ -1527,6 +1569,11 @@ class Database {
     schedule.totalCargoCollection = prevCargoCollection + cargoFare;
     schedule.totalCollection = schedule.totalSeatCollection + schedule.totalCargoCollection;
 
+    const commissionLogNote =
+      commissionAmount > 0
+        ? ` (যাত্রী: ৳${grossSeatFare}, কমিশন ${commissionPercent}%: -৳${commissionAmount}, নিট: ৳${seatFare})`
+        : '';
+
     this.logAudit({
       userId: params.bookedByUserId,
       userName: params.bookedByUserName,
@@ -1537,8 +1584,18 @@ class Database {
       tripIdAffected: schedule.id,
       details: `${counter.name} থেকে টিকিট নং ${ticketNo} (${
         seatList.length > 0 ? `সিট: ${seatList.join(', ')}` : 'মালামাল বুকিং'
-      }) বুক করা হয়েছে। সিট ভাড়া: ৳${seatFare}, মালের ভাড়া: ৳${cargoFare}, মোট: ৳${totalFare}`,
-      newValues: { ticketNo, seats: seatList, seatFare, cargoFare, totalFare },
+      }) বুক করা হয়েছে। সিট ভাড়া: ৳${seatFare}${commissionLogNote}, মালের ভাড়া: ৳${cargoFare}, নিট মোট: ৳${totalFare}`,
+      newValues: {
+        ticketNo,
+        seats: seatList,
+        grossSeatFare,
+        commissionPercent,
+        commissionAmount,
+        seatFare,
+        cargoFare,
+        grossTotalFare,
+        totalFare,
+      },
     });
 
     this.save();

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
 import type { Counter } from '../types/index.ts';
-import { toBengaliDigits, formatBengaliDateTime } from '../utils/formatters.ts';
+import { formatTaka, toBengaliDigits, formatBengaliDateTime } from '../utils/formatters.ts';
 import {
   Building2,
   Plus,
@@ -33,6 +33,8 @@ export const CountersPage: React.FC = () => {
   const [address, setAddress] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
   const [seatColor, setSeatColor] = useState<string>('#2563EB');
+  const [passengerFare, setPassengerFare] = useState<string>('');
+  const [commissionPercent, setCommissionPercent] = useState<string>('');
   const [counterType, setCounterType] = useState<'master_booking' | 'road_booking'>('road_booking');
   const [tripDirection, setTripDirection] = useState<'UP' | 'DOWN'>('UP');
   const [directionFilter, setDirectionFilter] = useState<'ALL' | 'UP' | 'DOWN'>('ALL');
@@ -77,6 +79,8 @@ export const CountersPage: React.FC = () => {
     setCode('');
     setAddress('');
     setPhone('');
+    setPassengerFare('');
+    setCommissionPercent('');
     setCounterType('road_booking');
     setTripDirection('UP');
     // Pick an unused preset color if available
@@ -94,6 +98,10 @@ export const CountersPage: React.FC = () => {
     setCode(c.code || '');
     setAddress(c.address || '');
     setPhone(c.phone || '');
+    setPassengerFare(c.passengerFare !== undefined && c.passengerFare > 0 ? String(c.passengerFare) : '');
+    setCommissionPercent(
+      c.commissionPercent !== undefined && c.commissionPercent > 0 ? String(c.commissionPercent) : ''
+    );
     setSeatColor(c.seatColor || '#2563EB');
     setCounterType(c.counterType || 'road_booking');
     setTripDirection(c.tripDirection === 'DOWN' ? 'DOWN' : 'UP');
@@ -107,6 +115,11 @@ export const CountersPage: React.FC = () => {
     setErrorMsg('');
     setSuccessMsg('');
 
+    const parsedPassengerFare = passengerFare.trim() ? Math.max(0, Math.round(Number(passengerFare) || 0)) : 0;
+    const parsedCommissionPercent = commissionPercent.trim()
+      ? Math.min(100, Math.max(0, Number(commissionPercent) || 0))
+      : 0;
+
     try {
       if (editingCounter) {
         await api.updateCounter(editingCounter.id, {
@@ -115,6 +128,8 @@ export const CountersPage: React.FC = () => {
           address,
           phone,
           seatColor,
+          passengerFare: parsedPassengerFare,
+          commissionPercent: parsedCommissionPercent,
           counterType,
           tripDirection,
           status,
@@ -127,6 +142,8 @@ export const CountersPage: React.FC = () => {
           address,
           phone,
           seatColor,
+          passengerFare: parsedPassengerFare,
+          commissionPercent: parsedCommissionPercent,
           counterType,
           tripDirection,
           companyId: activeCompanyId || user?.companyId,
@@ -352,6 +369,15 @@ export const CountersPage: React.FC = () => {
                       <span className="font-mono font-bold text-slate-800">{cnt.seatColor}</span>
                     </div>
                   </div>
+
+                  <div className="px-3 py-1.5 flex items-center justify-between bg-[#f1f5f9]">
+                    <span className="text-slate-700 font-semibold">
+                      যাত্রী ভাড়া: {cnt.passengerFare && cnt.passengerFare > 0 ? formatTaka(cnt.passengerFare) : 'নির্ধারিত নয়'}
+                    </span>
+                    <span className="font-bold text-[#1d4ed8]">
+                      কমিশন: {toBengaliDigits(cnt.commissionPercent || 0)}%
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -541,6 +567,40 @@ export const CountersPage: React.FC = () => {
                     className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                   />
                 </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      যাত্রী ভাড়া (৳ / সিট)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={passengerFare ?? ''}
+                      onChange={(e) => setPassengerFare(e.target.value)}
+                      placeholder="যেমন: ৫০০"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      কাউন্টার কমিশন (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      value={commissionPercent ?? ''}
+                      onChange={(e) => setCommissionPercent(e.target.value)}
+                      placeholder="যেমন: ১০"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500 -mt-1.5">
+                  টিকিটে যাত্রীর প্রদানকৃত ভাড়া দেখাবে এবং ডাটাবেইজ/হিসাবে কমিশন (%) বাদ দিয়ে নিট টাকা যুক্ত হবে।
+                </p>
 
                 {/* Unique Seat Color Selector */}
                 <div>

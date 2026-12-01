@@ -1,4 +1,5 @@
 import type { Schedule } from '../types/index.ts';
+import { getTodayDhakaDate, toBengaliDigits } from './formatters.ts';
 
 const BN_TO_EN_DIGITS: Record<string, string> = {
   '০': '0',
@@ -101,6 +102,115 @@ export function getBookingFareParts(b: {
     cargoFare,
     totalFare: seatFare + cargoFare,
   };
+}
+
+/**
+ * Resolves gross passenger-paid amounts vs net commission-deducted amounts for tickets & display.
+ */
+export function getBookingTicketPrintParts(b: {
+  seatFare?: number;
+  grossSeatFare?: number;
+  cargoFare?: number;
+  totalFare?: number;
+  grossTotalFare?: number;
+  commissionPercent?: number;
+  commissionAmount?: number;
+}): {
+  grossSeatFare: number;
+  netSeatFare: number;
+  cargoFare: number;
+  grossTotalFare: number;
+  netTotalFare: number;
+  commissionPercent: number;
+  commissionAmount: number;
+} {
+  const base = getBookingFareParts(b);
+  const commissionPercent = Math.max(0, Math.min(100, Number(b.commissionPercent) || 0));
+  const commissionAmount = Math.max(0, Number(b.commissionAmount) || 0);
+  const grossSeatFare =
+    b.grossSeatFare !== undefined && b.grossSeatFare !== null && !isNaN(Number(b.grossSeatFare))
+      ? Math.max(0, Number(b.grossSeatFare))
+      : base.seatFare + commissionAmount;
+  const grossTotalFare =
+    b.grossTotalFare !== undefined && b.grossTotalFare !== null && !isNaN(Number(b.grossTotalFare))
+      ? Math.max(0, Number(b.grossTotalFare))
+      : grossSeatFare + base.cargoFare;
+
+  return {
+    grossSeatFare,
+    netSeatFare: base.seatFare,
+    cargoFare: base.cargoFare,
+    grossTotalFare,
+    netTotalFare: base.totalFare,
+    commissionPercent,
+    commissionAmount,
+  };
+}
+
+/**
+ * Strips redundant route number prefixes such as "রুট নং - ১ - " or "১ নং রুট — " from route strings.
+ */
+export function stripRouteNumberPrefix(routeName?: string): string {
+  if (!routeName) return '';
+  let cleaned = routeName.trim();
+  const prefixPatterns = [
+    /^(?:রুট\s*(?:নং|নম্বর|no\.?)?\s*[-:.#]?\s*[০-৯0-9]+\s*[-–—:.]*\s*)/i,
+    /^(?:[০-৯0-9]+\s*(?:নং|নম্বর)\s*রুট\s*[-–—:.]*\s*)/i,
+    /^(?:route\s*(?:no\.?|#)?\s*[-:.]?\s*[০-৯0-9]+\s*[-–—:.]*\s*)/i,
+    /^(?:#\s*[০-৯0-9]+\s*[-–—:.]*\s*)/i,
+  ];
+  for (const pat of prefixPatterns) {
+    cleaned = cleaned.replace(pat, '').trim();
+  }
+  return cleaned || routeName.trim();
+}
+
+/**
+ * Formats compact route label using route number + clean origin/destination without duplicate title text.
+ */
+export function formatCompactRouteDisplay(routeNumber?: number, routeName?: string): string {
+  const cleanName = stripRouteNumberPrefix(routeName);
+  const num = resolveRouteNumber(routeNumber, routeName);
+  if (num !== Number.MAX_SAFE_INTEGER) {
+    const bnNum = toBengaliDigits(num);
+    return cleanName ? `#${bnNum} (${cleanName})` : `রুট #${bnNum}`;
+  }
+  return cleanName || 'অনির্ধারিত রুট';
+}
+
+export function getNowDhakaMinutes(): number {
+  const now = new Date();
+  const dhaka = new Date(now.getTime() + 6 * 3600 * 1000);
+  return dhaka.getUTCHours() * 60 + dhaka.getUTCMinutes();
+}
+
+/**
+ * Returns a map from schedule.id -> 1 | 2 | 3 for the 1st, 2nd, 3rd soonest upcoming DOWN departures
+ * relative to current Asia/Dhaka date and time.
+ */
+export function getDownTripProximityRankMap(trips: Schedule[]): Map<string, 1 | 2 | 3> {
+  const todayDhaka = getTodayDhakaDate();
+  const nowMins = getNowDhakaMinutes();
+
+  const upcomingDown = trips
+    .filter((t) => {
+      if (t.direction !== 'DOWN' || t.status === 'cancelled') return false;
+      if (t.date > todayDhaka) return true;
+      if (t.date === todayDhaka) {
+        return parseDepartureTimeToMinutes(t.departureTime) >= nowMins;
+      }
+      return false;
+    })
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return parseDepartureTimeToMinutes(a.departureTime) - parseDepartureTimeToMinutes(b.departureTime);
+    });
+
+  const rankMap = new Map<string, 1 | 2 | 3>();
+  upcomingDown.slice(0, 3).forEach((t, idx) => {
+    rankMap.set(t.id, (idx + 1) as 1 | 2 | 3);
+  });
+  return rankMap;
 }
 
 /**

@@ -30,6 +30,8 @@ import {
   UserPlus,
   Briefcase,
   Truck,
+  ArrowUpCircle,
+  ArrowDownCircle,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -52,6 +54,8 @@ export type NavTab =
 interface SidebarProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  bookingDirection?: 'UP' | 'DOWN';
+  onSelectBookingDirection?: (direction: 'UP' | 'DOWN') => void;
   usersSubTab?: 'users' | 'supervisors' | 'drivers';
   onSelectUsersSubTab?: (subTab: 'users' | 'supervisors' | 'drivers') => void;
   isOpen: boolean;
@@ -61,12 +65,15 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
+  bookingDirection = 'UP',
+  onSelectBookingDirection,
   usersSubTab = 'users',
   onSelectUsersSubTab,
   isOpen,
   onCloseMobile,
 }) => {
   const [usersTreeOpen, setUsersTreeOpen] = useState<boolean>(currentTab === 'users');
+  const [bookingTreeOpen, setBookingTreeOpen] = useState<boolean>(currentTab === 'seat_booking');
   const brandLogoUrl = useBrandLogoUrl();
   const {
     user,
@@ -343,6 +350,96 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     const Icon = item.icon;
                     const isActive = currentTab === item.id;
 
+                    if (item.id === 'seat_booking') {
+                      const bookingSubItems: Array<{
+                        dir: 'UP' | 'DOWN';
+                        label: string;
+                        icon: React.ElementType;
+                      }> = [
+                        { dir: 'UP', label: 'আপ ট্রিপ সিট বুকিং', icon: ArrowUpCircle },
+                        { dir: 'DOWN', label: 'ডাউন ট্রিপ সিট বুকিং', icon: ArrowDownCircle },
+                      ];
+                      return (
+                        <div key={item.id} className="space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBookingTreeOpen((prev) => !prev);
+                              if (currentTab !== 'seat_booking') {
+                                setBookingTreeOpen(true);
+                                onSelectTab('seat_booking');
+                              }
+                            }}
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[11.5px] transition-colors cursor-pointer ${
+                              isActive
+                                ? 'bg-white/15 text-white font-bold border border-white/25 shadow-2xs'
+                                : 'text-[#dbeafe] font-medium hover:bg-white/10 hover:text-white border border-transparent'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  isActive ? 'text-white' : 'text-[#bfdbfe]'
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {item.badge && (
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${
+                                    isActive
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-[#1e40af] text-[#dbeafe] border border-white/15'
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                              )}
+                              {bookingTreeOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 text-[#dbeafe]" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 text-[#dbeafe]" />
+                              )}
+                            </div>
+                          </button>
+
+                          {bookingTreeOpen && (
+                            <div className="ml-4 pl-2.5 border-l border-white/25 space-y-0.5 py-0.5">
+                              {bookingSubItems.map((sub) => {
+                                const SubIcon = sub.icon;
+                                const isSubActive =
+                                  currentTab === 'seat_booking' && bookingDirection === sub.dir;
+                                return (
+                                  <button
+                                    key={sub.dir}
+                                    type="button"
+                                    onClick={() => {
+                                      onSelectBookingDirection?.(sub.dir);
+                                      onSelectTab('seat_booking');
+                                      onCloseMobile();
+                                    }}
+                                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] transition-colors cursor-pointer ${
+                                      isSubActive
+                                        ? 'bg-white text-[#1d4ed8] font-extrabold shadow-2xs'
+                                        : 'text-[#dbeafe] font-medium hover:bg-white/10 hover:text-white'
+                                    }`}
+                                  >
+                                    <SubIcon
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSubActive ? 'text-[#1d4ed8]' : 'text-[#bfdbfe]'
+                                      }`}
+                                    />
+                                    <span className="truncate">{sub.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
                     if (item.id === 'users') {
                       const subItems: Array<{
                         key: 'users' | 'supervisors' | 'drivers';
@@ -360,6 +457,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             onClick={() => {
                               setUsersTreeOpen((prev) => !prev);
                               if (currentTab !== 'users') {
+                                setUsersTreeOpen(true);
                                 onSelectTab('users');
                               }
                             }}

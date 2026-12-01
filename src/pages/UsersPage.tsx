@@ -450,13 +450,27 @@ export const UsersPage: React.FC<{
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Users className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            {activeTab === 'supervisors' ? (
+              <Briefcase className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            ) : activeTab === 'drivers' ? (
+              <Truck className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            ) : (
+              <Users className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            )}
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
-                ইউজার, সুপারভাইজার ও ড্রাইভার ব্যবস্থাপনা
+                {activeTab === 'supervisors'
+                  ? `সুপারভাইজার তালিকা ব্যবস্থাপনা (${toBengaliDigits(supervisors.length)} জন)`
+                  : activeTab === 'drivers'
+                  ? `ড্রাইভার তালিকা ব্যবস্থাপনা (${toBengaliDigits(drivers.length)} জন)`
+                  : `এড ইউজার ও অপারেটর ব্যবস্থাপনা (${toBengaliDigits(users.length)} জন)`}
               </h2>
               <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
-                লগইন অপারেটর, সুপারভাইজার ও ড্রাইভারদের তালিকা পরিচালনা
+                {activeTab === 'supervisors'
+                  ? 'কমা (,) দিয়ে দ্রুত সুপারভাইজারের নাম যুক্ত করুন ও ট্রিপ গণনা দেখুন'
+                  : activeTab === 'drivers'
+                  ? 'কমা (,) দিয়ে দ্রুত ড্রাইভারের নাম যুক্ত করুন ও ট্রিপ গণনা দেখুন'
+                  : 'কাউন্টার অপারেটর, চেকার, ফুয়েল ও ম্যানেজার অ্যাকাউন্ট তৈরি ও পরিচালনা'}
               </p>
             </div>
           </div>
@@ -505,47 +519,49 @@ export const UsersPage: React.FC<{
         </div>
       </div>
 
-      {/* Compact Excel Tabs */}
-      <div className="bg-[#1e3a8a] p-1.5 rounded-xl border border-[#1e40af] shadow-2xs flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={() => setActiveTab('users')}
-          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'users'
-              ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-              : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
-          }`}
-        >
-          <Shield className="w-3.5 h-3.5" />
-          <span>অপারেটর ({toBengaliDigits(users.length)})</span>
-        </button>
+      {/* Render internal tabs ONLY when not controlled externally by Sidebar tree */}
+      {!subTab && (
+        <div className="bg-[#1e3a8a] p-1.5 rounded-xl border border-[#1e40af] shadow-2xs flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('users')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'users'
+                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
+                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            <span>অপারেটর ({toBengaliDigits(users.length)})</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('supervisors')}
-          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'supervisors'
-              ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-              : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
-          }`}
-        >
-          <Briefcase className="w-3.5 h-3.5" />
-          <span>সুপারভাইজার ({toBengaliDigits(supervisors.length)})</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('supervisors')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'supervisors'
+                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
+                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+            }`}
+          >
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>সুপারভাইজার ({toBengaliDigits(supervisors.length)})</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('drivers')}
-          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'drivers'
-              ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-              : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
-          }`}
-        >
-          <Truck className="w-3.5 h-3.5" />
-          <span>ড্রাইভার ({toBengaliDigits(drivers.length)})</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('drivers')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'drivers'
+                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
+                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+            }`}
+          >
+            <Truck className="w-3.5 h-3.5" />
+            <span>ড্রাইভার ({toBengaliDigits(drivers.length)})</span>
+          </button>
+        </div>
+      )}
 
       {/* Messages */}
       {successMsg && (

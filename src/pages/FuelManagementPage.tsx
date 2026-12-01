@@ -15,6 +15,7 @@ import {
   downloadElementAsPDF,
   printElementById,
 } from '../utils/pdfGenerator.ts';
+import { stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import {
   buildOwnerWhatsAppMessage,
   buildWhatsAppUrl,
@@ -922,18 +923,18 @@ export const FuelManagementPage: React.FC = () => {
                   const diff = entry.fuelDifference;
                   const diffColor =
                     diff > 0
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
+                      ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
                       : diff < 0
-                      ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
-                      : 'bg-[#f8fafc] text-slate-800 border-slate-200';
+                      ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
+                      : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]';
                   const diffText = diff > 0 ? `+${diff}` : `${diff}`;
                   const costs = getFuelEntryCosts(entry);
                   const costDiffColor =
-                    costs.costDiff > 0
-                      ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
-                      : costs.costDiff < 0
-                      ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                      : 'bg-[#f8fafc] text-slate-800 border-slate-200';
+                    costs.costDiff < 0
+                      ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                      : costs.costDiff > 0
+                      ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
+                      : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]';
                   const vehOwner = ownerMapByReg.get(normalizeRegNo(entry.vehicleRegNo));
                   const ownerWaUrl = vehOwner?.ownerPhone
                     ? buildWhatsAppUrl(
@@ -952,7 +953,7 @@ export const FuelManagementPage: React.FC = () => {
                             fuelActualCost: costs.actualCost,
                             fuelCostDiff: costs.costDiff,
                             customLines: [
-                              `রুট: ${entry.route}`,
+                              `রুট: ${stripRouteNumberPrefix(entry.route)}`,
                               `মোট কিমি: ${toBengaliDigits(entry.totalKm)} কিমি`,
                               `নির্ধারিত ফুয়েল: ${toBengaliDigits(entry.expectedFuelLiters)} লি.`,
                               `প্রদানকৃত ফুয়েল: ${toBengaliDigits(entry.actualFuelLiters)} লি.`,
@@ -983,7 +984,7 @@ export const FuelManagementPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="p-2.5 font-semibold text-slate-800 border-r border-slate-200">
-                        {entry.route}
+                        {stripRouteNumberPrefix(entry.route)}
                       </td>
                       <td className="p-2.5 text-slate-700 border-r border-slate-200">{entry.supervisor}</td>
                       <td className="p-2.5 text-slate-700 border-r border-slate-200">{entry.driver}</td>
@@ -1067,11 +1068,33 @@ export const FuelManagementPage: React.FC = () => {
                   <td className="p-2.5 text-center font-mono text-[#1d4ed8] border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.actualLiters.toFixed(1))}</td>
                   <td className="p-2.5 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">{formatTaka(fuelTotals.expectedCost)}</td>
                   <td className="p-2.5 text-right font-mono text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">{formatTaka(fuelTotals.actualCost)}</td>
-                  <td className={`p-2.5 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe] ${fuelTotals.costDiff >= 0 ? 'text-[#1d4ed8]' : 'text-red-700'}`}>
+                  <td
+                    className={`p-2.5 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe] ${
+                      fuelTotals.costDiff < 0
+                        ? 'text-[#dc2626]'
+                        : fuelTotals.costDiff > 0
+                        ? 'text-[#16a34a]'
+                        : 'text-[#1d4ed8]'
+                    }`}
+                  >
                     {formatSignedFuelCostDiff(fuelTotals.costDiff)}
                   </td>
-                  <td colSpan={2} className="p-2.5 text-center text-[11px] text-[#1e3a8a]">
-                    নির্ধারিত - প্রদানকৃত = +/- মূল্য
+                  <td
+                    className={`p-2.5 text-center font-mono tabular-nums border-r border-[#bfdbfe] ${
+                      fuelTotals.actualLiters - fuelTotals.expectedLiters > 0
+                        ? 'text-[#dc2626]'
+                        : fuelTotals.actualLiters - fuelTotals.expectedLiters < 0
+                        ? 'text-[#16a34a]'
+                        : 'text-[#1d4ed8]'
+                    }`}
+                  >
+                    {toBengaliDigits(
+                      (fuelTotals.actualLiters - fuelTotals.expectedLiters > 0 ? '+' : '') +
+                        (fuelTotals.actualLiters - fuelTotals.expectedLiters).toFixed(1)
+                    )} লি.
+                  </td>
+                  <td className="p-2.5 text-center text-[11px] text-[#1e3a8a]">
+                    নির্ধারিত − প্রদানকৃত
                   </td>
                 </tr>
               </tfoot>
@@ -1219,7 +1242,7 @@ export const FuelManagementPage: React.FC = () => {
                       পূর্ণ রুট
                     </span>
                     <span className="font-extrabold text-slate-900 text-xs truncate block">
-                      {formRoute}
+                      {stripRouteNumberPrefix(formRoute)}
                     </span>
                   </div>
 
@@ -1300,11 +1323,11 @@ export const FuelManagementPage: React.FC = () => {
                     </span>
                     <span
                       className={`inline-block px-2 py-0.5 rounded-md text-xs font-mono font-bold border ${
-                        computedCostDifference > 0
-                          ? 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
-                          : computedCostDifference < 0
-                          ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                          : 'bg-white text-slate-800 border-slate-200'
+                        computedCostDifference < 0
+                          ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                          : computedCostDifference > 0
+                          ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
+                          : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
                       }`}
                     >
                       {formatSignedFuelCostDiff(computedCostDifference)}
@@ -1454,7 +1477,7 @@ export const FuelManagementPage: React.FC = () => {
                       {entry.vehicleRegNo}
                     </td>
                     <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 5px', lineHeight: 1.6, textAlign: 'left', fontWeight: 600 }}>
-                      {entry.route}
+                      {stripRouteNumberPrefix(entry.route)}
                     </td>
                     <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 5px', lineHeight: 1.6 }}>
                       {entry.supervisor}
@@ -1486,12 +1509,26 @@ export const FuelManagementPage: React.FC = () => {
                         textAlign: 'right',
                         fontWeight: 800,
                         fontVariantNumeric: 'tabular-nums',
-                        color: costs.costDiff > 0 ? '#065f46' : costs.costDiff < 0 ? '#b91c1c' : '#0f172a',
+                        color: costs.costDiff < 0 ? '#dc2626' : costs.costDiff > 0 ? '#16a34a' : '#1d4ed8',
                       }}
                     >
                       {formatSignedFuelCostDiff(costs.costDiff)}
                     </td>
-                    <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '7px 5px', lineHeight: 1.6 }}>
+                    <td
+                      style={{
+                        borderRight: '1px solid #475569',
+                        borderBottom: '1px solid #475569',
+                        padding: '7px 5px',
+                        lineHeight: 1.6,
+                        fontWeight: 800,
+                        color:
+                          entry.fuelDifference > 0
+                            ? '#dc2626'
+                            : entry.fuelDifference < 0
+                            ? '#16a34a'
+                            : '#1d4ed8',
+                      }}
+                    >
                       {toBengaliDigits(entry.fuelDifference > 0 ? `+${entry.fuelDifference}` : entry.fuelDifference)}
                     </td>
                   </tr>
@@ -1526,13 +1563,30 @@ export const FuelManagementPage: React.FC = () => {
                     lineHeight: 1.6,
                     textAlign: 'right',
                     fontVariantNumeric: 'tabular-nums',
-                    color: fuelTotals.costDiff > 0 ? '#065f46' : fuelTotals.costDiff < 0 ? '#b91c1c' : '#0f172a',
+                    color: fuelTotals.costDiff < 0 ? '#dc2626' : fuelTotals.costDiff > 0 ? '#16a34a' : '#1d4ed8',
                   }}
                 >
                   {formatSignedFuelCostDiff(fuelTotals.costDiff)}
                 </td>
-                <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '8px 5px', lineHeight: 1.6 }}>
-                  -
+                <td
+                  style={{
+                    borderRight: '1px solid #475569',
+                    borderBottom: '1px solid #475569',
+                    padding: '8px 5px',
+                    lineHeight: 1.6,
+                    fontWeight: 800,
+                    color:
+                      fuelTotals.actualLiters - fuelTotals.expectedLiters > 0
+                        ? '#dc2626'
+                        : fuelTotals.actualLiters - fuelTotals.expectedLiters < 0
+                        ? '#16a34a'
+                        : '#1d4ed8',
+                  }}
+                >
+                  {toBengaliDigits(
+                    (fuelTotals.actualLiters - fuelTotals.expectedLiters > 0 ? '+' : '') +
+                      (fuelTotals.actualLiters - fuelTotals.expectedLiters).toFixed(1)
+                  )}
                 </td>
               </tr>
             </tfoot>

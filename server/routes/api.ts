@@ -1056,7 +1056,7 @@ apiRouter.post(
   requireCompanyScope,
   requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    const { name, code, address, phone, seatColor, counterType, tripDirection } = req.body;
+    const { name, code, address, phone, seatColor, counterType, tripDirection, passengerFare, commissionPercent } = req.body;
     if (!name || !code || !seatColor) {
       return res.status(400).json({ error: 'কাউন্টারের নাম, কোড এবং সিট রঙ আবশ্যক।' });
     }
@@ -1064,6 +1064,14 @@ apiRouter.post(
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
     const cleanCode = code.trim().toUpperCase();
     const cleanColor = seatColor.trim().toUpperCase();
+    const parsedPassengerFare =
+      passengerFare !== undefined && passengerFare !== '' && passengerFare !== null && !isNaN(Number(passengerFare))
+        ? Math.max(0, Math.round(Number(passengerFare)))
+        : 0;
+    const parsedCommissionPercent =
+      commissionPercent !== undefined && commissionPercent !== '' && commissionPercent !== null && !isNaN(Number(commissionPercent))
+        ? Math.min(100, Math.max(0, Number(commissionPercent)))
+        : 0;
 
     // Check unique code within company
     const existingCode = db.getCounters(companyId).find((c) => c.code.toUpperCase() === cleanCode);
@@ -1094,6 +1102,8 @@ apiRouter.post(
       address: address?.trim() || '',
       phone: phone?.trim() || '',
       seatColor: cleanColor,
+      passengerFare: parsedPassengerFare,
+      commissionPercent: parsedCommissionPercent,
       status: 'active',
       createdAt: new Date().toISOString(),
     };
@@ -1123,10 +1133,15 @@ apiRouter.put(
   requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    const { name, code, address, phone, seatColor, status, counterType, tripDirection } = req.body;
+    const { name, code, address, phone, seatColor, status, counterType, tripDirection, passengerFare, commissionPercent } = req.body;
     const counter = db.getCounters().find((c) => c.id === id);
     if (!counter) {
       return res.status(404).json({ error: 'কাউন্টার পাওয়া যায়নি।' });
+    }
+
+    const activeCompany = getRequestCompanyId(req);
+    if (req.user?.role !== 'system_developer' && counter.companyId && activeCompany && counter.companyId !== activeCompany) {
+      return res.status(403).json({ error: 'অন্য কোম্পানির কাউন্টার সম্পাদনা করার অনুমতি নেই।' });
     }
 
     const companyId = counter.companyId;
@@ -1164,6 +1179,18 @@ apiRouter.put(
     if (name) counter.name = name.trim();
     if (address !== undefined) counter.address = address.trim();
     if (phone !== undefined) counter.phone = phone.trim();
+    if (passengerFare !== undefined) {
+      counter.passengerFare =
+        passengerFare !== '' && passengerFare !== null && !isNaN(Number(passengerFare))
+          ? Math.max(0, Math.round(Number(passengerFare)))
+          : 0;
+    }
+    if (commissionPercent !== undefined) {
+      counter.commissionPercent =
+        commissionPercent !== '' && commissionPercent !== null && !isNaN(Number(commissionPercent))
+          ? Math.min(100, Math.max(0, Number(commissionPercent)))
+          : 0;
+    }
     if (status) counter.status = status;
 
     db.save();
@@ -1190,6 +1217,17 @@ apiRouter.delete(
   requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
+      const existing = db.getCounters().find((c) => c.id === req.params.id);
+      const activeCompany = getRequestCompanyId(req);
+      if (
+        existing &&
+        req.user?.role !== 'system_developer' &&
+        existing.companyId &&
+        activeCompany &&
+        existing.companyId !== activeCompany
+      ) {
+        return res.status(403).json({ error: 'অন্য কোম্পানির কাউন্টার মুছে ফেলার অনুমতি নেই।' });
+      }
       const deleted = db.deleteCounter(req.params.id);
       db.logAudit({
         userId: req.user!.id,
@@ -2557,6 +2595,7 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
     boardingPoint,
     destination,
     seatNumbers,
+    grossSeatFare,
     seatFare,
     cargoFare,
     totalFare,
@@ -2583,6 +2622,11 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
 
   if (!effectiveCounterId) {
     return res.status(400).json({ error: 'বুকিংয়ের জন্য কাউন্টার নির্বাচন করুন।' });
+  }
+
+  let parsedGrossSeatFare: number | undefined = undefined;
+  if (grossSeatFare !== undefined && grossSeatFare !== '' && grossSeatFare !== null && !isNaN(Number(grossSeatFare))) {
+    parsedGrossSeatFare = Math.max(0, Number(grossSeatFare));
   }
 
   let parsedSeatFare: number | undefined = undefined;
@@ -2614,6 +2658,7 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
       boardingPoint: boardingPoint?.trim() || '',
       destination: destination?.trim() || '',
       seatNumbers: cleanSeats,
+      grossSeatFare: parsedGrossSeatFare,
       seatFare: parsedSeatFare,
       cargoFare: parsedCargoFare,
       customTotalFare,
@@ -3659,7 +3704,9 @@ apiRouter.post(
         return res.status(400).json({ error: 'অনুগ্রহ করে একটি বৈধ ছবি ফাইল নির্বাচন করুন।' });
       }
 
-      const match = imageDataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,(.+)$/i);
+      const match = imageDataUrl.match(
+        /^data:image\/(png|jpeg|jpg|webp|gif|avif|bmp|tiff|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,(.+)$/i
+      );
       if (!match) {
         return res.status(400).json({
           error: 'সাপোর্টেড ইমেজ ফরম্যাট (PNG, JPG, WEBP) আপলোড করুন।',
@@ -3667,29 +3714,40 @@ apiRouter.post(
       }
 
       const imgBuffer = Buffer.from(match[2], 'base64');
-      if (imgBuffer.length < 100 || imgBuffer.length > 10 * 1024 * 1024) {
-        return res.status(400).json({ error: 'ছবির সাইজ ১০ মেগাবাইটের মধ্যে হতে হবে।' });
+      if (imgBuffer.length < 50 || imgBuffer.length > 15 * 1024 * 1024) {
+        return res.status(400).json({ error: 'ছবির সাইজ ১৫ মেগাবাইটের মধ্যে হতে হবে।' });
       }
 
       await generateBrandAssetsFromBuffer(imgBuffer);
       const nextVersion = db.bumpBrandAssetVersion();
+      const nextLogoUrl = `/logo.png?v=${nextVersion}`;
+      const companyId = getRequestCompanyId(req);
+
+      if (companyId) {
+        try {
+          db.updateCompany(companyId, { logoUrl: nextLogoUrl });
+        } catch {
+          // Ignore if company lookup fails
+        }
+      }
+
       await db.syncBrandAssetsToSql();
 
       db.logAudit({
-        companyId: getRequestCompanyId(req),
+        companyId,
         userId: req.user!.id,
         userName: req.user!.name,
         role: req.user!.role,
         actionType: 'BRAND_ICON_UPLOAD',
         entityType: 'SYSTEM',
         entityId: 'brand-assets',
-        details: `অ্যাপ আইকন, ফেবিকন ও লোগো আপডেট করা হয়েছে (ভার্সন: ${nextVersion}) — সকল মোবাইল ও পিসিতে সিঙ্ক সচল।`,
+        details: `অ্যাপ আইকন, ফেবিকন ও কোম্পানি লোগো আপডেট করা হয়েছে (ভার্সন: ${nextVersion}) — সকল মোবাইল ও পিসিতে সিঙ্ক সচল।`,
       });
 
       res.json({
         success: true,
         version: nextVersion,
-        logoUrl: `/logo.png?v=${nextVersion}`,
+        logoUrl: nextLogoUrl,
       });
     } catch (err: any) {
       console.error('Brand upload error:', err);
@@ -3706,10 +3764,21 @@ apiRouter.post(
     try {
       await restoreDefaultBrandAssets();
       const nextVersion = db.bumpBrandAssetVersion();
+      const nextLogoUrl = `/logo.png?v=${nextVersion}`;
+      const companyId = getRequestCompanyId(req);
+
+      if (companyId) {
+        try {
+          db.updateCompany(companyId, { logoUrl: '' });
+        } catch {
+          // Ignore if company lookup fails
+        }
+      }
+
       await db.syncBrandAssetsToSql();
 
       db.logAudit({
-        companyId: getRequestCompanyId(req),
+        companyId,
         userId: req.user!.id,
         userName: req.user!.name,
         role: req.user!.role,
@@ -3722,7 +3791,7 @@ apiRouter.post(
       res.json({
         success: true,
         version: nextVersion,
-        logoUrl: `/logo.png?v=${nextVersion}`,
+        logoUrl: nextLogoUrl,
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'ডিফল্ট লোগো রিস্টোর ব্যর্থ হয়েছে।' });

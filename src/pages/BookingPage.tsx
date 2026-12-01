@@ -8,7 +8,15 @@ import { ThermalTicketModal } from '../components/ThermalTicketModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { formatTaka, toBengaliDigits, getTodayDhakaDate, formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
-import { groupSchedulesByRouteNumber, getBookingFareParts } from '../utils/routeSort.ts';
+import {
+  groupSchedulesByRouteNumber,
+  getBookingFareParts,
+  getBookingTicketPrintParts,
+  formatCompactRouteDisplay,
+  stripRouteNumberPrefix,
+  parseDepartureTimeToMinutes,
+  getDownTripProximityRankMap,
+} from '../utils/routeSort.ts';
 import { getEffectiveSeatCapacity, supportsEngineCover } from '../utils/seatPlan.ts';
 import {
   Armchair,
@@ -24,14 +32,23 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 
-export const BookingPage: React.FC = () => {
+export const BookingPage: React.FC<{
+  forcedDirection?: 'UP' | 'DOWN';
+  onDirectionChange?: (dir: 'UP' | 'DOWN') => void;
+  initialScheduleId?: string;
+}> = ({ forcedDirection, onDirectionChange, initialScheduleId }) => {
   const { user, isMasterAdmin, isModerator, isChecker, isFuelManager } = useAuth();
   const isReadOnlyViewer = isChecker || isFuelManager;
 
   const [date, setDate] = useState<string>(getTodayDhakaDate());
-  const [direction, setDirection] = useState<'UP' | 'DOWN'>('UP');
+  const [internalDirection, setInternalDirection] = useState<'UP' | 'DOWN'>(forcedDirection || 'UP');
+  const direction: 'UP' | 'DOWN' = forcedDirection || internalDirection;
+  const setDirection = (dir: 'UP' | 'DOWN') => {
+    setInternalDirection(dir);
+    onDirectionChange?.(dir);
+  };
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [selectedScheduleId, setSelectedScheduleId] = useState<string>('');
+  const [selectedScheduleId, setSelectedScheduleId] = useState<string>(initialScheduleId || '');
   const [currentSchedule, setCurrentSchedule] = useState<Schedule | null>(null);
   const [bookedSeats, setBookedSeats] = useState<Booking[]>([]);
   const [counters, setCounters] = useState<Counter[]>([]);
@@ -40,6 +57,7 @@ export const BookingPage: React.FC = () => {
   // Booking Form State
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
   const [manualFare, setManualFare] = useState<string>('');
+  const [isManualFareOverridden, setIsManualFareOverridden] = useState<boolean>(false);
   const [cargoFare, setCargoFare] = useState<string>('');
   const [passengerName, setPassengerName] = useState<string>('');
   const [passengerPhone, setPassengerPhone] = useState<string>('');
@@ -77,30 +95,86 @@ export const BookingPage: React.FC = () => {
 
   useEffect(() => {
     if (directionCounters.length > 0) {
-      const match = directionCounters.find((c) => c.id === selectedCounterId);
-      if (!match) {
-        setSelectedCounterId(directionCounters[0].id);
+      const userCounterMatch =
+        user?.counterId ? directionCounters.find((c) => c.id === user.counterId) : undefined;
+      const currentMatch = directionCounters.find((c) => c.id === selectedCounterId);
+      if (!currentMatch) {
+        setSelectedCounterId(userCounterMatch?.id || directionCounters[0].id);
       }
+    } else {
+      setSelectedCounterId('');
     }
-  }, [direction, counters]);
+  }, [direction, counters, user?.counterId]);
 
-  // Load schedules strictly for selected calendar date and direction
+  useEffect(() => {
+    if (initialScheduleId) {
+      setSelectedScheduleId(initialScheduleId);
+    }
+  }, [initialScheduleId]);
+
+  // Reset stale trip selection immediately when switching between UP and DOWN booking
+  useEffect(() => {
+    setSelectedSeats([]);
+    setManualFare('');
+    setIsManualFareOverridden(false);
+    setCargoFare('');
+    setErrorMsg('');
+    setSuccessMsg('');
+    setCurrentSchedule(null);
+    setBookedSeats([]);
+    if (!initialScheduleId) {
+      setSelectedScheduleId('');
+    }
+  }, [direction]);
+
+  // Load schedules strictly for selected calendar date and direction (excluding reconciled vehicles/trips)
   const fetchSchedules = async () => {
     setLoading(true);
     try {
-      const res = await api.getSchedules({ date, direction, exactDateOnly: true });
-      const exactMatches = (res.schedules || []).filter(
-        (s) => s.date === date && s.status !== 'cancelled'
-      );
-      const grouped = groupSchedulesByRouteNumber(exactMatches);
-      const orderedSchedules = grouped.flatMap((g) => g.trips);
+      const [res, reconRes] = await Promise.all([
+        api.getSchedules({ date, direction, exactDateOnly: true }),
+        api.getReconciliations(date).catch(() => ({ reconciliations: [] })),
+      ]);
+      const reconciliations = reconRes?.reconciliations || [];
+      const reconciledTripIds = new Set<string>();
+      const reconciledVehicleIds = new Set<string>();
+      const reconciledVehicleRegs = new Set<string>();
+      reconciliations.forEach((r) => {
+        if (r.upTripId) reconciledTripIds.add(r.upTripId);
+        if (r.downTripId) reconciledTripIds.add(r.downTripId);
+        if (r.vehicleId) reconciledVehicleIds.add(r.vehicleId);
+        if (r.vehicleRegNo) reconciledVehicleRegs.add(r.vehicleRegNo.trim().toUpperCase());
+      });
+
+      const exactMatches = (res.schedules || []).filter((s) => {
+        if (s.date !== date || s.direction !== direction || s.status === 'cancelled') return false;
+        if (s.reconciled) return false;
+        if (reconciledTripIds.has(s.id)) return false;
+        if (s.vehicleId && reconciledVehicleIds.has(s.vehicleId)) return false;
+        if (s.vehicleRegNo && reconciledVehicleRegs.has(s.vehicleRegNo.trim().toUpperCase())) return false;
+        return true;
+      });
+
+      const orderedSchedules =
+        direction === 'DOWN'
+          ? [...exactMatches].sort((a, b) => {
+              if (a.date !== b.date) return a.date.localeCompare(b.date);
+              return (
+                parseDepartureTimeToMinutes(a.departureTime) -
+                parseDepartureTimeToMinutes(b.departureTime)
+              );
+            })
+          : groupSchedulesByRouteNumber(exactMatches).flatMap((g) => g.trips);
 
       setSchedules(orderedSchedules);
       if (orderedSchedules.length > 0) {
-        const exists = orderedSchedules.some((s) => s.id === selectedScheduleId);
-        if (!exists) {
-          setSelectedScheduleId(orderedSchedules[0].id);
-        }
+        const preferredId =
+          initialScheduleId && orderedSchedules.some((s) => s.id === initialScheduleId)
+            ? initialScheduleId
+            : orderedSchedules.some((s) => s.id === selectedScheduleId)
+            ? selectedScheduleId
+            : orderedSchedules[0].id;
+        setSelectedScheduleId(preferredId);
       } else {
         setSelectedScheduleId('');
         setCurrentSchedule(null);
@@ -141,6 +215,7 @@ export const BookingPage: React.FC = () => {
       fetchScheduleDetails(selectedScheduleId);
       setSelectedSeats([]);
       setManualFare('');
+      setIsManualFareOverridden(false);
       setCargoFare('');
       setErrorMsg('');
       setSuccessMsg('');
@@ -154,7 +229,7 @@ export const BookingPage: React.FC = () => {
       setCheckerCounterInput(
         currentSchedule.checkerCounterSeats !== undefined
           ? String(currentSchedule.checkerCounterSeats)
-          : String(currentSchedule.totalBookedSeats || 0)
+          : ''
       );
       setCheckerRoadInput(
         currentSchedule.checkerRoadSeats !== undefined
@@ -169,7 +244,6 @@ export const BookingPage: React.FC = () => {
     currentSchedule?.id,
     currentSchedule?.checkerCounterSeats,
     currentSchedule?.checkerRoadSeats,
-    currentSchedule?.totalBookedSeats,
   ]);
 
   // Real-time synchronization across pages and tabs
@@ -192,9 +266,24 @@ export const BookingPage: React.FC = () => {
     });
   };
 
-  // Current counter color
+  // Current counter color, per-seat rate & commission calculation
   const activeCounter = counters.find((c) => c.id === selectedCounterId);
   const currentCounterColor = activeCounter?.seatColor || user?.counterColor || '#2563EB';
+  const perSeatRate =
+    activeCounter?.passengerFare && Number(activeCounter.passengerFare) > 0
+      ? Number(activeCounter.passengerFare)
+      : Number(currentSchedule?.fare || 0);
+  const multipliedRefFare =
+    selectedSeats.length > 0 && perSeatRate > 0 ? perSeatRate * selectedSeats.length : 0;
+
+  useEffect(() => {
+    if (selectedSeats.length === 0) {
+      setManualFare('');
+      setIsManualFareOverridden(false);
+    } else if (!isManualFareOverridden && perSeatRate > 0) {
+      setManualFare(String(perSeatRate * selectedSeats.length));
+    }
+  }, [selectedSeats.length, perSeatRate, selectedCounterId, currentSchedule?.id, isManualFareOverridden]);
 
   const parsedSeatFare =
     selectedSeats.length > 0 && manualFare.trim() !== '' && !isNaN(Number(manualFare))
@@ -202,9 +291,17 @@ export const BookingPage: React.FC = () => {
       : 0;
   const parsedCargoFare =
     cargoFare.trim() !== '' && !isNaN(Number(cargoFare)) ? Math.max(0, Number(cargoFare)) : 0;
-  const currentTotalFare = parsedSeatFare + parsedCargoFare;
+  const commissionPercent = Math.min(100, Math.max(0, Number(activeCounter?.commissionPercent) || 0));
+  const grossSeatFare = selectedSeats.length > 0 ? parsedSeatFare : 0;
+  const commissionAmount =
+    selectedSeats.length > 0 && commissionPercent > 0
+      ? Math.round((grossSeatFare * commissionPercent) / 100)
+      : 0;
+  const netSeatFare = Math.max(0, grossSeatFare - commissionAmount);
+  const passengerTotalFare = grossSeatFare + parsedCargoFare;
+  const currentTotalFare = netSeatFare + parsedCargoFare;
 
-  // Handle Submit Booking with Manual Seat Fare + Optional Cargo Fare
+  // Handle Submit Booking with Auto-Multiplied/Manual Seat Fare + Commission + Optional Cargo Fare
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentSchedule) {
@@ -221,7 +318,7 @@ export const BookingPage: React.FC = () => {
       selectedSeats.length > 0 &&
       (manualFare.trim() === '' || isNaN(Number(manualFare)) || Number(manualFare) < 0)
     ) {
-      setErrorMsg('অনুগ্রহ করে নির্বাচিত সিট বুকিংয়ের জন্য সিট ভাড়ার পরিমাণ ম্যানুয়ালী যুক্ত করুন!');
+      setErrorMsg('অনুগ্রহ করে নির্বাচিত সিট বুকিংয়ের জন্য সিট ভাড়ার পরিমাণ যুক্ত করুন!');
       return;
     }
 
@@ -238,16 +335,20 @@ export const BookingPage: React.FC = () => {
         boardingPoint: boardingPoint || activeCounter?.name || '',
         destination: destination || (currentSchedule.direction === 'UP' ? 'ঢাকা' : 'মাদারীপুর'),
         seatNumbers: selectedSeats,
-        seatFare: selectedSeats.length > 0 ? parsedSeatFare : 0,
+        grossSeatFare: selectedSeats.length > 0 ? grossSeatFare : 0,
+        seatFare: selectedSeats.length > 0 ? netSeatFare : 0,
         cargoFare: parsedCargoFare,
         totalFare: currentTotalFare,
+        farePerSeat: selectedSeats.length > 0 && perSeatRate > 0 ? perSeatRate : undefined,
       });
 
       setSuccessMsg(
         selectedSeats.length > 0
-          ? `সিট (${selectedSeats.join(', ')}) — সিট ভাড়া ${formatTaka(parsedSeatFare)}${
-              parsedCargoFare > 0 ? ` + মালের ভাড়া ${formatTaka(parsedCargoFare)}` : ''
-            } = মোট ${formatTaka(currentTotalFare)} সফলভাবে বুকিং সম্পন্ন হয়েছে!`
+          ? `সিট (${selectedSeats.join(', ')}) — যাত্রী পরিশোধ ${formatTaka(passengerTotalFare)}${
+              commissionAmount > 0
+                ? ` (কমিশন ${toBengaliDigits(commissionPercent)}%: -${formatTaka(commissionAmount)}, নিট জমা ${formatTaka(currentTotalFare)})`
+                : ''
+            } সফলভাবে বুকিং সম্পন্ন হয়েছে!`
           : `মালামাল বুকিং — মালের ভাড়া ${formatTaka(parsedCargoFare)} সফলভাবে সংরক্ষণ করা হয়েছে!`
       );
       // Open thermal ticket modal immediately
@@ -256,6 +357,7 @@ export const BookingPage: React.FC = () => {
       // Clear form
       setSelectedSeats([]);
       setManualFare('');
+      setIsManualFareOverridden(false);
       setCargoFare('');
       setPassengerName('');
       setPassengerPhone('');
@@ -319,6 +421,8 @@ export const BookingPage: React.FC = () => {
 
   const todayDhaka = getTodayDhakaDate();
   const routeGroups = groupSchedulesByRouteNumber(schedules);
+  const downProximityMap =
+    direction === 'DOWN' ? getDownTripProximityRankMap(schedules) : new Map<string, 1 | 2 | 3>();
 
   return (
     <div className="space-y-3">
@@ -329,41 +433,51 @@ export const BookingPage: React.FC = () => {
             <Armchair className="w-4 h-4 shrink-0 text-[#93c5fd]" />
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate">
-                লাইভ বাস সিট বুকিং ও টিকিটিং শীট
+                {direction === 'UP'
+                  ? 'আপ ট্রিপ সিট বুকিং ও টিকিটিং শীট (মাদারীপুর ➜ ঢাকা)'
+                  : 'ডাউন ট্রিপ সিট বুকিং ও টিকিটিং শীট (ঢাকা ➜ মাদারীপুর)'}
               </h2>
               <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight">
-                ট্রিপ নির্বাচন করে ইন্টারঅ্যাক্টিভ ম্যাপ থেকে আসন বুকিং ও তাৎক্ষণিক প্রিন্ট করুন
+                {direction === 'UP'
+                  ? 'শুধুমাত্র আপ ট্রিপ ও আপ কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'
+                  : 'শুধুমাত্র ডাউন ট্রিপ ও ডাউন কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'}
               </p>
             </div>
           </div>
 
-          {/* Up / Down Tabs & Date */}
+          {/* Up / Down Tabs (only shown when not controlled by Sidebar tree) & Date */}
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {/* Direction Tabs */}
-            <div className="flex bg-[#1e40af] p-0.5 rounded-lg text-[11px] font-bold border border-white/20">
-              <button
-                type="button"
-                onClick={() => setDirection('UP')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  direction === 'UP'
-                    ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                    : 'text-[#dbeafe] hover:text-white'
-                }`}
-              >
-                আপ (মাদারীপুর ➜ ঢাকা)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDirection('DOWN')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  direction === 'DOWN'
-                    ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                    : 'text-[#dbeafe] hover:text-white'
-                }`}
-              >
-                ডাউন (ঢাকা ➜ মাদারীপুর)
-              </button>
-            </div>
+            {!forcedDirection && (
+              <div className="flex bg-[#1e40af] p-0.5 rounded-lg text-[11px] font-bold border border-white/20">
+                <button
+                  type="button"
+                  onClick={() => setDirection('UP')}
+                  className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    direction === 'UP'
+                      ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
+                      : 'text-[#dbeafe] hover:text-white'
+                  }`}
+                >
+                  আপ (মাদারীপুর ➜ ঢাকা)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDirection('DOWN')}
+                  className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                    direction === 'DOWN'
+                      ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
+                      : 'text-[#dbeafe] hover:text-white'
+                  }`}
+                >
+                  ডাউন (ঢাকা ➜ মাদারীপুর)
+                </button>
+              </div>
+            )}
+            {forcedDirection && (
+              <span className="px-2.5 py-1 rounded-lg bg-[#1e3a8a] border border-white/25 text-[11px] font-extrabold text-white whitespace-nowrap">
+                {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'}
+              </span>
+            )}
 
             {/* Date Selector */}
             <div className="flex items-center gap-1 bg-white/95 px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900">
@@ -399,7 +513,7 @@ export const BookingPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Excel-Sheet Style Trip Schedule Table (Grouped by Route 1/2/3 & Sorted by Time) */}
+        {/* Schedule List: UP grouped by Route, DOWN strictly chronological without route grouping */}
         <div className="p-2.5 sm:p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -409,14 +523,132 @@ export const BookingPage: React.FC = () => {
               </span>
             </div>
             <span className="text-[10px] text-slate-500">
-              রুট নং ও ছাড়ার সময় অনুযায়ী সাজানো · বুকিং করতে সারিতে ক্লিক করুন
+              {direction === 'DOWN'
+                ? 'ছাড়ার সময় অনুযায়ী ১, ২, ৩ ক্রমিক (আসন্ন ৩ ট্রিপ হাইলাইট) · বুকিং করতে সারিতে ক্লিক করুন'
+                : 'রুট নং ও ছাড়ার সময় অনুযায়ী সাজানো · বুকিং করতে সারিতে ক্লিক করুন'}
             </span>
           </div>
 
           {schedules.length === 0 ? (
             <div className="p-4 bg-[#f8fafc] rounded-xl text-center text-xs text-slate-600 border border-slate-200">
-              নির্বাচিত তারিখ ({formatBengaliDate(date)}) এ কোনো{' '}
-              {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} শিডিউল পাওয়া যায়নি। শিডিউল মেকার থেকে ট্রিপ যোগ করুন।
+              নির্বাচিত তারিখ ({formatBengaliDate(date)}) এ কোনো বুকিংযোগ্য{' '}
+              {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} পাওয়া যায়নি (সমন্বয়কৃত গাড়িগুলো এখান থেকে বাদ দেওয়া হয়েছে)।
+            </div>
+          ) : direction === 'DOWN' ? (
+            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+              <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-white bg-[#1e40af]">
+                <div className="flex items-center gap-2 font-bold">
+                  <span>ডাউন ট্রিপ সময়ানুক্রমিক সিরিয়াল তালিকা</span>
+                </div>
+                <span className="text-[10px] font-semibold text-white/90 tabular-nums">
+                  মোট {toBengaliDigits(schedules.length)} টি ট্রিপ
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead>
+                    <tr className="bg-[#1d4ed8] border-b border-[#1e40af] text-white font-bold text-[11px]">
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 text-center w-12">ক্রম</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">তারিখ</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">রুট</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">ট্রিপ নং</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">ছাড়ার সময়</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">গাড়ি নম্বর</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">সুপারভাইজার</th>
+                      <th className="py-2 px-2.5 border-r border-blue-600/60 text-center whitespace-nowrap">খালি আসন</th>
+                      <th className="py-2 px-2.5 text-center whitespace-nowrap">বুকিং সিলেক্ট</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {schedules.map((sch, idx) => {
+                      const isSelected = sch.id === selectedScheduleId;
+                      const bookedCount = sch.totalBookedSeats || 0;
+                      const effectiveCapacity = getEffectiveSeatCapacity(
+                        sch.seatCapacity,
+                        sch.hasEngineCoverSeats
+                      );
+                      const availableCount = effectiveCapacity - bookedCount;
+                      const proximityRank = downProximityMap.get(sch.id);
+                      const rowClass =
+                        proximityRank === 1
+                          ? isSelected
+                            ? 'bg-[#fee2e2] text-[#dc2626] font-bold ring-2 ring-inset ring-[#dc2626]'
+                            : 'bg-[#fef2f2] text-[#dc2626] font-bold hover:bg-[#fee2e2]'
+                          : proximityRank === 2
+                          ? isSelected
+                            ? 'bg-[#ffedd5] text-[#ea580c] font-bold ring-2 ring-inset ring-[#ea580c]'
+                            : 'bg-[#fff7ed] text-[#ea580c] font-bold hover:bg-[#ffedd5]'
+                          : proximityRank === 3
+                          ? isSelected
+                            ? 'bg-[#fef3c7] text-[#d97706] font-bold ring-2 ring-inset ring-[#d97706]'
+                            : 'bg-[#fffbeb] text-[#d97706] font-bold hover:bg-[#fef3c7]'
+                          : isSelected
+                          ? 'bg-[#dcfce7] text-[#15803d] font-bold ring-2 ring-inset ring-[#16a34a]'
+                          : 'odd:bg-white even:bg-[#f1f5f9] text-[#15803d] hover:bg-[#f0fdf4]';
+
+                      return (
+                        <tr
+                          key={sch.id}
+                          onClick={() => setSelectedScheduleId(sch.id)}
+                          className={`cursor-pointer transition-colors ${rowClass}`}
+                        >
+                          <td className="py-2 px-2.5 border-r border-slate-200 text-center font-bold tabular-nums">
+                            {toBengaliDigits(idx + 1)}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 whitespace-nowrap tabular-nums">
+                            {formatBengaliDate(sch.date)}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 font-semibold whitespace-nowrap">
+                            {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold whitespace-nowrap">
+                            <span>{sch.tripNo}</span>
+                            {sch.tripSequenceLabel && (
+                              <span className="ml-1.5 text-[10px] font-sans font-bold">
+                                ({sch.tripSequenceLabel})
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold whitespace-nowrap tabular-nums">
+                            <span>{formatTime12Hour(sch.departureTime)}</span>
+                            {proximityRank && (
+                              <span className="ml-1.5 text-[10px] font-sans font-extrabold">
+                                (আসন্ন #{toBengaliDigits(proximityRank)})
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 font-bold whitespace-nowrap tabular-nums">
+                            {sch.vehicleRegNo}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 whitespace-nowrap">
+                            {sch.supervisor || 'অনির্ধারিত'}
+                          </td>
+                          <td className="py-2 px-2.5 border-r border-slate-200 text-center whitespace-nowrap tabular-nums">
+                            <span className="font-bold">{toBengaliDigits(availableCount)}</span>
+                            <span className="opacity-70">/{toBengaliDigits(effectiveCapacity)}</span>
+                          </td>
+                          <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedScheduleId(sch.id);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#1d4ed8] text-white'
+                                  : 'bg-[#f8fafc] hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200'
+                              }`}
+                            >
+                              {isSelected ? 'নির্বাচিত' : 'নির্বাচন করুন'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -426,23 +658,19 @@ export const BookingPage: React.FC = () => {
                   className="border border-slate-200 rounded-xl overflow-hidden bg-white"
                 >
                   {/* Route Header Strip */}
-                  <div
-                    className={`px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-white ${
-                      direction === 'UP' ? 'bg-[#1e3a8a]' : 'bg-[#1e40af]'
-                    }`}
-                  >
+                  <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-white bg-[#1e3a8a]">
                     <div className="flex items-center gap-2 font-bold">
                       <span className="px-2 py-0.5 rounded bg-white/15 text-white text-[10px] font-black tabular-nums">
                         {toBengaliDigits(group.routeNumber)} নং রুট
                       </span>
-                      <span>{group.routeName}</span>
+                      <span>{stripRouteNumberPrefix(group.routeName)}</span>
                     </div>
                     <span className="text-[10px] font-semibold text-white/90 tabular-nums">
                       মোট {toBengaliDigits(group.trips.length)} টি ট্রিপ
                     </span>
                   </div>
 
-                  {/* Excel Grid Table */}
+                  {/* Excel Grid Table (UP trips crisp black text) */}
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left text-[11px]">
                       <thead>
@@ -457,7 +685,7 @@ export const BookingPage: React.FC = () => {
                           <th className="py-2 px-2.5 text-center whitespace-nowrap">বুকিং সিলেক্ট</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200">
+                      <tbody className="divide-y divide-slate-200 text-slate-950">
                         {group.trips.map((sch) => {
                           const isSelected = sch.id === selectedScheduleId;
                           const bookedCount = sch.totalBookedSeats || 0;
@@ -471,45 +699,45 @@ export const BookingPage: React.FC = () => {
                             <tr
                               key={sch.id}
                               onClick={() => setSelectedScheduleId(sch.id)}
-                              className={`cursor-pointer transition-colors ${
+                              className={`cursor-pointer transition-colors text-slate-950 ${
                                 isSelected
                                   ? 'bg-[#dbeafe] font-semibold'
                                   : 'odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff]'
                               }`}
                             >
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-center font-bold text-slate-800 tabular-nums">
+                              <td className="py-2 px-2.5 border-r border-slate-200 text-center font-bold text-slate-950 tabular-nums">
                                 {toBengaliDigits(sch.serialInRoute)}
                               </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-slate-700 whitespace-nowrap tabular-nums">
+                              <td className="py-2 px-2.5 border-r border-slate-200 text-slate-950 whitespace-nowrap tabular-nums">
                                 {formatBengaliDate(sch.date)}
                               </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap">
+                              <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap">
                                 <span>{sch.tripNo}</span>
                                 {sch.tripSequenceLabel && (
-                                  <span className="ml-1.5 text-[10px] font-sans font-bold text-[#1d4ed8]">
+                                  <span className="ml-1.5 text-[10px] font-sans font-bold text-slate-950">
                                     ({sch.tripSequenceLabel})
                                   </span>
                                 )}
                                 {sch.isNightHold && (
-                                  <span className="ml-1.5 text-[10px] font-sans font-bold text-[#1e3a8a]">
+                                  <span className="ml-1.5 text-[10px] font-sans font-bold text-slate-950">
                                     · নাইট হোল্ড
                                   </span>
                                 )}
                               </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap tabular-nums">
+                              <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap tabular-nums">
                                 {formatTime12Hour(sch.departureTime)}
                               </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 font-bold text-slate-900 whitespace-nowrap tabular-nums">
+                              <td className="py-2 px-2.5 border-r border-slate-200 font-bold text-slate-950 whitespace-nowrap tabular-nums">
                                 {sch.vehicleRegNo}
                               </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-slate-800 whitespace-nowrap">
+                              <td className="py-2 px-2.5 border-r border-slate-200 text-slate-950 whitespace-nowrap">
                                 {sch.supervisor || 'অনির্ধারিত'}
                               </td>
                               <td className="py-2 px-2.5 border-r border-slate-200 text-center whitespace-nowrap tabular-nums">
-                                <span className="font-bold text-[#1d4ed8]">
+                                <span className="font-bold text-slate-950">
                                   {toBengaliDigits(availableCount)}
                                 </span>
-                                <span className="text-slate-400">
+                                <span className="text-slate-600">
                                   /{toBengaliDigits(effectiveCapacity)}
                                 </span>
                               </td>
@@ -586,10 +814,7 @@ export const BookingPage: React.FC = () => {
                   currentSchedule.seatCapacity,
                   currentSchedule.hasEngineCoverSeats
                 );
-                const counterVal = Math.max(
-                  0,
-                  Number(checkerCounterInput !== '' ? checkerCounterInput : currentSchedule.totalBookedSeats || 0) || 0
-                );
+                const counterVal = Math.max(0, Number(checkerCounterInput || 0) || 0);
                 const roadVal = Math.max(0, Number(checkerRoadInput || 0) || 0);
                 const remainingSeats = effectiveTotalSeats - (counterVal + roadVal);
 
@@ -631,7 +856,7 @@ export const BookingPage: React.FC = () => {
                           max="200"
                           value={checkerCounterInput}
                           onChange={(e) => setCheckerCounterInput(e.target.value)}
-                          placeholder={String(currentSchedule.totalBookedSeats || 0)}
+                          placeholder="০"
                           className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
                         />
                       </div>
@@ -697,25 +922,29 @@ export const BookingPage: React.FC = () => {
                   <p className="text-xs text-slate-500">আসন ও মালের ভাড়া এন্ট্রি করে বুকিং সম্পন্ন করুন</p>
                 </div>
 
-                {/* Counter Selector */}
+                {/* Counter Selector - Strictly Scoped to Active Direction (UP / DOWN) */}
                 <div className="text-right">
                   <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                    বুকিং কাউন্টার
+                    {direction === 'UP' ? 'আপ বুকিং কাউন্টার' : 'ডাউন বুকিং কাউন্টার'}
                   </label>
                   {isMasterAdmin || isModerator ? (
-                    <select
-                      value={selectedCounterId}
-                      onChange={(e) => setSelectedCounterId(e.target.value)}
-                      className="text-xs font-bold p-1.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-                    >
-                      {counters
-                        .filter((c) => c.status === 'active')
-                        .map((c) => (
+                    directionCounters.length > 0 ? (
+                      <select
+                        value={selectedCounterId}
+                        onChange={(e) => setSelectedCounterId(e.target.value)}
+                        className="text-xs font-bold p-1.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                      >
+                        {directionCounters.map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name} ({c.code})
                           </option>
                         ))}
-                    </select>
+                      </select>
+                    ) : (
+                      <span className="inline-block text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
+                        কোনো সক্রিয় {direction === 'UP' ? 'আপ' : 'ডাউন'} কাউন্টার নেই
+                      </span>
+                    )
                   ) : (
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900">
                       <span
@@ -791,23 +1020,40 @@ export const BookingPage: React.FC = () => {
 
                     <div className="text-left sm:text-right shrink-0">
                       <span className="text-[11px] text-slate-600 font-semibold block">
-                        সিট ({formatTaka(parsedSeatFare)}) + মাল ({formatTaka(parsedCargoFare)})
+                        সিট ({formatTaka(grossSeatFare)}) + মাল ({formatTaka(parsedCargoFare)})
                       </span>
                       <div className="text-xl font-black text-[#1d4ed8] tabular-nums">
-                        মোট: {formatTaka(currentTotalFare)}
+                        যাত্রী: {formatTaka(passengerTotalFare)}
                       </div>
+                      {commissionAmount > 0 && (
+                        <div className="text-[11px] font-bold text-[#16a34a] tabular-nums">
+                          কমিশন বাদে নিট জমা: {formatTaka(currentTotalFare)}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Manual Seat Fare + Manual Cargo Fare Side by Side */}
+                  {/* Auto-Multiplied & Editable Seat Fare + Manual Cargo Fare Side by Side */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {/* Seat Fare Box */}
                     <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-2">
                       <div className="flex items-center justify-between gap-1">
                         <label className="text-xs font-black text-[#1e3a8a] flex items-center gap-1.5">
                           <span className="w-2 h-2 rounded-full bg-[#1d4ed8]" />
-                          <span>সিট ভাড়া (ম্যানুয়াল ৳) {selectedSeats.length > 0 ? '*' : ''}</span>
+                          <span>সিট ভাড়া (৳) {selectedSeats.length > 0 ? '*' : ''}</span>
                         </label>
+                        {isManualFareOverridden && perSeatRate > 0 && selectedSeats.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsManualFareOverridden(false);
+                              setManualFare(String(perSeatRate * selectedSeats.length));
+                            }}
+                            className="text-[10px] font-bold text-[#1d4ed8] hover:text-[#1e3a8a] bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 rounded cursor-pointer"
+                          >
+                            অটো ভাড়া
+                          </button>
+                        )}
                       </div>
 
                       <div className="relative">
@@ -819,7 +1065,10 @@ export const BookingPage: React.FC = () => {
                           min="0"
                           step="10"
                           value={manualFare}
-                          onChange={(e) => setManualFare(e.target.value)}
+                          onChange={(e) => {
+                            setIsManualFareOverridden(true);
+                            setManualFare(e.target.value);
+                          }}
                           disabled={selectedSeats.length === 0}
                           placeholder={
                             selectedSeats.length === 0
@@ -830,11 +1079,22 @@ export const BookingPage: React.FC = () => {
                         />
                       </div>
 
-                      {selectedSeats.length > 0 && manualFare !== '' && (
-                        <div className="flex items-center justify-end gap-2 pt-0.5">
-                          <span className="text-[11px] text-slate-600 tabular-nums">
-                            গড়: <strong className="text-[#1d4ed8]">{formatTaka(Math.round(parsedSeatFare / selectedSeats.length))}</strong>
-                          </span>
+                      {selectedSeats.length > 0 && (
+                        <div className="space-y-1 pt-0.5">
+                          {perSeatRate > 0 && (
+                            <div className="text-[11px] font-bold text-[#1e3a8a] bg-[#eff6ff] border border-[#bfdbfe] rounded-lg px-2.5 py-1 tabular-nums">
+                              প্রতি সিট {formatTaka(perSeatRate)} × {toBengaliDigits(selectedSeats.length)} সিট ={' '}
+                              {formatTaka(multipliedRefFare)}
+                            </div>
+                          )}
+                          {commissionPercent > 0 && (
+                            <div className="text-[10.5px] font-bold text-slate-700 bg-[#f8fafc] border border-slate-200 rounded-lg px-2.5 py-1 tabular-nums">
+                              যাত্রী পরিশোধ: <span className="text-slate-950">{formatTaka(passengerTotalFare)}</span> ·{' '}
+                              কমিশন ({toBengaliDigits(commissionPercent)}%):{' '}
+                              <span className="text-[#dc2626]">-{formatTaka(commissionAmount)}</span> ·{' '}
+                              নিট জমা: <span className="text-[#16a34a]">{formatTaka(currentTotalFare)}</span>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -993,8 +1253,8 @@ export const BookingPage: React.FC = () => {
                         <Check className="w-4 h-4" />
                         <span>
                           {selectedSeats.length > 0
-                            ? `বুকিং কনফার্ম ও টিকিট প্রিন্ট করুন (${toBengaliDigits(selectedSeats.length)} আসন — ${formatTaka(currentTotalFare)})`
-                            : `মালামাল বুকিং কনফার্ম ও রসিদ প্রিন্ট করুন (${formatTaka(currentTotalFare)})`}
+                            ? `বুকিং কনফার্ম ও টিকিট প্রিন্ট করুন (${toBengaliDigits(selectedSeats.length)} আসন — ${formatTaka(passengerTotalFare)})`
+                            : `মালামাল বুকিং কনফার্ম ও রসিদ প্রিন্ট করুন (${formatTaka(passengerTotalFare)})`}
                         </span>
                       </>
                     )}
@@ -1009,12 +1269,14 @@ export const BookingPage: React.FC = () => {
             const totals = bookedSeats.reduce(
               (acc, b) => {
                 const p = getBookingFareParts(b);
+                const tp = getBookingTicketPrintParts(b);
                 acc.seat += p.seatFare;
                 acc.cargo += p.cargoFare;
                 acc.total += p.totalFare;
+                acc.grossTotal += tp.grossTotalFare;
                 return acc;
               },
-              { seat: 0, cargo: 0, total: 0 }
+              { seat: 0, cargo: 0, total: 0, grossTotal: 0 }
             );
             return (
               <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -1025,9 +1287,12 @@ export const BookingPage: React.FC = () => {
                     </h3>
                     <p className="text-[11px] text-[#dbeafe] mt-0.5 tabular-nums">
                       মোট বিক্রিত আসন: <strong className="text-white">{toBengaliDigits(currentSchedule.totalBookedSeats || 0)} টি</strong> ·{' '}
-                      সিট ভাড়া: <strong className="text-[#dbeafe]">{formatTaka(totals.seat)}</strong> ·{' '}
+                      নিট সিট ভাড়া: <strong className="text-[#dbeafe]">{formatTaka(totals.seat)}</strong> ·{' '}
                       মালের ভাড়া: <strong className="text-[#dbeafe]">{formatTaka(totals.cargo)}</strong> ·{' '}
-                      সর্বমোট আদায়: <strong className="text-[#93c5fd]">{formatTaka(totals.total)}</strong>
+                      নিট জমা: <strong className="text-[#93c5fd]">{formatTaka(totals.total)}</strong>
+                      {totals.grossTotal > totals.total && (
+                        <> · যাত্রী আদায়: <strong className="text-white">{formatTaka(totals.grossTotal)}</strong></>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1053,7 +1318,7 @@ export const BookingPage: React.FC = () => {
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {bookedSeats.map((b) => {
-                          const fp = getBookingFareParts(b);
+                          const fp = getBookingTicketPrintParts(b);
                           return (
                             <tr key={b.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
                               <td className="py-2.5 px-3 font-mono font-bold text-slate-900 whitespace-nowrap border-r border-slate-200">
@@ -1092,13 +1357,23 @@ export const BookingPage: React.FC = () => {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap border-r border-slate-200">
-                                {formatTaka(fp.seatFare)}
+                                <div>{formatTaka(fp.grossSeatFare)}</div>
+                                {fp.commissionAmount > 0 && (
+                                  <div className="text-[10px] text-[#16a34a]">
+                                    নিট {formatTaka(fp.netSeatFare)} (-{toBengaliDigits(fp.commissionPercent)}%)
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-right font-semibold text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-slate-200">
                                 {formatTaka(fp.cargoFare)}
                               </td>
                               <td className="py-2.5 px-3 text-right font-black text-[#1d4ed8] tabular-nums whitespace-nowrap border-r border-slate-200">
-                                {formatTaka(fp.totalFare)}
+                                <div>{formatTaka(fp.grossTotalFare)}</div>
+                                {fp.commissionAmount > 0 && (
+                                  <div className="text-[10px] font-bold text-[#16a34a]">
+                                    জমা {formatTaka(fp.netTotalFare)}
+                                  </div>
+                                )}
                               </td>
                               <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
                                 <button
@@ -1136,7 +1411,7 @@ export const BookingPage: React.FC = () => {
                       <tfoot>
                         <tr className="bg-[#eff6ff] border-t-2 border-[#bfdbfe] font-black text-[#1e3a8a]">
                           <td colSpan={4} className="py-2.5 px-3 text-right border-r border-[#bfdbfe]">
-                            সর্বমোট আদায় হিসাব:
+                            সর্বমোট নিট জমা হিসাব:
                           </td>
                           <td className="py-2.5 px-3 text-right text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">
                             {formatTaka(totals.seat)}

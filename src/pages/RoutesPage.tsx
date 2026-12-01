@@ -28,7 +28,6 @@ export const RoutesPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingRoute, setEditingRoute] = useState<RouteItem | null>(null);
   const [routeNumber, setRouteNumber] = useState<string>('');
-  const [name, setName] = useState<string>('');
   const [origin, setOrigin] = useState<string>('');
   const [destination, setDestination] = useState<string>('');
   const [stopsText, setStopsText] = useState<string>('');
@@ -63,7 +62,6 @@ export const RoutesPage: React.FC = () => {
       return n > mx ? n : mx;
     }, 0);
     setRouteNumber(String(maxRouteNo + 1));
-    setName('');
     setOrigin('');
     setDestination('');
     setStopsText('');
@@ -77,7 +75,6 @@ export const RoutesPage: React.FC = () => {
   const openEditModal = (r: RouteItem) => {
     setEditingRoute(r);
     setRouteNumber(r.routeNumber ? String(r.routeNumber) : '');
-    setName(r.name || '');
     setOrigin(r.origin || '');
     setDestination(r.destination || '');
     setStopsText(Array.isArray(r.intermediateStops) ? r.intermediateStops.join(', ') : '');
@@ -102,7 +99,7 @@ export const RoutesPage: React.FC = () => {
       const routeNumVal = routeNumber.trim() && Number(routeNumber) > 0 ? Number(routeNumber) : undefined;
       const fareNum = baseFare.trim() ? Number(baseFare) : undefined;
       const distNum = distanceKm.trim() ? Number(distanceKm) : undefined;
-      const finalName = name.trim() || `${origin} - ${destination}`;
+      const finalName = `${origin.trim()} - ${destination.trim()}`;
 
       if (editingRoute) {
         await api.updateRoute(editingRoute.id, {
@@ -158,6 +155,8 @@ export const RoutesPage: React.FC = () => {
     if (!searchTerm.trim()) return true;
     const term = searchTerm.toLowerCase();
     return (
+      String(r.routeNumber || '').includes(term) ||
+      toBengaliDigits(r.routeNumber || '').includes(term) ||
       r.name.toLowerCase().includes(term) ||
       r.origin.toLowerCase().includes(term) ||
       r.destination.toLowerCase().includes(term)
@@ -301,10 +300,12 @@ export const RoutesPage: React.FC = () => {
                 <div className="flex items-center gap-1.5 min-w-0">
                   {r.routeNumber && (
                     <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-[10px] font-black tabular-nums shrink-0">
-                      #{toBengaliDigits(r.routeNumber)}
+                      রুট #{toBengaliDigits(r.routeNumber)}
                     </span>
                   )}
-                  <h3 className="font-bold text-xs truncate">{r.name}</h3>
+                  <h3 className="font-bold text-xs truncate">
+                    {r.origin} - {r.destination}
+                  </h3>
                 </div>
                 <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-[10px] font-bold shrink-0">
                   {r.direction === 'UP' ? 'আপ রুট' : r.direction === 'DOWN' ? 'ডাউন রুট' : 'উভয় দিক'}
@@ -455,33 +456,19 @@ export const RoutesPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      রুট নং *
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={routeNumber ?? ''}
-                      onChange={(e) => setRouteNumber(e.target.value)}
-                      placeholder="যেমন: ১"
-                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                      required
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      রুটের নাম (Route Title)
-                    </label>
-                    <input
-                      type="text"
-                      value={name ?? ''}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="মাদারীপুর - পদ্মা সেতু - সায়েদাবাদ"
-                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    রুট নং * <span className="text-[10px] font-normal text-slate-500">(শুরুর স্থান ও গন্তব্য থেকেই রুট প্রদর্শিত হবে)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={routeNumber ?? ''}
+                    onChange={(e) => setRouteNumber(e.target.value)}
+                    placeholder="যেমন: ১"
+                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold tabular-nums outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    required
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">

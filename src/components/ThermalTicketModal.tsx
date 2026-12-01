@@ -3,7 +3,7 @@ import type { Booking } from '../types/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
 import { formatTaka, toBengaliDigits, formatBengaliDate, formatBengaliDateTime, formatTime12Hour } from '../utils/formatters.ts';
 import { api } from '../services/api.ts';
-import { getBookingFareParts } from '../utils/routeSort.ts';
+import { getBookingTicketPrintParts, stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import { downloadElementAsPDF, openPrintWindow } from '../utils/pdfGenerator.ts';
 import {
   PrinterSettingsModal,
@@ -179,7 +179,7 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
               </tr>
               <tr>
                 <td className="lbl" style={{ width: '42%', textAlign: 'left', color: '#1e293b', padding: '2px 0', whiteSpace: 'nowrap' }}>রুট:</td>
-                <td className="val" style={{ width: '58%', textAlign: 'right', fontWeight: 700, color: '#000000', padding: '2px 0', wordBreak: 'break-word' }}>{booking.routeName}</td>
+                <td className="val" style={{ width: '58%', textAlign: 'right', fontWeight: 700, color: '#000000', padding: '2px 0', wordBreak: 'break-word' }}>{stripRouteNumberPrefix(booking.routeName)}</td>
               </tr>
             </tbody>
           </table>
@@ -217,7 +217,8 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
 
         {/* Section 3: Seat Numbers & Financials Box (Highlighted) */}
         {(() => {
-          const fareParts = getBookingFareParts(booking);
+          const fareParts = getBookingTicketPrintParts(booking);
+          const isOfficeCopy = copyType.includes('Office');
           return (
             <div style={{
               border: '2px solid #000000',
@@ -246,7 +247,7 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
                   <tr>
                     <td className="lbl" style={{ width: '48%', textAlign: 'left', color: '#1e293b', padding: '2px 0', fontSize: '11px', whiteSpace: 'nowrap' }}>সিট ভাড়া:</td>
                     <td className="val" style={{ width: '52%', textAlign: 'right', fontWeight: 700, color: '#000000', padding: '2px 0', fontSize: '11px' }}>
-                      {formatTaka(fareParts.seatFare)}
+                      {formatTaka(fareParts.grossSeatFare)}
                     </td>
                   </tr>
                   <tr>
@@ -256,13 +257,33 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
                     </td>
                   </tr>
                   <tr style={{ borderTop: '1.5px solid #000000' }}>
-                    <td className="lbl" style={{ width: '48%', textAlign: 'left', fontWeight: 900, color: '#000000', paddingTop: '4px', fontSize: '11.5px', whiteSpace: 'nowrap' }}>
-                      মোট টাকা (সিট+মাল):
+                    <td className="lbl" style={{ width: '52%', textAlign: 'left', fontWeight: 900, color: '#000000', paddingTop: '4px', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                      প্রদানকৃত মোট টাকা:
                     </td>
-                    <td className="val" style={{ width: '52%', textAlign: 'right', fontWeight: 900, color: '#000000', paddingTop: '4px', fontSize: '13.5px' }}>
-                      {formatTaka(fareParts.totalFare)}
+                    <td className="val" style={{ width: '48%', textAlign: 'right', fontWeight: 900, color: '#000000', paddingTop: '4px', fontSize: '13.5px' }}>
+                      {formatTaka(fareParts.grossTotalFare)}
                     </td>
                   </tr>
+                  {isOfficeCopy && fareParts.commissionAmount > 0 && (
+                    <>
+                      <tr style={{ borderTop: '1px dotted #64748b' }}>
+                        <td className="lbl" style={{ width: '55%', textAlign: 'left', color: '#334155', padding: '2px 0', fontSize: '10px', whiteSpace: 'nowrap' }}>
+                          কমিশন ({toBengaliDigits(fareParts.commissionPercent)}%):
+                        </td>
+                        <td className="val" style={{ width: '45%', textAlign: 'right', fontWeight: 700, color: '#0f172a', padding: '2px 0', fontSize: '10px' }}>
+                          -{formatTaka(fareParts.commissionAmount)}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="lbl" style={{ width: '55%', textAlign: 'left', fontWeight: 800, color: '#0f172a', padding: '2px 0', fontSize: '10.5px', whiteSpace: 'nowrap' }}>
+                          নিট জমা (ডাটাবেইজ):
+                        </td>
+                        <td className="val" style={{ width: '45%', textAlign: 'right', fontWeight: 900, color: '#000000', padding: '2px 0', fontSize: '11px' }}>
+                          {formatTaka(fareParts.netTotalFare)}
+                        </td>
+                      </tr>
+                    </>
+                  )}
                 </tbody>
               </table>
             </div>

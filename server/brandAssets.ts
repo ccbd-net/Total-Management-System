@@ -1,9 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-
-const execFileAsync = promisify(execFile);
+import sharp from 'sharp';
 
 const ROOT_DIR = process.cwd();
 const PUBLIC_DIR = path.resolve(ROOT_DIR, 'public');
@@ -105,131 +102,158 @@ function syncFileToDestinations(srcPath: string, filename: BrandAssetFilename) {
   }
 }
 
+function buildIcoFromPngBuffers(frames: Array<{ size: number; data: Buffer }>): Buffer {
+  const count = frames.length;
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0); // Reserved
+  header.writeUInt16LE(1, 2); // Icon type = 1
+  header.writeUInt16LE(count, 4);
+
+  const directory = Buffer.alloc(16 * count);
+  let offset = 6 + 16 * count;
+
+  frames.forEach((frame, index) => {
+    const entryOffset = index * 16;
+    const dim = frame.size >= 256 ? 0 : frame.size;
+    directory.writeUInt8(dim, entryOffset + 0); // Width
+    directory.writeUInt8(dim, entryOffset + 1); // Height
+    directory.writeUInt8(0, entryOffset + 2); // Color palette
+    directory.writeUInt8(0, entryOffset + 3); // Reserved
+    directory.writeUInt16LE(1, entryOffset + 4); // Color planes
+    directory.writeUInt16LE(32, entryOffset + 6); // Bits per pixel
+    directory.writeUInt32LE(frame.data.length, entryOffset + 8); // Image size
+    directory.writeUInt32LE(offset, entryOffset + 12); // Image offset
+    offset += frame.data.length;
+  });
+
+  return Buffer.concat([header, directory, ...frames.map((f) => f.data)]);
+}
+
+async function detectCornerColor(
+  rotatedInputBuffer: Buffer
+): Promise<{ opaque: { r: number; g: number; b: number }; transparent: boolean }> {
+  const fallback = { r: 3, g: 11, b: 26 };
+  try {
+    const { data, info } = await sharp(rotatedInputBuffer)
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    if (info.width > 0 && info.height > 0 && info.channels >= 4) {
+      const sampleX = Math.min(4, info.width - 1);
+      const sampleY = Math.min(4, info.height - 1);
+      const idx = (sampleY * info.width + sampleX) * info.channels;
+      const r = data[idx] ?? fallback.r;
+      const g = data[idx + 1] ?? fallback.g;
+      const b = data[idx + 2] ?? fallback.b;
+      const alpha = data[idx + 3] ?? 255;
+      if (alpha < 245) {
+        return { opaque: fallback, transparent: true };
+      }
+      return { opaque: { r, g, b }, transparent: false };
+    }
+  } catch {
+    // Fallback to deep navy
+  }
+  return { opaque: fallback, transparent: false };
+}
+
 export async function generateBrandAssetsFromBuffer(imageBuffer: Buffer): Promise<void> {
   ensureBrandDir();
-  const tmpInput = path.join(BRAND_DATA_DIR, `upload_${Date.now()}.tmp`);
-  const tmpFeathered = path.join(BRAND_DATA_DIR, `feathered_${Date.now()}.png`);
 
-  try {
-    fs.writeFileSync(tmpInput, imageBuffer);
+  // Pre-rotate once according to EXIF orientation
+  const rotatedSourceBuffer = await sharp(imageBuffer).rotate().png().toBuffer();
+  const { opaque: cornerRgb, transparent: hasTransparentCorner } = await detectCornerColor(rotatedSourceBuffer);
 
-    const outLogoPng = path.join(BRAND_DATA_DIR, 'logo.png');
-    const outLogoJpg = path.join(BRAND_DATA_DIR, 'logo.jpg');
-    const outPwa512 = path.join(BRAND_DATA_DIR, 'pwa-512x512.png');
-    const outPwa192 = path.join(BRAND_DATA_DIR, 'pwa-192x192.png');
-    const outApple = path.join(BRAND_DATA_DIR, 'apple-touch-icon.png');
-    const outFaviconPng = path.join(BRAND_DATA_DIR, 'favicon.png');
-    const outFaviconIco = path.join(BRAND_DATA_DIR, 'favicon.ico');
-    const outMaskable = path.join(BRAND_DATA_DIR, 'pwa-maskable-512x512.png');
+  const containBg = hasTransparentCorner
+    ? { r: 0, g: 0, b: 0, alpha: 0 }
+    : { r: cornerRgb.r, g: cornerRgb.g, b: cornerRgb.b, alpha: 1 };
+  const opaqueBg = { r: cornerRgb.r, g: cornerRgb.g, b: cornerRgb.b, alpha: 1 };
 
-    // 1. Master 512x512 PNG logo
-    await execFileAsync('convert', [
-      tmpInput,
-      '-auto-orient',
-      '-resize',
-      '512x512^',
-      '-gravity',
-      'center',
-      '-extent',
-      '512x512',
-      '-depth',
-      '8',
-      '-strip',
-      outLogoPng,
-    ]);
+  const outLogoPng = path.join(BRAND_DATA_DIR, 'logo.png');
+  const outLogoJpg = path.join(BRAND_DATA_DIR, 'logo.jpg');
+  const outPwa512 = path.join(BRAND_DATA_DIR, 'pwa-512x512.png');
+  const outPwa192 = path.join(BRAND_DATA_DIR, 'pwa-192x192.png');
+  const outApple = path.join(BRAND_DATA_DIR, 'apple-touch-icon.png');
+  const outFaviconPng = path.join(BRAND_DATA_DIR, 'favicon.png');
+  const outFaviconIco = path.join(BRAND_DATA_DIR, 'favicon.ico');
+  const outMaskable = path.join(BRAND_DATA_DIR, 'pwa-maskable-512x512.png');
 
-    // 2. JPG logo variant
-    await execFileAsync('convert', [outLogoPng, '-background', '#030b1a', '-flatten', '-quality', '92', '-strip', outLogoJpg]);
+  // 1. Master 512x512 PNG logo (preserves full artwork cleanly without cropping wide logos)
+  const logoPngBuffer = await sharp(rotatedSourceBuffer)
+    .resize(512, 512, {
+      fit: 'contain',
+      background: containBg,
+    })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  fs.writeFileSync(outLogoPng, logoPngBuffer);
 
-    // 3. PWA 512x512 any
-    fs.copyFileSync(outLogoPng, outPwa512);
+  // 2. JPG logo variant
+  const logoJpgBuffer = await sharp(logoPngBuffer)
+    .flatten({ background: opaqueBg })
+    .jpeg({ quality: 92 })
+    .toBuffer();
+  fs.writeFileSync(outLogoJpg, logoJpgBuffer);
 
-    // 4. PWA 192x192 any
-    await execFileAsync('convert', [outLogoPng, '-resize', '192x192', '-depth', '8', '-strip', outPwa192]);
+  // 3. PWA 512x512 any
+  fs.writeFileSync(outPwa512, logoPngBuffer);
 
-    // 5. iOS Apple Touch Icon 180x180
-    await execFileAsync('convert', [outLogoPng, '-resize', '180x180', '-depth', '8', '-strip', outApple]);
+  // 4. PWA 192x192 any
+  const pwa192Buffer = await sharp(logoPngBuffer)
+    .resize(192, 192)
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  fs.writeFileSync(outPwa192, pwa192Buffer);
 
-    // 6. PNG Favicon 64x64
-    await execFileAsync('convert', [outLogoPng, '-resize', '64x64', '-depth', '8', '-strip', outFaviconPng]);
+  // 5. iOS Apple Touch Icon 180x180 (opaque for clean iOS home screen icon)
+  const appleBuffer = await sharp(logoPngBuffer)
+    .resize(180, 180)
+    .flatten({ background: opaqueBg })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  fs.writeFileSync(outApple, appleBuffer);
 
-    // 7. Multi-size ICO Favicon (16, 32, 48, 64)
-    await execFileAsync('convert', [
-      outLogoPng,
-      '-define',
-      'icon:auto-resize=64,48,32,16',
-      outFaviconIco,
-    ]);
+  // 6. PNG Favicon 64x64
+  const favicon64Buffer = await sharp(logoPngBuffer)
+    .resize(64, 64)
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  fs.writeFileSync(outFaviconPng, favicon64Buffer);
 
-    // 8. Sample outer corner color for seamless Android Maskable 512x512 safe zone
-    let cornerColor = 'srgb(3,11,26)';
-    try {
-      const { stdout } = await execFileAsync('convert', [
-        outLogoPng,
-        '-alpha',
-        'off',
-        '-format',
-        '%[pixel:p{4,4}]',
-        'info:',
-      ]);
-      const detected = stdout.trim();
-      if (detected) cornerColor = detected;
-    } catch {
-      // Fallback to deep navy
-    }
+  // 7. Multi-size ICO Favicon (16, 32, 48, 64)
+  const icoSizes = [16, 32, 48, 64];
+  const icoFrames = await Promise.all(
+    icoSizes.map(async (size) => ({
+      size,
+      data:
+        size === 64
+          ? favicon64Buffer
+          : await sharp(logoPngBuffer).resize(size, size).png({ compressionLevel: 9 }).toBuffer(),
+    }))
+  );
+  fs.writeFileSync(outFaviconIco, buildIcoFromPngBuffers(icoFrames));
 
-    await execFileAsync('convert', [
-      outLogoPng,
-      '-resize',
-      '416x416',
-      '-alpha',
-      'set',
-      '(',
-      '+clone',
-      '-alpha',
-      'extract',
-      '-virtual-pixel',
-      'black',
-      '-blur',
-      '0x14',
-      '-level',
-      '15%,85%',
-      ')',
-      '-compose',
-      'CopyOpacity',
-      '-composite',
-      tmpFeathered,
-    ]);
+  // 8. Android Maskable 512x512 (centered inside 400x400 safe zone with matching background)
+  const maskableForeground = await sharp(logoPngBuffer)
+    .resize(400, 400, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer();
+  const maskableBuffer = await sharp({
+    create: {
+      width: 512,
+      height: 512,
+      channels: 3,
+      background: cornerRgb,
+    },
+  })
+    .composite([{ input: maskableForeground, gravity: 'center' }])
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+  fs.writeFileSync(outMaskable, maskableBuffer);
 
-    await execFileAsync('convert', [
-      '-size',
-      '512x512',
-      `xc:${cornerColor}`,
-      tmpFeathered,
-      '-gravity',
-      'center',
-      '-compose',
-      'Over',
-      '-composite',
-      '-alpha',
-      'off',
-      '-depth',
-      '8',
-      '-strip',
-      outMaskable,
-    ]);
-
-    // Mirror to public/, dist/ (if built), and root favicon.ico
-    for (const fname of BRAND_ASSET_FILENAMES) {
-      syncFileToDestinations(path.join(BRAND_DATA_DIR, fname), fname);
-    }
-  } finally {
-    try {
-      if (fs.existsSync(tmpInput)) fs.unlinkSync(tmpInput);
-    } catch {}
-    try {
-      if (fs.existsSync(tmpFeathered)) fs.unlinkSync(tmpFeathered);
-    } catch {}
+  // Mirror to public/, dist/ (if built), and root favicon.ico
+  for (const fname of BRAND_ASSET_FILENAMES) {
+    syncFileToDestinations(path.join(BRAND_DATA_DIR, fname), fname);
   }
 }
 

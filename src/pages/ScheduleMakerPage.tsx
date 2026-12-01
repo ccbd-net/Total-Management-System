@@ -4,7 +4,7 @@ import { api } from '../services/api.ts';
 import type { Vehicle, RouteItem, Schedule, Driver } from '../types/index.ts';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { getTodayDhakaDate, toBengaliDigits, formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
-import { sortRoutesByNumber } from '../utils/routeSort.ts';
+import { sortRoutesByNumber, stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import { DigitalClockPicker } from '../components/DigitalClockPicker.tsx';
 import { ForwardUpTripsModal } from '../components/ForwardUpTripsModal.tsx';
@@ -395,7 +395,7 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
             >
               {availableRoutes.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{r.name} {r.baseFare ? `— (গাড়ি ভাড়া: ৳${toBengaliDigits(r.baseFare)})` : ''}
+                  {r.routeNumber ? `#${toBengaliDigits(r.routeNumber)} — ` : ''}{stripRouteNumberPrefix(r.name)} {r.baseFare ? `(গাড়ি ভাড়া: ৳${toBengaliDigits(r.baseFare)})` : ''}
                 </option>
               ))}
             </select>

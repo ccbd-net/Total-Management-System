@@ -50,7 +50,22 @@ function MainLayout() {
     return 'dashboard';
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [bookingDirection, setBookingDirectionState] = useState<'UP' | 'DOWN'>(() => {
+    try {
+      const saved = localStorage.getItem('zb_booking_direction');
+      if (saved === 'DOWN') return 'DOWN';
+    } catch {}
+    return 'UP';
+  });
+  const [pendingBookingTripId, setPendingBookingTripId] = useState<string>('');
   const [usersSubTab, setUsersSubTab] = useState<'users' | 'supervisors' | 'drivers'>('users');
+
+  const setBookingDirection = (dir: 'UP' | 'DOWN') => {
+    try {
+      localStorage.setItem('zb_booking_direction', dir);
+    } catch {}
+    setBookingDirectionState(dir);
+  };
 
   React.useEffect(() => {
     if (user?.company?.slug) {
@@ -62,6 +77,9 @@ function MainLayout() {
     try {
       localStorage.setItem('zb_active_tab', tab);
     } catch {}
+    if (tab !== 'seat_booking') {
+      setPendingBookingTripId('');
+    }
     setCurrentTabState(tab);
   };
 
@@ -125,13 +143,23 @@ function MainLayout() {
       case 'company_admin':
         return <CompanyAdminPage onOpenSettings={() => navigateTo('settings')} />;
       case 'seat_booking':
-        return <BookingPage />;
+        return (
+          <BookingPage
+            forcedDirection={bookingDirection}
+            onDirectionChange={setBookingDirection}
+            initialScheduleId={pendingBookingTripId || undefined}
+          />
+        );
       case 'ticket_print':
         return <TicketPrintPage />;
       case 'daily_schedules':
         return (
           <DailySchedulesPage
-            onSelectTripForBooking={() => {
+            onSelectTripForBooking={(tripId, direction) => {
+              if (direction) {
+                setBookingDirection(direction);
+              }
+              setPendingBookingTripId(tripId);
               setCurrentTab('seat_booking');
             }}
           />
@@ -165,12 +193,30 @@ function MainLayout() {
     }
   };
 
+  const resolvedPageTitle =
+    effectiveTab === 'seat_booking'
+      ? bookingDirection === 'UP'
+        ? 'আপ ট্রিপ সিট বুকিং'
+        : 'ডাউন ট্রিপ সিট বুকিং'
+      : effectiveTab === 'users'
+      ? usersSubTab === 'supervisors'
+        ? 'সুপারভাইজার তালিকা'
+        : usersSubTab === 'drivers'
+        ? 'ড্রাইভার তালিকা'
+        : 'এড ইউজার ও অপারেটর'
+      : TAB_TITLES[effectiveTab] || 'Vehicles Management System';
+
   return (
     <div className="h-[100dvh] w-full max-w-full bg-[#f8fafc] text-slate-900 flex overflow-hidden">
       {/* Royal Cobalt Blue Sidebar Navigation */}
       <Sidebar
         currentTab={effectiveTab}
         onSelectTab={setCurrentTab}
+        bookingDirection={bookingDirection}
+        onSelectBookingDirection={(dir) => {
+          setPendingBookingTripId('');
+          setBookingDirection(dir);
+        }}
         usersSubTab={usersSubTab}
         onSelectUsersSubTab={setUsersSubTab}
         isOpen={mobileMenuOpen}
@@ -182,7 +228,7 @@ function MainLayout() {
         <div className="shrink-0 z-30">
           <PWAInstallBanner />
           <Header
-            pageTitle={TAB_TITLES[effectiveTab] || 'Vehicles Management System'}
+            pageTitle={resolvedPageTitle}
             onToggleMobileMenu={() => setMobileMenuOpen(!mobileMenuOpen)}
             onOpenSettings={() => setCurrentTab('settings')}
           />

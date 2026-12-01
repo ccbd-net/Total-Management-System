@@ -7,7 +7,7 @@ import {
   toBengaliDigits,
   formatTime12Hour,
 } from '../utils/formatters.ts';
-import { groupSchedulesByRouteNumber } from '../utils/routeSort.ts';
+import { groupSchedulesByRouteNumber, stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import { addDaysToDateStr } from './WeeklyScheduleTimeline.tsx';
 import { DateInput } from './DateInput.tsx';
 import {
@@ -308,7 +308,7 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                         <span className="px-2 py-0.5 rounded bg-[#1d4ed8] text-white text-[10px] font-black tabular-nums">
                           {toBengaliDigits(grp.routeNumber)} নং রুট
                         </span>
-                        <span>{grp.routeName}</span>
+                        <span>{stripRouteNumberPrefix(grp.routeName)}</span>
                       </div>
                       <span className="text-[11px] text-slate-700">
                         {toBengaliDigits(grp.trips.length)} টি ট্রিপ

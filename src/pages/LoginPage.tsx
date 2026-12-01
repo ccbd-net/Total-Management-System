@@ -402,19 +402,6 @@ export const LoginPage: React.FC = () => {
                     )}
                   </button>
                 </form>
-
-                {isCompanyPortal && (
-                  <div className="mt-4 pt-3 border-t border-slate-200 text-center">
-                    <button
-                      type="button"
-                      onClick={handleReturnToGlobalPortal}
-                      className="text-[11px] font-bold text-slate-600 hover:text-[#1d4ed8] inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      <span>মূল সিস্টেম পোর্টালে পরিবর্তন করুন</span>
-                    </button>
-                  </div>
-                )}
               </>
             )}
           </div>
