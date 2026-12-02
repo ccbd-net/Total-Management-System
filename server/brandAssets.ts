@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import sharp from 'sharp';
 
 const ROOT_DIR = process.cwd();
@@ -298,4 +299,123 @@ export function restoreBrandAssetsFromBase64Map(assets: Record<string, string>):
     }
   }
 }
+
+const companyIconCache = new Map<string, Buffer>();
+const MAX_COMPANY_ICON_CACHE_ENTRIES = 200;
+
+export function getCompanyLogoHash(logoUrl?: string | null): string {
+  if (!logoUrl || typeof logoUrl !== 'string') return '';
+  return crypto.createHash('sha1').update(logoUrl).digest('hex').slice(0, 10);
+}
+
+export async function normalizeCompanyLogoDataUrl(imageBuffer: Buffer): Promise<string> {
+  const rotatedSourceBuffer = await sharp(imageBuffer).rotate().png().toBuffer();
+  const { opaque: cornerRgb, transparent: hasTransparentCorner } = await detectCornerColor(rotatedSourceBuffer);
+  const containBg = hasTransparentCorner
+    ? { r: 0, g: 0, b: 0, alpha: 0 }
+    : { r: cornerRgb.r, g: cornerRgb.g, b: cornerRgb.b, alpha: 1 };
+
+  const normalizedPng = await sharp(rotatedSourceBuffer)
+    .resize(512, 512, {
+      fit: 'contain',
+      background: containBg,
+    })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+
+  return `data:image/png;base64,${normalizedPng.toString('base64')}`;
+}
+
+export async function renderCompanyBrandIcon(
+  logoUrl: string,
+  filename: BrandAssetFilename
+): Promise<Buffer | null> {
+  if (!logoUrl || !logoUrl.startsWith('data:image/')) {
+    return null;
+  }
+
+  const hash = getCompanyLogoHash(logoUrl);
+  const cacheKey = `${hash}:${filename}`;
+  const cached = companyIconCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const commaIdx = logoUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+  const rawBase64 = logoUrl.slice(commaIdx + 1);
+  if (!rawBase64) return null;
+
+  const sourceBuffer = Buffer.from(rawBase64, 'base64');
+  const rotatedSourceBuffer = await sharp(sourceBuffer).rotate().png().toBuffer();
+  const { opaque: cornerRgb, transparent: hasTransparentCorner } = await detectCornerColor(rotatedSourceBuffer);
+  const containBg = hasTransparentCorner
+    ? { r: 0, g: 0, b: 0, alpha: 0 }
+    : { r: cornerRgb.r, g: cornerRgb.g, b: cornerRgb.b, alpha: 1 };
+  const opaqueBg = { r: cornerRgb.r, g: cornerRgb.g, b: cornerRgb.b, alpha: 1 };
+
+  const logo512 = await sharp(rotatedSourceBuffer)
+    .resize(512, 512, { fit: 'contain', background: containBg })
+    .png({ compressionLevel: 9 })
+    .toBuffer();
+
+  let outBuffer: Buffer;
+  switch (filename) {
+    case 'logo.png':
+    case 'pwa-512x512.png':
+      outBuffer = logo512;
+      break;
+    case 'logo.jpg':
+      outBuffer = await sharp(logo512).flatten({ background: opaqueBg }).jpeg({ quality: 92 }).toBuffer();
+      break;
+    case 'pwa-192x192.png':
+      outBuffer = await sharp(logo512).resize(192, 192).png({ compressionLevel: 9 }).toBuffer();
+      break;
+    case 'apple-touch-icon.png':
+      outBuffer = await sharp(logo512).resize(180, 180).flatten({ background: opaqueBg }).png({ compressionLevel: 9 }).toBuffer();
+      break;
+    case 'favicon.png':
+      outBuffer = await sharp(logo512).resize(64, 64).png({ compressionLevel: 9 }).toBuffer();
+      break;
+    case 'favicon.ico': {
+      const icoSizes = [16, 32, 48, 64];
+      const frames = await Promise.all(
+        icoSizes.map(async (size) => ({
+          size,
+          data: await sharp(logo512).resize(size, size).png({ compressionLevel: 9 }).toBuffer(),
+        }))
+      );
+      outBuffer = buildIcoFromPngBuffers(frames);
+      break;
+    }
+    case 'pwa-maskable-512x512.png': {
+      const foreground = await sharp(logo512)
+        .resize(400, 400, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .png()
+        .toBuffer();
+      outBuffer = await sharp({
+        create: {
+          width: 512,
+          height: 512,
+          channels: 3,
+          background: cornerRgb,
+        },
+      })
+        .composite([{ input: foreground, gravity: 'center' }])
+        .png({ compressionLevel: 9 })
+        .toBuffer();
+      break;
+    }
+    default:
+      outBuffer = logo512;
+  }
+
+  if (companyIconCache.size >= MAX_COMPANY_ICON_CACHE_ENTRIES) {
+    const oldestKey = companyIconCache.keys().next().value;
+    if (oldestKey) companyIconCache.delete(oldestKey);
+  }
+  companyIconCache.set(cacheKey, outBuffer);
+  return outBuffer;
+}
+
 

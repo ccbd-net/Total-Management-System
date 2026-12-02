@@ -15,14 +15,66 @@ let currentVersion: string = (() => {
 
 let initialized = false;
 let activePortalSlug: string | null = null;
+let activeCompanyBrand: { id: string; logoVersion: string } | null = null;
 
-function buildManifestHref(version: string = currentVersion, slug: string | null = activePortalSlug): string {
+function computeQuickHash(str: string): string {
+  let hash = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash).toString(36);
+}
+
+function buildManifestHref(
+  version: string = currentVersion,
+  slug: string | null = activePortalSlug,
+  companyBrand: { id: string; logoVersion: string } | null = activeCompanyBrand
+): string {
   const params = new URLSearchParams();
   if (slug && slug.trim()) {
     params.set('company', slug.trim());
   }
   params.set('v', version);
+  if (companyBrand?.logoVersion) {
+    params.set('lv', companyBrand.logoVersion);
+  }
   return `/manifest.json?${params.toString()}`;
+}
+
+function applyIconsToDom(version: string = currentVersion): void {
+  if (typeof document === 'undefined') return;
+
+  const v = encodeURIComponent(version);
+  const updateHref = (selector: string, fullHref: string) => {
+    document.querySelectorAll<HTMLLinkElement>(selector).forEach((el) => {
+      el.href = fullHref;
+    });
+  };
+
+  if (activeCompanyBrand) {
+    const cId = encodeURIComponent(activeCompanyBrand.id);
+    const lv = encodeURIComponent(activeCompanyBrand.logoVersion);
+    updateHref(
+      'link[rel="icon"][type="image/x-icon"], link[rel="shortcut icon"]',
+      `/company-icon/${cId}/favicon.ico?v=${lv}`
+    );
+    updateHref('link[rel="icon"][type="image/png"]', `/company-icon/${cId}/favicon.png?v=${lv}`);
+    updateHref('link[rel="apple-touch-icon"]', `/company-icon/${cId}/apple-touch-icon.png?v=${lv}`);
+
+    const ogImg = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    if (ogImg) {
+      ogImg.content = `/company-icon/${cId}/logo.png?v=${lv}`;
+    }
+  } else {
+    updateHref('link[rel="icon"][type="image/x-icon"], link[rel="shortcut icon"]', `/favicon.ico?v=${v}`);
+    updateHref('link[rel="icon"][type="image/png"]', `/favicon.png?v=${v}`);
+    updateHref('link[rel="apple-touch-icon"]', `/apple-touch-icon.png?v=${v}`);
+
+    const ogImg = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+    if (ogImg) {
+      ogImg.content = `/logo.png?v=${v}`;
+    }
+  }
 }
 
 export function setManifestCompanyPortal(slug?: string | null): void {
@@ -30,9 +82,47 @@ export function setManifestCompanyPortal(slug?: string | null): void {
   if (typeof document !== 'undefined') {
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (manifestLink) {
-      manifestLink.href = buildManifestHref(currentVersion, activePortalSlug);
+      manifestLink.href = buildManifestHref(currentVersion, activePortalSlug, activeCompanyBrand);
     }
   }
+}
+
+export function setCompanyPortalBrand(
+  company?: { id?: string; slug?: string; logoUrl?: string } | null
+): void {
+  activePortalSlug = company?.slug && company.slug.trim() ? company.slug.trim() : null;
+  if (company?.id && company.logoUrl && company.logoUrl.startsWith('data:image/')) {
+    activeCompanyBrand = {
+      id: company.id,
+      logoVersion: computeQuickHash(company.logoUrl),
+    };
+  } else {
+    activeCompanyBrand = null;
+  }
+
+  applyIconsToDom(currentVersion);
+  if (typeof document !== 'undefined') {
+    const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (manifestLink) {
+      manifestLink.href = buildManifestHref(currentVersion, activePortalSlug, activeCompanyBrand);
+    }
+  }
+}
+
+export function getCompanyIconUrl(
+  companyId: string,
+  filename:
+    | 'logo.png'
+    | 'favicon.png'
+    | 'favicon.ico'
+    | 'apple-touch-icon.png'
+    | 'pwa-192x192.png'
+    | 'pwa-512x512.png'
+    | 'pwa-maskable-512x512.png',
+  logoUrl?: string
+): string {
+  const lv = logoUrl ? computeQuickHash(logoUrl) : currentVersion;
+  return `/company-icon/${encodeURIComponent(companyId)}/${filename}?v=${encodeURIComponent(lv)}`;
 }
 
 export function getCurrentBrandVersion(): string {
@@ -57,25 +147,11 @@ export function applyBrandVersionToDocument(version: string | number): void {
   } catch {}
 
   if (typeof document !== 'undefined') {
-    const v = encodeURIComponent(next);
-    const updateHref = (selector: string, base: string) => {
-      document.querySelectorAll<HTMLLinkElement>(selector).forEach((el) => {
-        el.href = `${base}?v=${v}`;
-      });
-    };
-
-    updateHref('link[rel="icon"][type="image/x-icon"], link[rel="shortcut icon"]', '/favicon.ico');
-    updateHref('link[rel="icon"][type="image/png"]', '/favicon.png');
-    updateHref('link[rel="apple-touch-icon"]', '/apple-touch-icon.png');
-
-    const ogImg = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
-    if (ogImg) {
-      ogImg.content = `/logo.png?v=${v}`;
-    }
+    applyIconsToDom(next);
 
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (manifestLink && (changed || activePortalSlug)) {
-      manifestLink.href = buildManifestHref(next, activePortalSlug);
+      manifestLink.href = buildManifestHref(next, activePortalSlug, activeCompanyBrand);
     }
   }
 

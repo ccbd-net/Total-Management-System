@@ -5,6 +5,7 @@ import {
   Building2,
   Bus,
   MapPin,
+  User,
   Users,
   CalendarPlus,
   CalendarDays,
@@ -564,8 +565,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="mt-auto border-t border-white/15 bg-[#1e40af] p-2.5 space-y-2 shrink-0">
           {/* Active Logged-in User Info */}
           <div className="flex items-center gap-2 bg-[#1d4ed8] border border-white/15 rounded-lg p-2">
-            <div className="w-7 h-7 rounded-lg bg-white/15 text-white font-black flex items-center justify-center text-xs shrink-0 border border-white/20">
-              {user?.name?.slice(0, 1) || 'U'}
+            <div className="w-7 h-7 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0 border border-white/20">
+              <User className="w-4 h-4 text-white" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-bold text-white truncate">

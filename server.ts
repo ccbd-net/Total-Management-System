@@ -10,6 +10,8 @@ import {
   BRAND_ASSET_FILENAMES,
   getDynamicManifest,
   resolveBrandAssetFile,
+  getCompanyLogoHash,
+  renderCompanyBrandIcon,
   type BrandAssetFilename,
 } from './server/brandAssets.ts';
 
@@ -71,12 +73,81 @@ async function startServer() {
         baseManifest.description = `${matchedCompany.name} — Vehicles Management System`;
         baseManifest.id = `/?company=${encodeURIComponent(portalSlug)}`;
         baseManifest.start_url = `/?company=${encodeURIComponent(portalSlug)}`;
+
+        if (matchedCompany.logoUrl && matchedCompany.logoUrl.startsWith('data:image/')) {
+          const logoVer = encodeURIComponent(getCompanyLogoHash(matchedCompany.logoUrl) || String(version));
+          const cId = encodeURIComponent(matchedCompany.id);
+          baseManifest.icons = [
+            {
+              src: `/company-icon/${cId}/pwa-192x192.png?v=${logoVer}`,
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: `/company-icon/${cId}/pwa-512x512.png?v=${logoVer}`,
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: `/company-icon/${cId}/pwa-maskable-512x512.png?v=${logoVer}`,
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ];
+        }
       }
     }
 
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json(baseManifest);
+  });
+
+  // Serve per-company isolated icons/favicons/PWA icons derived from that company's logoUrl
+  app.get('/company-icon/:companyId/:filename', async (req, res, next) => {
+    await db.ensureSqlSynced().catch(() => {});
+    const filename = req.params.filename as BrandAssetFilename;
+    if (!(BRAND_ASSET_FILENAMES as readonly string[]).includes(filename)) {
+      return next();
+    }
+
+    const companyKey = decodeURIComponent(req.params.companyId || '').trim();
+    const company = db
+      .getCompanies()
+      .find(
+        (c) =>
+          c.id === companyKey ||
+          c.slug?.toLowerCase() === companyKey.toLowerCase()
+      );
+
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    if (filename.endsWith('.ico')) {
+      res.setHeader('Content-Type', 'image/x-icon');
+    } else if (filename.endsWith('.jpg')) {
+      res.setHeader('Content-Type', 'image/jpeg');
+    } else {
+      res.setHeader('Content-Type', 'image/png');
+    }
+
+    if (company?.logoUrl && company.logoUrl.startsWith('data:image/')) {
+      try {
+        const iconBuffer = await renderCompanyBrandIcon(company.logoUrl, filename);
+        if (iconBuffer) {
+          return res.send(iconBuffer);
+        }
+      } catch {
+        // Fallback to default brand icon below
+      }
+    }
+
+    const fallbackFile = resolveBrandAssetFile(filename);
+    if (!fs.existsSync(fallbackFile)) {
+      return next();
+    }
+    return res.sendFile(fallbackFile);
   });
 
   // Serve brand icons/favicons/logos with instant revalidation (supports live uploaded icons)

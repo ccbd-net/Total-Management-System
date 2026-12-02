@@ -87,7 +87,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const isBrandAsset = BRAND_ASSET_PATHS.has(url.pathname);
+  const isBrandAsset =
+    BRAND_ASSET_PATHS.has(url.pathname) || url.pathname.startsWith('/company-icon/');
 
   event.respondWith(
     fetch(isBrandAsset ? new Request(event.request, { cache: 'no-store' }) : event.request)

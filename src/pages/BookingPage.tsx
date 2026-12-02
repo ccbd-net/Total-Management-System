@@ -7,7 +7,14 @@ import { TripAlertBanner } from '../components/TripAlertBanner.tsx';
 import { ThermalTicketModal } from '../components/ThermalTicketModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
-import { formatTaka, toBengaliDigits, getTodayDhakaDate, formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
+import {
+  formatTaka,
+  toBengaliDigits,
+  getTodayDhakaDate,
+  formatBengaliDate,
+  formatTime12Hour,
+  getNowDhakaTime12h,
+} from '../utils/formatters.ts';
 import {
   groupSchedulesByRouteNumber,
   getBookingFareParts,
@@ -16,8 +23,10 @@ import {
   stripRouteNumberPrefix,
   parseDepartureTimeToMinutes,
   getDownTripProximityRankMap,
+  getRouteShadeStyle,
+  countTransportTrips,
 } from '../utils/routeSort.ts';
-import { getEffectiveSeatCapacity, supportsEngineCover } from '../utils/seatPlan.ts';
+import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import {
   Armchair,
   Calendar,
@@ -79,7 +88,15 @@ export const BookingPage: React.FC<{
   const [checkerSaving, setCheckerSaving] = useState<boolean>(false);
   const [checkerSuccessMsg, setCheckerSuccessMsg] = useState<string>('');
   const [checkerErrorMsg, setCheckerErrorMsg] = useState<string>('');
+  const [liveDhakaTime, setLiveDhakaTime] = useState<string>(() => getNowDhakaTime12h(false));
   const canEditCheckerCounts = isChecker || isMasterAdmin || isModerator;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setLiveDhakaTime(getNowDhakaTime12h(false));
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Load active counters
   const fetchCounters = async () => {
@@ -280,14 +297,17 @@ export const BookingPage: React.FC<{
     if (selectedSeats.length === 0) {
       setManualFare('');
       setIsManualFareOverridden(false);
-    } else if (!isManualFareOverridden && perSeatRate > 0) {
-      setManualFare(String(perSeatRate * selectedSeats.length));
+    } else if (!isManualFareOverridden) {
+      // Keep input value empty so the calculated fare renders in light placeholder ink
+      setManualFare('');
     }
   }, [selectedSeats.length, perSeatRate, selectedCounterId, currentSchedule?.id, isManualFareOverridden]);
 
   const parsedSeatFare =
-    selectedSeats.length > 0 && manualFare.trim() !== '' && !isNaN(Number(manualFare))
-      ? Math.max(0, Number(manualFare))
+    selectedSeats.length > 0
+      ? manualFare.trim() !== '' && !isNaN(Number(manualFare))
+        ? Math.max(0, Number(manualFare))
+        : multipliedRefFare
       : 0;
   const parsedCargoFare =
     cargoFare.trim() !== '' && !isNaN(Number(cargoFare)) ? Math.max(0, Number(cargoFare)) : 0;
@@ -314,10 +334,8 @@ export const BookingPage: React.FC<{
       return;
     }
 
-    if (
-      selectedSeats.length > 0 &&
-      (manualFare.trim() === '' || isNaN(Number(manualFare)) || Number(manualFare) < 0)
-    ) {
+    const hasExplicitFare = manualFare.trim() !== '' && !isNaN(Number(manualFare)) && Number(manualFare) >= 0;
+    if (selectedSeats.length > 0 && !hasExplicitFare && multipliedRefFare <= 0) {
       setErrorMsg('অনুগ্রহ করে নির্বাচিত সিট বুকিংয়ের জন্য সিট ভাড়ার পরিমাণ যুক্ত করুন!');
       return;
     }
@@ -519,7 +537,9 @@ export const BookingPage: React.FC<{
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
               <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8]" />
               <span>
-                নির্ধারিত ট্রিপ তালিকা ({formatBengaliDate(date)} · {toBengaliDigits(schedules.length)} টি ট্রিপ)
+                নির্ধারিত ট্রিপ তালিকা ({formatBengaliDate(date)} ·{' '}
+                {toBengaliDigits(countTransportTrips(schedules).trips)} ট্রিপ /{' '}
+                {toBengaliDigits(schedules.length)} সিঙ্গেল)
               </span>
             </div>
             <span className="text-[10px] text-slate-500">
@@ -541,7 +561,7 @@ export const BookingPage: React.FC<{
                   <span>ডাউন ট্রিপ সময়ানুক্রমিক সিরিয়াল তালিকা</span>
                 </div>
                 <span className="text-[10px] font-semibold text-white/90 tabular-nums">
-                  মোট {toBengaliDigits(schedules.length)} টি ট্রিপ
+                  মোট {toBengaliDigits(countTransportTrips(schedules).trips)} ট্রিপ ({toBengaliDigits(schedules.length)} সিঙ্গেল)
                 </span>
               </div>
               <div className="overflow-x-auto">
@@ -569,6 +589,7 @@ export const BookingPage: React.FC<{
                       );
                       const availableCount = effectiveCapacity - bookedCount;
                       const proximityRank = downProximityMap.get(sch.id);
+                      const routeShade = getRouteShadeStyle(sch.routeNumber, sch.routeName);
                       const rowClass =
                         proximityRank === 1
                           ? isSelected
@@ -599,7 +620,16 @@ export const BookingPage: React.FC<{
                             {formatBengaliDate(sch.date)}
                           </td>
                           <td className="py-2 px-2.5 border-r border-slate-200 font-semibold whitespace-nowrap">
-                            {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
+                            <span
+                              className="inline-block px-2 py-0.5 rounded-md border font-bold text-[10.5px]"
+                              style={{
+                                background: routeShade.background,
+                                borderColor: routeShade.borderColor,
+                                color: routeShade.textColor,
+                              }}
+                            >
+                              {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
+                            </span>
                           </td>
                           <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold whitespace-nowrap">
                             <span>{sch.tripNo}</span>
@@ -652,119 +682,143 @@ export const BookingPage: React.FC<{
             </div>
           ) : (
             <div className="space-y-2.5">
-              {routeGroups.map((group) => (
-                <div
-                  key={`${direction}-${group.routeName}`}
-                  className="border border-slate-200 rounded-xl overflow-hidden bg-white"
-                >
-                  {/* Route Header Strip */}
-                  <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-white bg-[#1e3a8a]">
-                    <div className="flex items-center gap-2 font-bold">
-                      <span className="px-2 py-0.5 rounded bg-white/15 text-white text-[10px] font-black tabular-nums">
-                        {toBengaliDigits(group.routeNumber)} নং রুট
+              {routeGroups.map((group) => {
+                const routeShade = getRouteShadeStyle(group.routeNumber, group.routeName);
+                const groupTripStats = countTransportTrips(group.trips);
+                return (
+                  <div
+                    key={`${direction}-${group.routeName}`}
+                    className="border rounded-xl overflow-hidden bg-white shadow-2xs"
+                    style={{ borderColor: routeShade.borderColor }}
+                  >
+                    {/* Light Two-Tone Route Header Strip */}
+                    <div
+                      className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b"
+                      style={{
+                        background: routeShade.background,
+                        color: routeShade.textColor,
+                        borderBottomColor: routeShade.borderColor,
+                      }}
+                    >
+                      <div className="flex items-center gap-2 font-bold">
+                        <span
+                          className="px-2 py-0.5 rounded text-[10px] font-black tabular-nums border"
+                          style={{
+                            background: routeShade.badgeBackground,
+                            color: routeShade.badgeTextColor,
+                            borderColor: routeShade.borderColor,
+                          }}
+                        >
+                          {toBengaliDigits(group.routeNumber)} নং রুট
+                        </span>
+                        <span className="font-extrabold">{stripRouteNumberPrefix(group.routeName)}</span>
+                      </div>
+                      <span className="text-[10px] font-bold tabular-nums opacity-90">
+                        মোট {toBengaliDigits(groupTripStats.trips)} ট্রিপ ({toBengaliDigits(groupTripStats.singles)} সিঙ্গেল)
                       </span>
-                      <span>{stripRouteNumberPrefix(group.routeName)}</span>
                     </div>
-                    <span className="text-[10px] font-semibold text-white/90 tabular-nums">
-                      মোট {toBengaliDigits(group.trips.length)} টি ট্রিপ
-                    </span>
-                  </div>
 
-                  {/* Excel Grid Table (UP trips crisp black text) */}
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-[11px]">
-                      <thead>
-                        <tr className="bg-[#1d4ed8] border-b border-[#1e40af] text-white font-bold text-[11px]">
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 text-center w-12">ক্রম</th>
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">তারিখ</th>
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">ট্রিপ নং</th>
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">ছাড়ার সময়</th>
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">গাড়ি নম্বর</th>
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">সুপারভাইজার</th>
-                          <th className="py-2 px-2.5 border-r border-blue-600/60 text-center whitespace-nowrap">খালি আসন</th>
-                          <th className="py-2 px-2.5 text-center whitespace-nowrap">বুকিং সিলেক্ট</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 text-slate-950">
-                        {group.trips.map((sch) => {
-                          const isSelected = sch.id === selectedScheduleId;
-                          const bookedCount = sch.totalBookedSeats || 0;
-                          const effectiveCapacity = getEffectiveSeatCapacity(
-                            sch.seatCapacity,
-                            sch.hasEngineCoverSeats
-                          );
-                          const availableCount = effectiveCapacity - bookedCount;
+                    {/* Excel Grid Table (UP trips crisp black text with subtle route shade tint) */}
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-[11px]">
+                        <thead>
+                          <tr className="bg-[#1d4ed8] border-b border-[#1e40af] text-white font-bold text-[11px]">
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 text-center w-12">ক্রম</th>
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">তারিখ</th>
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">ট্রিপ নং</th>
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">ছাড়ার সময়</th>
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">গাড়ি নম্বর</th>
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 whitespace-nowrap">সুপারভাইজার</th>
+                            <th className="py-2 px-2.5 border-r border-blue-600/60 text-center whitespace-nowrap">খালি আসন</th>
+                            <th className="py-2 px-2.5 text-center whitespace-nowrap">বুকিং সিলেক্ট</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 text-slate-950">
+                          {group.trips.map((sch, tIdx) => {
+                            const isSelected = sch.id === selectedScheduleId;
+                            const bookedCount = sch.totalBookedSeats || 0;
+                            const effectiveCapacity = getEffectiveSeatCapacity(
+                              sch.seatCapacity,
+                              sch.hasEngineCoverSeats
+                            );
+                            const availableCount = effectiveCapacity - bookedCount;
 
-                          return (
-                            <tr
-                              key={sch.id}
-                              onClick={() => setSelectedScheduleId(sch.id)}
-                              className={`cursor-pointer transition-colors text-slate-950 ${
-                                isSelected
-                                  ? 'bg-[#dbeafe] font-semibold'
-                                  : 'odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff]'
-                              }`}
-                            >
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-center font-bold text-slate-950 tabular-nums">
-                                {toBengaliDigits(sch.serialInRoute)}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-slate-950 whitespace-nowrap tabular-nums">
-                                {formatBengaliDate(sch.date)}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap">
-                                <span>{sch.tripNo}</span>
-                                {sch.tripSequenceLabel && (
-                                  <span className="ml-1.5 text-[10px] font-sans font-bold text-slate-950">
-                                    ({sch.tripSequenceLabel})
+                            return (
+                              <tr
+                                key={sch.id}
+                                onClick={() => setSelectedScheduleId(sch.id)}
+                                style={
+                                  isSelected
+                                    ? { background: routeShade.badgeBackground }
+                                    : tIdx % 2 === 1
+                                    ? { background: routeShade.rowTint }
+                                    : undefined
+                                }
+                                className={`cursor-pointer transition-colors text-slate-950 ${
+                                  isSelected ? 'font-semibold' : 'bg-white hover:bg-[#eff6ff]'
+                                }`}
+                              >
+                                <td className="py-2 px-2.5 border-r border-slate-200 text-center font-bold text-slate-950 tabular-nums">
+                                  {toBengaliDigits(sch.serialInRoute)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-200 text-slate-950 whitespace-nowrap tabular-nums">
+                                  {formatBengaliDate(sch.date)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap">
+                                  <span>{sch.tripNo}</span>
+                                  {sch.tripSequenceLabel && (
+                                    <span className="ml-1.5 text-[10px] font-sans font-bold text-slate-950">
+                                      ({sch.tripSequenceLabel})
+                                    </span>
+                                  )}
+                                  {sch.isNightHold && (
+                                    <span className="ml-1.5 text-[10px] font-sans font-bold text-slate-950">
+                                      · নাইট হোল্ড
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap tabular-nums">
+                                  {formatTime12Hour(sch.departureTime)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-200 font-bold text-slate-950 whitespace-nowrap tabular-nums">
+                                  {sch.vehicleRegNo}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-200 text-slate-950 whitespace-nowrap">
+                                  {sch.supervisor || 'অনির্ধারিত'}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-200 text-center whitespace-nowrap tabular-nums">
+                                  <span className="font-bold text-slate-950">
+                                    {toBengaliDigits(availableCount)}
                                   </span>
-                                )}
-                                {sch.isNightHold && (
-                                  <span className="ml-1.5 text-[10px] font-sans font-bold text-slate-950">
-                                    · নাইট হোল্ড
+                                  <span className="text-slate-600">
+                                    /{toBengaliDigits(effectiveCapacity)}
                                   </span>
-                                )}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap tabular-nums">
-                                {formatTime12Hour(sch.departureTime)}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 font-bold text-slate-950 whitespace-nowrap tabular-nums">
-                                {sch.vehicleRegNo}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-slate-950 whitespace-nowrap">
-                                {sch.supervisor || 'অনির্ধারিত'}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-200 text-center whitespace-nowrap tabular-nums">
-                                <span className="font-bold text-slate-950">
-                                  {toBengaliDigits(availableCount)}
-                                </span>
-                                <span className="text-slate-600">
-                                  /{toBengaliDigits(effectiveCapacity)}
-                                </span>
-                              </td>
-                              <td className="py-2 px-2.5 text-center whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedScheduleId(sch.id);
-                                  }}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-[#1d4ed8] text-white'
-                                      : 'bg-[#f8fafc] hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200'
-                                  }`}
-                                >
-                                  {isSelected ? 'নির্বাচিত' : 'নির্বাচন করুন'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                                </td>
+                                <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedScheduleId(sch.id);
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-[#1d4ed8] text-white'
+                                        : 'bg-[#f8fafc] hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200'
+                                    }`}
+                                  >
+                                    {isSelected ? 'নির্বাচিত' : 'নির্বাচন করুন'}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -781,123 +835,133 @@ export const BookingPage: React.FC<{
                 <TripAlertBanner schedule={currentSchedule} />
               </div>
 
-              <div className="w-full flex items-center justify-between mb-4 pb-2 border-b border-slate-200 gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">{currentSchedule.vehicleRegNo}</h3>
-                    {currentSchedule.tripSequenceLabel && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#eff6ff] text-[#1e3a8a] border border-[#bfdbfe]">
-                        {currentSchedule.tripSequenceLabel}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    {currentSchedule.vehicleOwnerName ? `শেয়ারহোল্ডার: ${currentSchedule.vehicleOwnerName} | ` : ''}
-                    {toBengaliDigits(currentSchedule.seatCapacity)} সিট
-                    {currentSchedule.hasEngineCoverSeats && supportsEngineCover(currentSchedule.seatCapacity)
-                      ? ' + ৬ ইঞ্জিন'
-                      : ''}{' '}
-                    | ছাড়ার সময়: {formatTime12Hour(currentSchedule.departureTime)}
-                  </p>
-                </div>
-
-                <div className="text-right shrink-0">
-                  <span className="text-xs font-bold text-[#1d4ed8] bg-[#eff6ff] px-2.5 py-1 rounded-lg border border-[#bfdbfe]">
-                    ভাড়া: ম্যানুয়াল
-                  </span>
-                </div>
-              </div>
-
-              {/* Checker Role Panel: Total Seats, Counter Booking Sum, Road Booking & Remaining Formula */}
-              {canEditCheckerCounts && (() => {
+              {/* Compact Checking Info + Checker Entry directly above SeatMap */}
+              {(() => {
                 const effectiveTotalSeats = getEffectiveSeatCapacity(
                   currentSchedule.seatCapacity,
                   currentSchedule.hasEngineCoverSeats
                 );
-                const counterVal = Math.max(0, Number(checkerCounterInput || 0) || 0);
-                const roadVal = Math.max(0, Number(checkerRoadInput || 0) || 0);
-                const remainingSeats = effectiveTotalSeats - (counterVal + roadVal);
+                const counterVal = canEditCheckerCounts
+                  ? Math.max(0, Number(checkerCounterInput || 0) || 0)
+                  : Math.max(0, Number(currentSchedule.checkerCounterSeats || 0) || 0);
+                const roadVal = canEditCheckerCounts
+                  ? Math.max(0, Number(checkerRoadInput || 0) || 0)
+                  : Math.max(0, Number(currentSchedule.checkerRoadSeats || 0) || 0);
+                const totalChecked = counterVal + roadVal;
+                const remainingSeats = effectiveTotalSeats - totalChecked;
+                const checkingTimeText = currentSchedule.checkerUpdatedAt
+                  ? formatTime12Hour(currentSchedule.checkerUpdatedAt)
+                  : 'জমা হয়নি';
 
                 return (
                   <form
-                    onSubmit={handleSaveCheckerCounts}
-                    className="w-full mb-4 p-3 bg-[#f8fafc] rounded-xl border border-[#bfdbfe] space-y-2.5"
+                    onSubmit={canEditCheckerCounts ? handleSaveCheckerCounts : (e) => e.preventDefault()}
+                    className="w-full mb-3 px-3 py-2.5 bg-[#f8fafc] rounded-xl border border-[#bfdbfe] space-y-1.5"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-xs font-extrabold text-[#1e3a8a]">
-                        চেকার হিসাব · {currentSchedule.vehicleRegNo} (
-                        {currentSchedule.direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'})
+                    {/* Line 1: চেকিং ইনফো* আপ/ডাউন রুট (চেকিং টাইম) এখন */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-extrabold text-[#1e3a8a] border-b border-[#dbeafe] pb-1">
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        <span className="text-[#dc2626]">চেকিং ইনফো*</span>
+                        <span>{currentSchedule.direction === 'UP' ? 'আপ' : 'ডাউন'}</span>
+                        <span className="truncate">
+                          {formatCompactRouteDisplay(currentSchedule.routeNumber, currentSchedule.routeName)}
+                        </span>
+                        <span className="text-[#1d4ed8] font-mono tabular-nums">({checkingTimeText})</span>
                       </div>
-                      <div className="px-2 py-0.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] text-[11px] font-black text-[#1d4ed8] tabular-nums">
-                        গাড়ির মোট সিট: {toBengaliDigits(effectiveTotalSeats)} টি
-                        {currentSchedule.hasEngineCoverSeats ? ' (ইঞ্জিন কাভারসহ)' : ''}
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[10px] font-black text-[#1d4ed8] shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a]" />
+                        <span>এখন {liveDhakaTime}</span>
+                      </span>
+                    </div>
+
+                    {/* Line 2: তারিখ - গাড়ি নং - ছাড়ার সময় - সুভা নাম */}
+                    <div className="text-[11px] font-bold text-slate-800 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                      <span>{formatBengaliDate(currentSchedule.date)}</span>
+                      <span className="text-slate-400">-</span>
+                      <span className="font-mono font-black text-slate-950">{currentSchedule.vehicleRegNo}</span>
+                      <span className="text-slate-400">-</span>
+                      <span className="font-mono text-[#1e3a8a]">{formatTime12Hour(currentSchedule.departureTime)}</span>
+                      <span className="text-slate-400">-</span>
+                      <span>সুভা {currentSchedule.supervisor || 'অনির্ধারিত'}</span>
+                    </div>
+
+                    {/* Line 3: সিট সংখ্যা - কাউবুক + রোডবুক = মোট বুক (+ সাবমিট) */}
+                    <div className="pt-0.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] font-extrabold text-[#1e3a8a] tabular-nums">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-900">
+                          সিট {toBengaliDigits(effectiveTotalSeats)}
+                        </span>
+                        <span className="text-slate-400">-</span>
+                        <label className="inline-flex items-center gap-1 text-slate-700">
+                          <span>কাউবুক</span>
+                          {canEditCheckerCounts ? (
+                            <input
+                              type="number"
+                              min="0"
+                              max="200"
+                              value={checkerCounterInput}
+                              onChange={(e) => setCheckerCounterInput(e.target.value)}
+                              placeholder="০"
+                              className="w-12 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-center text-xs font-black text-slate-950 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
+                            />
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-950">
+                              {toBengaliDigits(counterVal)}
+                            </span>
+                          )}
+                        </label>
+                        <span>+</span>
+                        <label className="inline-flex items-center gap-1 text-slate-700">
+                          <span>রোডবুক</span>
+                          {canEditCheckerCounts ? (
+                            <input
+                              type="number"
+                              min="0"
+                              max="200"
+                              value={checkerRoadInput}
+                              onChange={(e) => setCheckerRoadInput(e.target.value)}
+                              placeholder="০"
+                              className="w-12 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-center text-xs font-black text-slate-950 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
+                            />
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-950">
+                              {toBengaliDigits(roadVal)}
+                            </span>
+                          )}
+                        </label>
+                        <span>=</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border font-black ${
+                            remainingSeats < 0
+                              ? 'bg-red-50 border-red-200 text-red-700'
+                              : 'bg-[#eff6ff] border-[#bfdbfe] text-[#1d4ed8]'
+                          }`}
+                        >
+                          মোট বুক {toBengaliDigits(totalChecked)}
+                        </span>
                       </div>
+
+                      {canEditCheckerCounts && (
+                        <button
+                          type="submit"
+                          disabled={checkerSaving}
+                          className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-md text-[11px] font-bold shadow-2xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                        >
+                          {checkerSaving ? 'জমা...' : 'সাবমিট'}
+                        </button>
+                      )}
                     </div>
 
                     {checkerErrorMsg && (
-                      <div className="p-2 bg-red-50 border border-red-200 rounded-lg text-[11px] font-bold text-red-700">
+                      <div className="text-[10.5px] font-bold text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
                         {checkerErrorMsg}
                       </div>
                     )}
                     {checkerSuccessMsg && (
-                      <div className="p-2 bg-[#eff6ff] border border-[#93c5fd] rounded-lg text-[11px] font-bold text-[#1e3a8a]">
+                      <div className="text-[10.5px] font-bold text-[#1e3a8a] bg-[#eff6ff] border border-[#bfdbfe] rounded px-2 py-1">
                         {checkerSuccessMsg}
                       </div>
                     )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                      <div className="sm:col-span-4">
-                        <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
-                          কাউন্টার বুকিং (সকল কাউন্টার)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="200"
-                          value={checkerCounterInput}
-                          onChange={(e) => setCheckerCounterInput(e.target.value)}
-                          placeholder="০"
-                          className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
-                        />
-                      </div>
-                      <div className="sm:col-span-4">
-                        <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
-                          রোড বুকিং (ম্যানুয়াল)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="200"
-                          value={checkerRoadInput}
-                          onChange={(e) => setCheckerRoadInput(e.target.value)}
-                          placeholder="০"
-                          className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] tabular-nums"
-                        />
-                      </div>
-                      <div className="sm:col-span-4">
-                        <button
-                          type="submit"
-                          disabled={checkerSaving}
-                          className="w-full min-h-[38px] px-3 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          {checkerSaving ? 'জমা হচ্ছে...' : 'সাবমিট করুন'}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div
-                      className={`px-3 py-2 rounded-lg border text-xs font-extrabold tabular-nums flex flex-wrap items-center justify-between gap-2 ${
-                        remainingSeats < 0
-                          ? 'bg-red-50 border-red-200 text-red-700'
-                          : 'bg-white border-[#bfdbfe] text-[#1e3a8a]'
-                      }`}
-                    >
-                      <span>বুকিং বাকি:</span>
-                      <span>
-                        {toBengaliDigits(effectiveTotalSeats)} - ({toBengaliDigits(counterVal)} +{' '}
-                        {toBengaliDigits(roadVal)}) = {toBengaliDigits(remainingSeats)} সিট বুকিং বাকি
-                      </span>
-                    </div>
                   </form>
                 );
               })()}
@@ -1047,7 +1111,7 @@ export const BookingPage: React.FC<{
                             type="button"
                             onClick={() => {
                               setIsManualFareOverridden(false);
-                              setManualFare(String(perSeatRate * selectedSeats.length));
+                              setManualFare('');
                             }}
                             className="text-[10px] font-bold text-[#1d4ed8] hover:text-[#1e3a8a] bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 rounded cursor-pointer"
                           >
@@ -1066,16 +1130,19 @@ export const BookingPage: React.FC<{
                           step="10"
                           value={manualFare}
                           onChange={(e) => {
-                            setIsManualFareOverridden(true);
-                            setManualFare(e.target.value);
+                            const nextVal = e.target.value;
+                            setManualFare(nextVal);
+                            setIsManualFareOverridden(nextVal.trim() !== '');
                           }}
                           disabled={selectedSeats.length === 0}
                           placeholder={
                             selectedSeats.length === 0
                               ? 'সিট নিলে চালু হবে'
+                              : multipliedRefFare > 0
+                              ? String(multipliedRefFare)
                               : 'সিট ভাড়া লিখুন'
                           }
-                          className="w-full pl-8 pr-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-sm font-bold text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none disabled:opacity-60 disabled:cursor-not-allowed tabular-nums"
+                          className="w-full pl-8 pr-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-sm font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-semibold focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none disabled:opacity-60 disabled:cursor-not-allowed tabular-nums"
                         />
                       </div>
 

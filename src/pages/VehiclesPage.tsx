@@ -8,6 +8,7 @@ import {
   normalizeWhatsAppPhone,
   buildOwnerWhatsAppMessage,
 } from '../utils/whatsapp.ts';
+import { countTransportTrips } from '../utils/routeSort.ts';
 import { SeatMap } from '../components/SeatMap.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import {
@@ -330,16 +331,18 @@ export const VehiclesPage: React.FC = () => {
         const total = Math.max(0, Number(t.totalCollection) || 0);
         return acc + (t.totalSeatCollection !== undefined ? Number(t.totalSeatCollection) : Math.max(0, total - cargo));
       }, 0);
+      const dailyTripUnits = countTransportTrips(o.dailyTrips).trips;
+      const monthlyTripUnits = countTransportTrips(o.monthlyTrips).trips;
       return [
         idx + 1,
         `"${o.ownerName}"`,
         `"${o.ownerPhone || '-'}"`,
         o.vehicles.length,
         `"${o.vehicles.map((v) => v.regNo).join(', ')}"`,
-        o.dailyTrips.length,
+        dailyTripUnits,
         dailyAmount,
         dailyRent,
-        o.monthlyTrips.length,
+        monthlyTripUnits,
         monthlySeats,
         monthlySeatFare,
         monthlyCargo,
@@ -512,12 +515,16 @@ export const VehiclesPage: React.FC = () => {
                       </tr>
                     ) : (
                       vehicles.map((v, idx) => {
-                        const todayCount = schedules.filter(
-                          (s) => s.vehicleId === v.id && s.date === reportDate && s.status !== 'cancelled'
-                        ).length;
-                        const monthCount = schedules.filter(
-                          (s) => s.vehicleId === v.id && s.date && s.date.startsWith(reportMonth) && s.status !== 'cancelled'
-                        ).length;
+                        const todayCount = countTransportTrips(
+                          schedules.filter(
+                            (s) => s.vehicleId === v.id && s.date === reportDate && s.status !== 'cancelled'
+                          )
+                        ).trips;
+                        const monthCount = countTransportTrips(
+                          schedules.filter(
+                            (s) => s.vehicleId === v.id && s.date && s.date.startsWith(reportMonth) && s.status !== 'cancelled'
+                          )
+                        ).trips;
 
                         return (
                           <tr key={v.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
@@ -641,12 +648,16 @@ export const VehiclesPage: React.FC = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {vehicles.map((v) => {
-                const todayCount = schedules.filter(
-                  (s) => s.vehicleId === v.id && s.date === reportDate && s.status !== 'cancelled'
-                ).length;
-                const monthCount = schedules.filter(
-                  (s) => s.vehicleId === v.id && s.date && s.date.startsWith(reportMonth) && s.status !== 'cancelled'
-                ).length;
+                const todayCount = countTransportTrips(
+                  schedules.filter(
+                    (s) => s.vehicleId === v.id && s.date === reportDate && s.status !== 'cancelled'
+                  )
+                ).trips;
+                const monthCount = countTransportTrips(
+                  schedules.filter(
+                    (s) => s.vehicleId === v.id && s.date && s.date.startsWith(reportMonth) && s.status !== 'cancelled'
+                  )
+                ).trips;
 
                 return (
                   <div
@@ -851,16 +862,18 @@ export const VehiclesPage: React.FC = () => {
               const dailyAmount = dailySeatFare + dailyCargo;
               const dailyVehicleRent = o.dailyTrips.reduce((acc, t) => acc + getScheduleVehicleRent(t), 0);
 
-              // Per-vehicle breakdown inside this shareholder group
+              // Per-vehicle breakdown inside this shareholder group (0.5 per UP/DOWN single)
+              const groupDailyTripCount = countTransportTrips(o.dailyTrips).trips;
+              const groupMonthlyTripCount = countTransportTrips(o.monthlyTrips).trips;
               const perVehicleRows = o.vehicles.map((v) => {
                 const vDaily = o.dailyTrips.filter((t) => t.vehicleId === v.id || t.vehicleRegNo === v.regNo);
                 const vMonthly = o.monthlyTrips.filter((t) => t.vehicleId === v.id || t.vehicleRegNo === v.regNo);
                 return {
                   vehicle: v,
-                  dailyTrips: vDaily.length,
+                  dailyTrips: countTransportTrips(vDaily).trips,
                   dailyIncome: vDaily.reduce((sum, t) => sum + (Number(t.totalCollection) || 0), 0),
                   dailyRent: vDaily.reduce((sum, t) => sum + getScheduleVehicleRent(t), 0),
-                  monthlyTrips: vMonthly.length,
+                  monthlyTrips: countTransportTrips(vMonthly).trips,
                   monthlyIncome: vMonthly.reduce((sum, t) => sum + (Number(t.totalCollection) || 0), 0),
                   monthlyRent: vMonthly.reduce((sum, t) => sum + getScheduleVehicleRent(t), 0),
                 };
@@ -930,7 +943,7 @@ export const VehiclesPage: React.FC = () => {
                           <tr className="bg-[#eff6ff] border-t border-[#bfdbfe] font-extrabold text-[#1e3a8a]">
                             <td className="py-1.5 px-2 border-r border-[#bfdbfe]">গ্রুপ মোট ({toBengaliDigits(o.vehicles.length)} গাড়ি)</td>
                             <td className="py-1.5 px-2 border-r border-[#bfdbfe] text-center tabular-nums">
-                              {toBengaliDigits(o.dailyTrips.length)} / {toBengaliDigits(o.monthlyTrips.length)} টি
+                              {toBengaliDigits(groupDailyTripCount)} / {toBengaliDigits(groupMonthlyTripCount)} টি
                             </td>
                             <td className="py-1.5 px-2 border-r border-[#bfdbfe] text-right tabular-nums text-[#16a34a]">
                               {formatTaka(dailyAmount)} / {formatTaka(monthlyAmount)}
@@ -951,7 +964,7 @@ export const VehiclesPage: React.FC = () => {
                           নির্বাচিত দিন ({formatBengaliDate(reportDate)})
                         </div>
                         <div className="text-base font-black text-[#1e3a8a] tabular-nums">
-                          {toBengaliDigits(o.dailyTrips.length)} <span className="text-xs font-semibold">টি ট্রিপ</span>
+                          {toBengaliDigits(groupDailyTripCount)} <span className="text-xs font-semibold">টি ট্রিপ</span>
                         </div>
                         <div className="text-[11px] text-slate-700 mt-0.5 tabular-nums">
                           যাত্রী: {toBengaliDigits(dailySeats)} | আয়: <strong className="text-[#16a34a]">{formatTaka(dailyAmount)}</strong>
@@ -967,7 +980,7 @@ export const VehiclesPage: React.FC = () => {
                           চলতি মাসে ({reportMonth})
                         </div>
                         <div className="text-base font-black text-[#1d4ed8] tabular-nums">
-                          {toBengaliDigits(o.monthlyTrips.length)} <span className="text-xs font-semibold">টি ট্রিপ</span>
+                          {toBengaliDigits(groupMonthlyTripCount)} <span className="text-xs font-semibold">টি ট্রিপ</span>
                         </div>
                         <div className="text-[11px] text-[#1e3a8a] mt-0.5 tabular-nums">
                           যাত্রী: {toBengaliDigits(monthlySeats)} | আয়: <strong className="text-[#16a34a]">{formatTaka(monthlyAmount)}</strong>
@@ -992,14 +1005,14 @@ export const VehiclesPage: React.FC = () => {
                                 ownerName: o.ownerName,
                                 ownerPhone: o.ownerPhone,
                                 vehicles: o.vehicles.map((v) => v.regNo),
-                                tripCount: o.dailyTrips.length,
+                                tripCount: groupDailyTripCount,
                                 bookedSeats: dailySeats,
                                 seatFare: dailySeatFare,
                                 cargoFare: dailyCargo,
                                 totalFare: dailyAmount,
                                 customLines: [
                                   `গাড়ি ভাড়া (আপ+ডাউন): ${formatTaka(dailyVehicleRent)}`,
-                                  `চলতি মাস (${reportMonth}) মোট ট্রিপ: ${toBengaliDigits(o.monthlyTrips.length)} টি`,
+                                  `চলতি মাস (${reportMonth}) মোট ট্রিপ: ${toBengaliDigits(groupMonthlyTripCount)} টি`,
                                   `মাসিক আয়: ${formatTaka(monthlyAmount)} | মাসিক গাড়ি ভাড়া: ${formatTaka(monthlyVehicleRent)}`,
                                 ],
                               }

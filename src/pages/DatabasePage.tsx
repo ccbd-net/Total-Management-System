@@ -932,7 +932,13 @@ export const DatabasePage: React.FC = () => {
       const g = grouped.get(ownerName)!;
       g.vehicles.add(r.vehicleRegNo);
       if (!g.ownerPhone && r.vehicleOwnerPhone) g.ownerPhone = r.vehicleOwnerPhone;
-      g.tripCount += r.isFullTrip ? 1 : 0;
+      const rowTripUnits =
+        r.upTripNo || r.downTripNo
+          ? (r.upTripNo ? 0.5 : 0) + (r.downTripNo ? 0.5 : 0)
+          : r.isFullTrip
+          ? 1
+          : 0.5;
+      g.tripCount = Math.round((g.tripCount + rowTripUnits) * 10) / 10;
       g.bookedSeats += r.combinedSeats;
       g.seatFare += r.combinedSeatFare;
       g.cargoFare += r.combinedCargoFare;
@@ -949,7 +955,7 @@ export const DatabasePage: React.FC = () => {
       ownerName: g.ownerName,
       ownerPhone: g.ownerPhone,
       vehicles: Array.from(g.vehicles),
-      tripCount: g.tripCount || 1,
+      tripCount: g.tripCount,
       bookedSeats: g.bookedSeats,
       seatFare: g.seatFare,
       cargoFare: g.cargoFare,

@@ -18,6 +18,8 @@ import {
 import {
   generateBrandAssetsFromBuffer,
   restoreDefaultBrandAssets,
+  normalizeCompanyLogoDataUrl,
+  getCompanyLogoHash,
 } from '../brandAssets.ts';
 import {
   createSession,
@@ -89,6 +91,29 @@ apiRouter.use((req, res, next) => {
 function toBnDigits(num: number | string): string {
   const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
   return String(num).replace(/\d/g, (d) => bn[parseInt(d, 10)]);
+}
+
+function roundTripUnits(units: number): number {
+  return Math.round(units * 10) / 10;
+}
+
+function getNextTripNumberForDate(
+  schedules: Schedule[],
+  date: string,
+  direction: 'UP' | 'DOWN',
+  offset: number = 0
+): string {
+  const sameDateDir = schedules.filter((s) => s.date === date && s.direction === direction);
+  let maxSeq = 0;
+  for (const s of sameDateDir) {
+    const m = s.tripNo?.match(/^TR-(?:UP|DOWN)-(\d+)$/i);
+    if (m && m[1]) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  const nextSeq = Math.max(sameDateDir.length, maxSeq) + 1 + offset;
+  return `TR-${direction}-${String(nextSeq).padStart(3, '0')}`;
 }
 
 export function isNextDay(date1: string, date2: string): boolean {
@@ -1463,20 +1488,29 @@ apiRouter.get('/supervisors', authMiddleware, requireCompanyScope, (req: Authent
   const schedules = db.getSchedules(companyId);
   const scheduleMap = new Map(schedules.map((s) => [s.id, s]));
 
-  // Count only full completed reconciled trips (সমন্বয় সম্পন্ন ট্রিপ)
+  // Transport sector trip counting: 1 UP single = 0.5 trip, 1 DOWN single = 0.5 trip, 1 UP + 1 DOWN = 1 trip
   const supervisorsWithTrips = rawSupervisors.map((s) => {
     const sName = s.name.trim().toLowerCase();
-    const count = reconciliations.filter((r) => {
-      if (r.supervisor && r.supervisor.trim().toLowerCase() === sName) return true;
+    let tripUnits = 0;
+    for (const r of reconciliations) {
       const up = r.upTripId ? scheduleMap.get(r.upTripId) : undefined;
       const down = r.downTripId ? scheduleMap.get(r.downTripId) : undefined;
-      if (up?.supervisor && up.supervisor.trim().toLowerCase() === sName) return true;
-      if (down?.supervisor && down.supervisor.trim().toLowerCase() === sName) return true;
-      return false;
-    }).length;
+      if (up || down) {
+        if (up) {
+          const upSup = (up.supervisor || r.supervisor || '').trim().toLowerCase();
+          if (upSup === sName) tripUnits += 0.5;
+        }
+        if (down) {
+          const downSup = (down.supervisor || r.supervisor || '').trim().toLowerCase();
+          if (downSup === sName) tripUnits += 0.5;
+        }
+      } else if (r.supervisor && r.supervisor.trim().toLowerCase() === sName) {
+        tripUnits += r.upTripId && r.downTripId ? 1 : 0.5;
+      }
+    }
     return {
       ...s,
-      totalTrips: count,
+      totalTrips: roundTripUnits(tripUnits),
     };
   });
 
@@ -1598,20 +1632,29 @@ apiRouter.get('/drivers', authMiddleware, requireCompanyScope, (req: Authenticat
   const schedules = db.getSchedules(companyId);
   const scheduleMap = new Map(schedules.map((s) => [s.id, s]));
 
-  // Count only full completed reconciled trips (সমন্বয় সম্পন্ন ট্রিপ)
+  // Transport sector trip counting: 1 UP single = 0.5 trip, 1 DOWN single = 0.5 trip, 1 UP + 1 DOWN = 1 trip
   const driversWithTrips = rawDrivers.map((d) => {
     const dName = d.name.trim().toLowerCase();
-    const count = reconciliations.filter((r) => {
-      if (r.driver && r.driver.trim().toLowerCase() === dName) return true;
+    let tripUnits = 0;
+    for (const r of reconciliations) {
       const up = r.upTripId ? scheduleMap.get(r.upTripId) : undefined;
       const down = r.downTripId ? scheduleMap.get(r.downTripId) : undefined;
-      if (up?.driver && up.driver.trim().toLowerCase() === dName) return true;
-      if (down?.driver && down.driver.trim().toLowerCase() === dName) return true;
-      return false;
-    }).length;
+      if (up || down) {
+        if (up) {
+          const upDrv = (up.driver || r.driver || '').trim().toLowerCase();
+          if (upDrv === dName) tripUnits += 0.5;
+        }
+        if (down) {
+          const downDrv = (down.driver || r.driver || '').trim().toLowerCase();
+          if (downDrv === dName) tripUnits += 0.5;
+        }
+      } else if (r.driver && r.driver.trim().toLowerCase() === dName) {
+        tripUnits += r.upTripId && r.downTripId ? 1 : 0.5;
+      }
+    }
     return {
       ...d,
-      totalTrips: count,
+      totalTrips: roundTripUnits(tripUnits),
     };
   });
 
@@ -2082,8 +2125,11 @@ apiRouter.post(
       }
     }
 
-    const tripCount = db.getSchedules(targetCompanyId).length + 1;
-    const tripNo = `TR-${direction}-${String(tripCount).padStart(3, '0')}`;
+    const tripNo = getNextTripNumberForDate(
+      db.getSchedules(targetCompanyId),
+      date,
+      direction as 'UP' | 'DOWN'
+    );
 
     // Calculate nightHoldNextDate if night hold is checked
     let nightHoldNextDate: string | undefined = undefined;
@@ -2219,7 +2265,6 @@ apiRouter.post(
     );
     const createdSchedules: Schedule[] = [];
     let skippedCount = 0;
-    const baseTripCount = allCompanySchedules.length;
 
     for (const src of sourceUpTrips) {
       const isDuplicate =
@@ -2257,7 +2302,12 @@ apiRouter.post(
         nightHoldNextDate = d.toISOString().split('T')[0];
       }
 
-      const tripNo = `TR-UP-${String(baseTripCount + createdSchedules.length + 1).padStart(3, '0')}`;
+      const tripNo = getNextTripNumberForDate(
+        allCompanySchedules,
+        targetDate,
+        'UP',
+        createdSchedules.length
+      );
       const linkedRoute = routeMap.get(src.routeId);
       const nowIso = new Date().toISOString();
 
@@ -3192,7 +3242,7 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
   const totalBookings = allBookings.length;
   const seatsSold = allBookings.reduce((sum, b) => sum + b.totalSeats, 0);
   const ticketSales = allBookings.length;
-  const activeTrips = schedules.length;
+  const activeTrips = roundTripUnits(schedules.length * 0.5);
   let totalSeatCollections = 0;
   let totalCargoCollections = 0;
   for (const b of allBookings) {
@@ -3202,8 +3252,8 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
   }
   const totalCollections = totalSeatCollections + totalCargoCollections;
 
-  // Unreconciled count
-  const unreconciledTrips = schedules.filter((s) => !s.reconciled).length;
+  // Unreconciled count (0.5 per UP or DOWN single)
+  const unreconciledTrips = roundTripUnits(schedules.filter((s) => !s.reconciled).length * 0.5);
 
   // Vehicle-wise collection
   const vehicleWiseCollections = vehicles.map((veh) => {
@@ -3473,7 +3523,7 @@ apiRouter.get('/reports/trip-database', authMiddleware, requireCompanyScope, (re
   res.json({
     trips: records,
     summary: {
-      totalTrips: records.length,
+      totalTrips: roundTripUnits(records.length * 0.5),
       totalSeats,
       totalSeatAmount,
       totalCargoAmount,
@@ -3532,9 +3582,11 @@ apiRouter.post(
       };
     });
 
+    const totalTripUnits = roundTripUnits(schedules.length * 0.5);
+
     const promptContext = `
 তারিখ: ${targetDate}
-মোট সক্রিয় ট্রিপ সংখ্যা: ${schedules.length}
+মোট সক্রিয় ট্রিপ সংখ্যা: ${totalTripUnits} টি (${schedules.length} সিঙ্গেল; ১ আপ + ১ ডাউন = ১ ট্রিপ)
 মোট বিক্রিত আসন: ${totalSeatsSold}
 মোট অর্জিত রাজস্ব: ৳${totalRevenue}
 
@@ -3589,7 +3641,7 @@ ${promptContext}`,
           date: targetDate,
           summary: aiText,
           stats: {
-            trips: schedules.length,
+            trips: totalTripUnits,
             seats: totalSeatsSold,
             revenue: totalRevenue,
           },
@@ -3613,7 +3665,7 @@ ${promptContext}`,
     const fallbackReport = `### 📊 ZB SYSTEM — দৈনিক অপারেশনাল ও আর্থিক এআই সারসংক্ষেপ (${targetDate})
 
 #### ১. সার্বিক পারফরম্যান্স সারসংক্ষেপ
-- **মোট সক্রিয় ট্রিপ:** ${schedules.length} টি
+- **মোট সক্রিয় ট্রিপ:** ${totalTripUnits} টি (${schedules.length} সিঙ্গেল)
 - **মোট বিক্রিত আসন:** ${totalSeatsSold} টি
 - **গড় সিট অকুপেন্সি রেট:** ${avgLoad}%
 - **মোট সংগৃহীত রাজস্ব:** ৳${totalRevenue.toLocaleString('bn-BD')}
@@ -3623,8 +3675,8 @@ ${promptContext}`,
 - পদ্মা সেতু ও মাদারীপুর রুটে যাত্রী চাপ ভালো রয়েছে। তুলনামূলকভাবে প্রান্তিক কাউন্টারগুলো থেকে অগ্রিম বুকিং বৃদ্ধির সুযোগ রয়েছে।
 
 #### ৩. ট্রিপ সমন্বয় ও নাইট-হোল্ড পর্যবেক্ষণ
-- মোট ${schedules.filter((s) => s.reconciled).length} টি ট্রিপ ইতিমধ্যেই হিসাব সমন্বয় সম্পন্ন হয়েছে।
-- বাকি ${schedules.filter((s) => !s.reconciled).length} টি ট্রিপ ডাউন কালেকশন জমার অপেক্ষায় রয়েছে।
+- মোট ${roundTripUnits(schedules.filter((s) => s.reconciled).length * 0.5)} টি ট্রিপ ইতিমধ্যেই হিসাব সমন্বয় সম্পন্ন হয়েছে।
+- বাকি ${roundTripUnits(schedules.filter((s) => !s.reconciled).length * 0.5)} টি ট্রিপ ডাউন কালেকশন জমার অপেক্ষায় রয়েছে।
 - নাইট-হোল্ড ট্রিপগুলো পরবর্তী দিনের ডাউন ট্রিপের সাথে সুশৃঙ্খলভাবে রেকর্ড হচ্ছে।
 
 #### ৪. অপারেশনাল সতর্কতা ও সুপারিশ
@@ -3637,7 +3689,7 @@ ${promptContext}`,
       date: targetDate,
       summary: fallbackReport,
       stats: {
-        trips: schedules.length,
+        trips: totalTripUnits,
         seats: totalSeatsSold,
         revenue: totalRevenue,
       },
@@ -3696,7 +3748,7 @@ apiRouter.get('/brand/meta', (_req, res) => {
 apiRouter.post(
   '/brand/upload',
   authMiddleware,
-  requireRole(['system_developer', 'manager_1', 'manager_2', 'manager_3']),
+  requireRole(['system_developer']),
   async (req: AuthenticatedRequest, res) => {
     try {
       const { imageDataUrl } = req.body || {};
@@ -3721,27 +3773,17 @@ apiRouter.post(
       await generateBrandAssetsFromBuffer(imgBuffer);
       const nextVersion = db.bumpBrandAssetVersion();
       const nextLogoUrl = `/logo.png?v=${nextVersion}`;
-      const companyId = getRequestCompanyId(req);
-
-      if (companyId) {
-        try {
-          db.updateCompany(companyId, { logoUrl: nextLogoUrl });
-        } catch {
-          // Ignore if company lookup fails
-        }
-      }
 
       await db.syncBrandAssetsToSql();
 
       db.logAudit({
-        companyId,
         userId: req.user!.id,
         userName: req.user!.name,
         role: req.user!.role,
         actionType: 'BRAND_ICON_UPLOAD',
         entityType: 'SYSTEM',
         entityId: 'brand-assets',
-        details: `অ্যাপ আইকন, ফেবিকন ও কোম্পানি লোগো আপডেট করা হয়েছে (ভার্সন: ${nextVersion}) — সকল মোবাইল ও পিসিতে সিঙ্ক সচল।`,
+        details: `মূল সিস্টেম অ্যাপ আইকন, ফেবিকন ও DATA CODE লোগো আপডেট করা হয়েছে (ভার্সন: ${nextVersion})।`,
       });
 
       res.json({
@@ -3759,33 +3801,23 @@ apiRouter.post(
 apiRouter.post(
   '/brand/reset',
   authMiddleware,
-  requireRole(['system_developer', 'manager_1', 'manager_2', 'manager_3']),
+  requireRole(['system_developer']),
   async (req: AuthenticatedRequest, res) => {
     try {
       await restoreDefaultBrandAssets();
       const nextVersion = db.bumpBrandAssetVersion();
       const nextLogoUrl = `/logo.png?v=${nextVersion}`;
-      const companyId = getRequestCompanyId(req);
-
-      if (companyId) {
-        try {
-          db.updateCompany(companyId, { logoUrl: '' });
-        } catch {
-          // Ignore if company lookup fails
-        }
-      }
 
       await db.syncBrandAssetsToSql();
 
       db.logAudit({
-        companyId,
         userId: req.user!.id,
         userName: req.user!.name,
         role: req.user!.role,
         actionType: 'BRAND_ICON_RESET',
         entityType: 'SYSTEM',
         entityId: 'brand-assets',
-        details: `অ্যাপ আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে (ভার্সন: ${nextVersion})।`,
+        details: `মূল সিস্টেম আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে (ভার্সন: ${nextVersion})।`,
       });
 
       res.json({
@@ -3795,6 +3827,105 @@ apiRouter.post(
       });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || 'ডিফল্ট লোগো রিস্টোর ব্যর্থ হয়েছে।' });
+    }
+  }
+);
+
+// ==========================================
+// 11C. ISOLATED PER-COMPANY LOGO & PORTAL ICON
+// ==========================================
+
+apiRouter.post(
+  '/company/logo',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const companyId = getRequestCompanyId(req);
+      if (!companyId) {
+        return res.status(400).json({ error: 'কোম্পানি সনাক্ত করা যায়নি।' });
+      }
+
+      const { imageDataUrl } = req.body || {};
+      if (!imageDataUrl || typeof imageDataUrl !== 'string') {
+        return res.status(400).json({ error: 'অনুগ্রহ করে একটি বৈধ ছবি ফাইল নির্বাচন করুন।' });
+      }
+
+      const match = imageDataUrl.match(
+        /^data:image\/(png|jpeg|jpg|webp|gif|avif|bmp|tiff|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,(.+)$/i
+      );
+      if (!match) {
+        return res.status(400).json({
+          error: 'সাপোর্টেড ইমেজ ফরম্যাট (PNG, JPG, WEBP) আপলোড করুন।',
+        });
+      }
+
+      const imgBuffer = Buffer.from(match[2], 'base64');
+      if (imgBuffer.length < 50 || imgBuffer.length > 15 * 1024 * 1024) {
+        return res.status(400).json({ error: 'ছবির সাইজ ১৫ মেগাবাইটের মধ্যে হতে হবে।' });
+      }
+
+      const normalizedDataUrl = await normalizeCompanyLogoDataUrl(imgBuffer);
+      const updated = db.updateCompany(companyId, { logoUrl: normalizedDataUrl });
+      const logoVersion = getCompanyLogoHash(normalizedDataUrl);
+
+      db.logAudit({
+        companyId: updated.id,
+        userId: req.user!.id,
+        userName: req.user!.name,
+        role: req.user!.role,
+        actionType: 'SETTINGS_CHANGE',
+        entityType: 'COMPANY',
+        entityId: updated.id,
+        details: `কোম্পানি "${updated.name}" এর নিজস্ব লোগো ও পোর্টাল আইকন আপডেট করা হয়েছে (ভার্সন: ${logoVersion})।`,
+      });
+
+      res.json({
+        success: true,
+        logoUrl: normalizedDataUrl,
+        logoVersion,
+        company: buildSafeCompanyObj(updated),
+      });
+    } catch (err: any) {
+      console.error('Company logo upload error:', err);
+      res.status(500).json({ error: err?.message || 'কোম্পানির লোগো প্রসেস করা যায়নি।' });
+    }
+  }
+);
+
+apiRouter.post(
+  '/company/logo/reset',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      const companyId = getRequestCompanyId(req);
+      if (!companyId) {
+        return res.status(400).json({ error: 'কোম্পানি সনাক্ত করা যায়নি।' });
+      }
+
+      const updated = db.updateCompany(companyId, { logoUrl: '' });
+
+      db.logAudit({
+        companyId: updated.id,
+        userId: req.user!.id,
+        userName: req.user!.name,
+        role: req.user!.role,
+        actionType: 'SETTINGS_CHANGE',
+        entityType: 'COMPANY',
+        entityId: updated.id,
+        details: `কোম্পানি "${updated.name}" এর কাস্টম লোগো রিসেট করা হয়েছে।`,
+      });
+
+      res.json({
+        success: true,
+        logoUrl: '',
+        company: buildSafeCompanyObj(updated),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || 'কোম্পানির লোগো রিসেট ব্যর্থ হয়েছে।' });
     }
   }
 );

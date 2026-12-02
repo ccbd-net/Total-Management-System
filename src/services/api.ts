@@ -1638,4 +1638,23 @@ export const api = {
     });
     return handleResponse<{ success: boolean; version: number; logoUrl: string }>(res);
   },
+
+  async uploadCompanyLogo(
+    imageDataUrl: string
+  ): Promise<{ success: boolean; logoUrl: string; logoVersion?: string; company?: any }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/company/logo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ imageDataUrl }),
+    });
+    return handleResponse<{ success: boolean; logoUrl: string; logoVersion?: string; company?: any }>(res);
+  },
+
+  async resetCompanyLogo(): Promise<{ success: boolean; logoUrl: string; company?: any }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/company/logo/reset`, {
+      method: 'POST',
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean; logoUrl: string; company?: any }>(res);
+  },
 };

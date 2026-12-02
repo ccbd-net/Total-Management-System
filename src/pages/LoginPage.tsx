@@ -20,7 +20,7 @@ import {
   Megaphone,
 } from 'lucide-react';
 import { PWAInstallBanner } from '../components/PWAInstallBanner.tsx';
-import { useBrandLogoUrl, setManifestCompanyPortal } from '../utils/brandAssets.ts';
+import { useBrandLogoUrl, setCompanyPortalBrand } from '../utils/brandAssets.ts';
 
 type LoginRoleGroup = 'counter_operator' | 'staff_manager' | 'managers' | 'system_developer';
 
@@ -64,7 +64,7 @@ export const LoginPage: React.FC = () => {
       setPortalCompany(null);
       setPortalError('');
       setPortalLoading(false);
-      setManifestCompanyPortal(null);
+      setCompanyPortalBrand(null);
       return;
     }
 
@@ -75,14 +75,18 @@ export const LoginPage: React.FC = () => {
       .then((res) => {
         if (!active) return;
         setPortalCompany(res.company);
-        setManifestCompanyPortal(res.company.slug || portalSlug);
+        setCompanyPortalBrand({
+          id: res.company.id,
+          slug: res.company.slug || portalSlug,
+          logoUrl: res.company.logoUrl,
+        });
         setLoginRoleGroup((prev) => (prev === 'system_developer' ? 'counter_operator' : prev));
       })
       .catch((err: any) => {
         if (!active) return;
         setPortalCompany(null);
         setPortalError(err?.message || 'এই কোম্পানির লগইন পোর্টাল খুঁজে পাওয়া যায়নি।');
-        setManifestCompanyPortal(null);
+        setCompanyPortalBrand(null);
       })
       .finally(() => {
         if (active) setPortalLoading(false);
@@ -97,7 +101,7 @@ export const LoginPage: React.FC = () => {
     setPortalSlug(null);
     setPortalCompany(null);
     setPortalError('');
-    setManifestCompanyPortal(null);
+    setCompanyPortalBrand(null);
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('company');

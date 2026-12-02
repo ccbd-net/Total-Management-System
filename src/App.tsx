@@ -18,7 +18,7 @@ import { CompanyAdminPage } from './pages/CompanyAdminPage.tsx';
 import { DatabasePage } from './pages/DatabasePage.tsx';
 import { FuelManagementPage } from './pages/FuelManagementPage.tsx';
 import { PWAInstallBanner } from './components/PWAInstallBanner.tsx';
-import { useBrandLogoUrl, setManifestCompanyPortal } from './utils/brandAssets.ts';
+import { useBrandLogoUrl, setCompanyPortalBrand } from './utils/brandAssets.ts';
 
 const TAB_TITLES: Record<NavTab, string> = {
   dashboard: 'ড্যাশবোর্ড',
@@ -68,10 +68,13 @@ function MainLayout() {
   };
 
   React.useEffect(() => {
-    if (user?.company?.slug) {
-      setManifestCompanyPortal(user.company.slug);
+    if (loading) return;
+    if (user && !isSystemDeveloper && user.company) {
+      setCompanyPortalBrand(user.company);
+    } else if (user && isSystemDeveloper) {
+      setCompanyPortalBrand(null);
     }
-  }, [user?.company?.slug]);
+  }, [loading, user, isSystemDeveloper]);
 
   const setCurrentTab = (tab: NavTab) => {
     try {

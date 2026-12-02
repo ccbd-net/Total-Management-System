@@ -275,3 +275,137 @@ export function groupSchedulesByRouteNumber(tripList: Schedule[]): RouteSchedule
     };
   });
 }
+
+export interface RouteShadeStyle {
+  background: string;
+  borderColor: string;
+  textColor: string;
+  badgeBackground: string;
+  badgeTextColor: string;
+  rowTint: string;
+}
+
+const LIGHT_TWO_TONE_ROUTE_PALETTE: RouteShadeStyle[] = [
+  // 1. Sky -> Soft Indigo
+  {
+    background: 'linear-gradient(135deg, #e0f2fe 0%, #e0e7ff 100%)',
+    borderColor: '#93c5fd',
+    textColor: '#1e3a8a',
+    badgeBackground: 'linear-gradient(135deg, #bae6fd 0%, #c7d2fe 100%)',
+    badgeTextColor: '#1e3a8a',
+    rowTint: '#f8fbff',
+  },
+  // 2. Mint -> Soft Emerald
+  {
+    background: 'linear-gradient(135deg, #dcfce7 0%, #ccfbf1 100%)',
+    borderColor: '#86efac',
+    textColor: '#065f46',
+    badgeBackground: 'linear-gradient(135deg, #bbf7d0 0%, #99f6e4 100%)',
+    badgeTextColor: '#064e3b',
+    rowTint: '#f4fdf8',
+  },
+  // 3. Soft Peach -> Warm Amber
+  {
+    background: 'linear-gradient(135deg, #ffedd5 0%, #fef3c7 100%)',
+    borderColor: '#fdba74',
+    textColor: '#9a3412',
+    badgeBackground: 'linear-gradient(135deg, #fed7aa 0%, #fde68a 100%)',
+    badgeTextColor: '#7c2d12',
+    rowTint: '#fffaf3',
+  },
+  // 4. Lavender -> Soft Rose
+  {
+    background: 'linear-gradient(135deg, #f3e8ff 0%, #fce7f3 100%)',
+    borderColor: '#d8b4fe',
+    textColor: '#6b21a8',
+    badgeBackground: 'linear-gradient(135deg, #e9d5ff 0%, #fbcfe8 100%)',
+    badgeTextColor: '#581c87',
+    rowTint: '#fdf8ff',
+  },
+  // 5. Soft Cyan -> Pale Blue
+  {
+    background: 'linear-gradient(135deg, #cffafe 0%, #dbeafe 100%)',
+    borderColor: '#67e8f9',
+    textColor: '#155e75',
+    badgeBackground: 'linear-gradient(135deg, #a5f3fc 0%, #bfdbfe 100%)',
+    badgeTextColor: '#164e63',
+    rowTint: '#f4fcff',
+  },
+  // 6. Soft Rose -> Peach Blush
+  {
+    background: 'linear-gradient(135deg, #ffe4e6 0%, #ffedd5 100%)',
+    borderColor: '#fda4af',
+    textColor: '#9f1239',
+    badgeBackground: 'linear-gradient(135deg, #fecdd3 0%, #fed7aa 100%)',
+    badgeTextColor: '#881337',
+    rowTint: '#fff7f8',
+  },
+  // 7. Pale Lime -> Light Sage
+  {
+    background: 'linear-gradient(135deg, #ecfccb 0%, #dcfce7 100%)',
+    borderColor: '#bef264',
+    textColor: '#3f6212',
+    badgeBackground: 'linear-gradient(135deg, #d9f99d 0%, #bbf7d0 100%)',
+    badgeTextColor: '#365314',
+    rowTint: '#f9fef2',
+  },
+  // 8. Soft Violet -> Ice Blue
+  {
+    background: 'linear-gradient(135deg, #ede9fe 0%, #e0f2fe 100%)',
+    borderColor: '#c4b5fd',
+    textColor: '#4c1d95',
+    badgeBackground: 'linear-gradient(135deg, #ddd6fe 0%, #bae6fd 100%)',
+    badgeTextColor: '#3b0764',
+    rowTint: '#f9f7ff',
+  },
+];
+
+/**
+ * Returns a distinct light two-tone gradient shade for each numeric route number.
+ */
+export function getRouteShadeStyle(routeNumber?: number, routeName?: string): RouteShadeStyle {
+  const num = resolveRouteNumber(routeNumber, routeName);
+  const idx =
+    num !== Number.MAX_SAFE_INTEGER && num > 0
+      ? (num - 1) % LIGHT_TWO_TONE_ROUTE_PALETTE.length
+      : 0;
+  return LIGHT_TWO_TONE_ROUTE_PALETTE[idx];
+}
+
+/**
+ * Transport sector trip counting standard:
+ * - 1 UP single = 0.5 trip
+ * - 1 DOWN single = 0.5 trip
+ * - 1 UP + 1 DOWN (2 singles) = 1 trip
+ */
+export function roundTripUnits(units: number): number {
+  return Math.round(units * 10) / 10;
+}
+
+export function countTransportTrips(
+  items: ReadonlyArray<{ direction?: 'UP' | 'DOWN'; status?: string }>
+): {
+  trips: number;
+  singles: number;
+  upSingles: number;
+  downSingles: number;
+} {
+  let upSingles = 0;
+  let downSingles = 0;
+  for (const item of items) {
+    if (item.status === 'cancelled') continue;
+    if (item.direction === 'DOWN') {
+      downSingles += 1;
+    } else {
+      upSingles += 1;
+    }
+  }
+  const singles = upSingles + downSingles;
+  return {
+    trips: roundTripUnits(singles * 0.5),
+    singles,
+    upSingles,
+    downSingles,
+  };
+}
+

@@ -36,6 +36,8 @@ import {
   getCurrentBrandVersion,
   applyBrandVersionToDocument,
   syncBrandAssetsFromServer,
+  getCompanyIconUrl,
+  setCompanyPortalBrand,
 } from '../utils/brandAssets.ts';
 
 type LocalBackupStats = Awaited<ReturnType<typeof browserDb.getLocalStorageStats>>;
@@ -458,55 +460,32 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleUploadBrandIcon = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setBrandError('');
-    setBrandSuccess('');
-
+  const readNormalizedImageDataUrl = (
+    file: File,
+    onReady: (dataUrl: string) => void,
+    onFail: (message: string) => void
+  ) => {
     const isImageFile =
       file.type.startsWith('image/') ||
       /\.(png|jpe?g|webp|gif|bmp|svg|avif|heic|ico)$/i.test(file.name);
     if (!isImageFile) {
-      setBrandError('অনুগ্রহ করে PNG, JPG অথবা WEBP ফরম্যাটের ছবি নির্বাচন করুন।');
+      onFail('অনুগ্রহ করে PNG, JPG অথবা WEBP ফরম্যাটের ছবি নির্বাচন করুন।');
       return;
     }
 
     if (file.size > 20 * 1024 * 1024) {
-      setBrandError('ছবির সাইজ ২০ মেগাবাইটের কম হতে হবে।');
+      onFail('ছবির সাইজ ২০ মেগাবাইটের কম হতে হবে।');
       return;
     }
-
-    setUploadingBrand(true);
-
-    const submitDataUrl = async (dataUrl: string) => {
-      try {
-        const res = await api.uploadBrandIcon(dataUrl);
-        applyBrandVersionToDocument(res.version);
-        await syncBrandAssetsFromServer(true);
-        await refreshUser().catch(() => {});
-        setBrandSuccess(
-          'কোম্পানি লোগো, অ্যাপ আইকন ও ফেবিকন সফলভাবে আপডেট হয়েছে! সকল মোবাইল ও ইনস্টল করা PWA অ্যাপে নতুন লোগো দেখা যাবে।'
-        );
-      } catch (err: any) {
-        setBrandError(err?.message || 'আইকন ও লোগো আপলোড ব্যর্থ হয়েছে।');
-      } finally {
-        setUploadingBrand(false);
-      }
-    };
 
     const reader = new FileReader();
     reader.onload = () => {
       const rawDataUrl = String(reader.result || '');
       if (!rawDataUrl) {
-        setBrandError('ছবি ফাইলটি পড়া যায়নি।');
-        setUploadingBrand(false);
+        onFail('ছবি ফাইলটি পড়া যায়নি।');
         return;
       }
 
-      // Normalize & resize large mobile photos cleanly to max 1024x1024 PNG before upload
       const img = new Image();
       img.onload = () => {
         try {
@@ -528,29 +507,60 @@ export const SettingsPage: React.FC = () => {
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.drawImage(img, 0, 0, width, height);
-            const normalizedPng = canvas.toDataURL('image/png');
-            void submitDataUrl(normalizedPng);
+            onReady(canvas.toDataURL('image/png'));
             return;
           }
         } catch {
           // Fall back to raw data URL
         }
-        void submitDataUrl(rawDataUrl);
+        onReady(rawDataUrl);
       };
       img.onerror = () => {
-        // Fallback: let server sharp process the raw file if browser couldn't preview it
-        void submitDataUrl(rawDataUrl);
+        onReady(rawDataUrl);
       };
       img.src = rawDataUrl;
     };
     reader.onerror = () => {
-      setBrandError('ছবি ফাইলটি পড়া যায়নি।');
-      setUploadingBrand(false);
+      onFail('ছবি ফাইলটি পড়া যায়নি।');
     };
     reader.readAsDataURL(file);
   };
 
+  const handleUploadBrandIcon = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !isSystemDeveloper) return;
+
+    setBrandError('');
+    setBrandSuccess('');
+    setUploadingBrand(true);
+
+    readNormalizedImageDataUrl(
+      file,
+      async (dataUrl) => {
+        try {
+          const res = await api.uploadBrandIcon(dataUrl);
+          applyBrandVersionToDocument(res.version);
+          await syncBrandAssetsFromServer(true);
+          await refreshUser().catch(() => {});
+          setBrandSuccess(
+            'মূল সিস্টেম DATA CODE লোগো, অ্যাপ আইকন ও ফেবিকন সফলভাবে আপডেট হয়েছে! কোম্পানিগুলোর নিজস্ব লোগো অপরিবর্তিত রয়েছে।'
+          );
+        } catch (err: any) {
+          setBrandError(err?.message || 'আইকন ও লোগো আপলোড ব্যর্থ হয়েছে।');
+        } finally {
+          setUploadingBrand(false);
+        }
+      },
+      (msg) => {
+        setBrandError(msg);
+        setUploadingBrand(false);
+      }
+    );
+  };
+
   const handleResetBrandIcon = async () => {
+    if (!isSystemDeveloper) return;
     setResettingBrand(true);
     setBrandError('');
     setBrandSuccess('');
@@ -559,9 +569,66 @@ export const SettingsPage: React.FC = () => {
       applyBrandVersionToDocument(res.version);
       await syncBrandAssetsFromServer(true);
       await refreshUser().catch(() => {});
-      setBrandSuccess('অ্যাপ আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে!');
+      setBrandSuccess('মূল সিস্টেম আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে!');
     } catch (err: any) {
       setBrandError(err?.message || 'ডিফল্ট লোগো রিস্টোর করা যায়নি।');
+    } finally {
+      setResettingBrand(false);
+    }
+  };
+
+  const handleUploadCompanyLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isSystemDeveloper || !targetCompanyId) return;
+
+    setBrandError('');
+    setBrandSuccess('');
+    setUploadingBrand(true);
+
+    readNormalizedImageDataUrl(
+      file,
+      async (dataUrl) => {
+        try {
+          const res = await api.uploadCompanyLogo(dataUrl);
+          if (res.company) {
+            setCompanyPortalBrand(res.company);
+          } else {
+            setCompanyPortalBrand({
+              id: targetCompanyId,
+              slug: user?.company?.slug,
+              logoUrl: res.logoUrl,
+            });
+          }
+          await refreshUser().catch(() => {});
+          setBrandSuccess(
+            'আপনার কোম্পানির নিজস্ব লোগো ও পোর্টাল আইকন সফলভাবে আপডেট হয়েছে! মূল সিস্টেম বা অন্য কোম্পানির লোগো অপরিবর্তিত রয়েছে।'
+          );
+        } catch (err: any) {
+          setBrandError(err?.message || 'কোম্পানির লোগো আপলোড ব্যর্থ হয়েছে।');
+        } finally {
+          setUploadingBrand(false);
+        }
+      },
+      (msg) => {
+        setBrandError(msg);
+        setUploadingBrand(false);
+      }
+    );
+  };
+
+  const handleResetCompanyLogo = async () => {
+    if (isSystemDeveloper || !targetCompanyId) return;
+    setResettingBrand(true);
+    setBrandError('');
+    setBrandSuccess('');
+    try {
+      const res = await api.resetCompanyLogo();
+      setCompanyPortalBrand(res.company || { id: targetCompanyId, slug: user?.company?.slug, logoUrl: '' });
+      await refreshUser().catch(() => {});
+      setBrandSuccess('আপনার কোম্পানির কাস্টম লোগো রিসেট করা হয়েছে।');
+    } catch (err: any) {
+      setBrandError(err?.message || 'কোম্পানির লোগো রিসেট করা যায়নি।');
     } finally {
       setResettingBrand(false);
     }
@@ -730,13 +797,13 @@ export const SettingsPage: React.FC = () => {
         </div>
       </form>
 
-      {/* Global App Icon, Favicon & Logo Management (Multi-Device PWA Sync) */}
-      {isMasterAdmin && (
+      {/* Global Main System App Icon, Favicon & Logo Management (SYSTEM DEVELOPER ONLY) */}
+      {isSystemDeveloper && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold flex items-center gap-1.5">
               <ImageIcon className="w-3.5 h-3.5 text-[#93c5fd]" />
-              <span>অ্যাপ আইকন, ফেবিকন ও লোগো আপলোড (সকল ডিভাইস সিঙ্ক)</span>
+              <span>মূল সিস্টেম আইকন, ফেবিকন ও লোগো (DATA CODE)</span>
             </h3>
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-mono font-bold">
               <Smartphone className="w-3 h-3" />
@@ -746,7 +813,7 @@ export const SettingsPage: React.FC = () => {
 
           <div className="p-3.5 space-y-3">
             <p className="text-[11px] text-slate-600 leading-relaxed">
-              এখানে নতুন ছবি আপলোড করলে অ্যাপের <strong>লোগো, ব্রাউজার ফেবিকন, এবং অন্য সকল মোবাইল ও পিসিতে ইনস্টল করা PWA আইকন</strong> একসাথে আপডেট হবে।
+              এটি শুধুমাত্র আপনার মূল <strong>DATA CODE প্ল্যাটফর্মের</strong> আইকন, ফেবিকন ও ডিফল্ট PWA লোগোর জন্য। এটি কোনো কোম্পানির নিজস্ব লোগো পরিবর্তন করবে না।
             </p>
 
             {brandSuccess && (
@@ -773,7 +840,6 @@ export const SettingsPage: React.FC = () => {
               </div>
             )}
 
-            {/* Live Previews of Logo, Favicon & Mobile PWA Icon */}
             <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-[#f8fafc] border border-slate-200 rounded-xl p-3">
               <div className="flex flex-col items-center text-center gap-1.5">
                 <img
@@ -781,7 +847,7 @@ export const SettingsPage: React.FC = () => {
                   alt="App Logo"
                   className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-slate-300 bg-[#030b1a] shadow-2xs"
                 />
-                <span className="text-[10px] font-bold text-slate-700">অ্যাপ লোগো</span>
+                <span className="text-[10px] font-bold text-slate-700">মূল লোগো</span>
               </div>
 
               <div className="flex flex-col items-center text-center gap-1.5">
@@ -813,7 +879,7 @@ export const SettingsPage: React.FC = () => {
                   <Upload className="w-4 h-4" />
                 )}
                 <span>
-                  {uploadingBrand ? 'আইকন ও লোগো আপডেট হচ্ছে...' : 'নতুন আইকন / লোগো আপলোড করুন'}
+                  {uploadingBrand ? 'আইকন ও লোগো আপডেট হচ্ছে...' : 'সিস্টেম আইকন আপলোড করুন'}
                 </span>
                 <input
                   ref={brandFileInputRef}
@@ -834,6 +900,124 @@ export const SettingsPage: React.FC = () => {
                 <RotateCcw className={`w-3.5 h-3.5 text-[#1d4ed8] ${resettingBrand ? 'animate-spin' : ''}`} />
                 <span>ডিফল্ট রিস্টোর</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Isolated Company-Only Logo & Portal Icon Management (Company Managers ONLY) */}
+      {!isSystemDeveloper && isMasterAdmin && Boolean(targetCompanyId) && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-bold flex items-center gap-1.5">
+              <ImageIcon className="w-3.5 h-3.5 text-[#93c5fd]" />
+              <span>কোম্পানির নিজস্ব লোগো ও পোর্টাল আইকন</span>
+            </h3>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-bold">
+              <Smartphone className="w-3 h-3" />
+              <span>{user?.company?.logoUrl ? 'কাস্টম লোগো' : 'ডিফল্ট সচল'}</span>
+            </span>
+          </div>
+
+          <div className="p-3.5 space-y-3">
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              এখানে নতুন ছবি আপলোড করলে শুধুমাত্র আপনার কোম্পানি (<strong>{user?.company?.name || 'প্রতিষ্ঠান'}</strong>) এর লোগো, টিকিট, নিজস্ব পোর্টাল ও ইনস্টল করা PWA আইকন আপডেট হবে। মূল DATA CODE সিস্টেম বা অন্য কোম্পানির লোগো অপরিবর্তিত থাকবে।
+            </p>
+
+            {brandSuccess && (
+              <div className="p-2.5 bg-[#eff6ff] text-[#1e3a8a] rounded-xl text-xs font-semibold border border-[#bfdbfe] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
+                  <span>{brandSuccess}</span>
+                </div>
+                <button type="button" onClick={() => setBrandSuccess('')} className="text-[#1d4ed8] cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {brandError && (
+              <div className="p-2.5 bg-red-50 text-red-700 rounded-xl text-xs font-semibold border border-red-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{brandError}</span>
+                </div>
+                <button type="button" onClick={() => setBrandError('')} className="text-red-600 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 bg-[#f8fafc] border border-slate-200 rounded-xl p-3">
+              <div className="flex flex-col items-center text-center gap-1.5">
+                <img
+                  src={user?.company?.logoUrl || brandLogoUrl}
+                  alt={user?.company?.name || 'Company Logo'}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-slate-300 bg-white shadow-2xs"
+                />
+                <span className="text-[10px] font-bold text-slate-700">কোম্পানি লোগো</span>
+              </div>
+
+              <div className="flex flex-col items-center text-center gap-1.5">
+                <img
+                  src={
+                    user?.company?.logoUrl && user.company.logoUrl.startsWith('data:image/')
+                      ? getCompanyIconUrl(targetCompanyId!, 'pwa-maskable-512x512.png', user.company.logoUrl)
+                      : user?.company?.logoUrl || `/pwa-maskable-512x512.png?v=${encodeURIComponent(getCurrentBrandVersion())}`
+                  }
+                  alt="Company PWA Icon"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-slate-300 bg-white shadow-2xs"
+                />
+                <span className="text-[10px] font-bold text-slate-700">পোর্টাল অ্যাপ আইকন</span>
+              </div>
+
+              <div className="flex flex-col items-center text-center gap-1.5">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-slate-300 bg-white flex items-center justify-center shadow-2xs">
+                  <img
+                    src={
+                      user?.company?.logoUrl && user.company.logoUrl.startsWith('data:image/')
+                        ? getCompanyIconUrl(targetCompanyId!, 'favicon.png', user.company.logoUrl)
+                        : user?.company?.logoUrl || `/favicon.png?v=${encodeURIComponent(getCurrentBrandVersion())}`
+                    }
+                    alt="Company Favicon"
+                    className="w-8 h-8 rounded object-cover"
+                  />
+                </div>
+                <span className="text-[10px] font-bold text-slate-700">পোর্টাল ফেবিকন</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex-1 min-h-[44px] px-4 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-xs">
+                {uploadingBrand ? (
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Upload className="w-4 h-4" />
+                )}
+                <span>
+                  {uploadingBrand ? 'কোম্পানি লোগো আপডেট হচ্ছে...' : 'কোম্পানির লোগো আপলোড করুন'}
+                </span>
+                <input
+                  ref={brandFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadCompanyLogo}
+                  disabled={uploadingBrand || resettingBrand}
+                  className="hidden"
+                />
+              </label>
+
+              {Boolean(user?.company?.logoUrl) && (
+                <button
+                  type="button"
+                  onClick={handleResetCompanyLogo}
+                  disabled={uploadingBrand || resettingBrand}
+                  className="min-h-[44px] px-3.5 py-2.5 bg-[#f8fafc] hover:bg-[#eff6ff] text-slate-800 border border-slate-200 hover:border-[#bfdbfe] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 text-[#1d4ed8] ${resettingBrand ? 'animate-spin' : ''}`} />
+                  <span>লোগো রিসেট</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

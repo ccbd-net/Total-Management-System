@@ -277,7 +277,7 @@ export const ReconciliationPage: React.FC = () => {
       const ownerPhone = v?.ownerPhone || '';
       const pf = getPairFares(p);
       const tripSeats = (Number(p.upTrip?.totalBookedSeats) || 0) + (Number(p.downTrip?.totalBookedSeats) || 0);
-      const tripCount = (p.upTrip ? 1 : 0) + (p.downTrip ? 1 : 0);
+      const tripCount = ((p.upTrip ? 1 : 0) + (p.downTrip ? 1 : 0)) * 0.5;
 
       if (!map.has(ownerName)) {
         map.set(ownerName, {
@@ -301,7 +301,7 @@ export const ReconciliationPage: React.FC = () => {
       const entry = map.get(ownerName)!;
       if (!entry.ownerPhone && ownerPhone) entry.ownerPhone = ownerPhone;
       if (p.vehicleRegNo) entry._vehiclesSet.add(p.vehicleRegNo);
-      entry.tripCount += tripCount;
+      entry.tripCount = Math.round((entry.tripCount + tripCount) * 10) / 10;
       entry.bookedSeats = (entry.bookedSeats || 0) + tripSeats;
       entry.seatFare = (entry.seatFare || 0) + pf.totalSeat;
       entry.cargoFare = (entry.cargoFare || 0) + pf.totalCargo;

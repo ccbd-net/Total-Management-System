@@ -430,7 +430,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                 <span className="text-sm sm:text-base font-black text-slate-950 tabular-nums">
                   {toBengaliDigits(summary?.activeTrips || 0)}
                 </span>
-                <span className="text-[10px] text-slate-600 truncate">টি শিডিউল</span>
+                <span className="text-[10px] text-slate-600 truncate">টি ট্রিপ (১+১)</span>
               </div>
             </div>
 
@@ -538,7 +538,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                 <span className="text-sm sm:text-base font-black text-slate-950 tabular-nums">
                   {toBengaliDigits(summary?.activeTrips || 0)}
                 </span>
-                <span className="text-[10px] text-slate-600 truncate">টি শিডিউল</span>
+                <span className="text-[10px] text-slate-600 truncate">টি ট্রিপ (১+১)</span>
               </div>
             </div>
 

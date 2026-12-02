@@ -235,10 +235,10 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         )}
       </div>
 
-      {/* Seat Status Summary & Color Legend */}
+      {/* Seat Status Summary */}
       <div className="w-full max-w-[460px] mt-5 p-4 bg-white rounded-2xl border border-slate-200 shadow-sm">
         <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5 border-b pb-1.5 flex items-center justify-between gap-2">
-          <span>সিট স্ট্যাটাস ও কাউন্টার কালার লিজেন্ড</span>
+          <span>সিট স্ট্যাটাস</span>
           <span className="text-[11px] text-slate-500 font-normal tabular-nums">
             বুকড: {toBengaliDigits(seatBookingMap.size)} / {toBengaliDigits(effectiveTotalSeats)}
             {showEngineCover ? ` (${toBengaliDigits(normalizedCapacity)}+৬ ইঞ্জিন)` : ''}
@@ -246,7 +246,7 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         </h4>
 
         {/* State Badges */}
-        <div className="grid grid-cols-2 gap-2 text-xs mb-3 pb-3 border-b border-slate-100">
+        <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="flex items-center gap-2">
             <div className="w-4 h-4 rounded border border-slate-300 bg-white shadow-xs"></div>
             <span className="text-slate-600">খালি আসন</span>
@@ -257,25 +257,6 @@ export const SeatMap: React.FC<SeatMapProps> = ({
               style={{ backgroundColor: currentCounterColor }}
             ></div>
             <span className="text-slate-600 font-medium">আপনার নির্বাচিত সিট</span>
-          </div>
-        </div>
-
-        {/* Active Counters Legend */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold text-slate-500">সক্রিয় কাউন্টার রঙ:</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {counters
-              .filter((c) => c.status === 'active')
-              .map((c) => (
-                <div key={c.id} className="flex items-center gap-2 text-xs p-1 rounded-md hover:bg-slate-50">
-                  <span
-                    className="w-3.5 h-3.5 rounded-full shrink-0 shadow-xs ring-1 ring-black/10"
-                    style={{ backgroundColor: c.seatColor }}
-                  />
-                  <span className="truncate text-slate-700 font-medium">{c.name}</span>
-                  <span className="text-[10px] text-slate-400 font-mono">({c.code})</span>
-                </div>
-              ))}
           </div>
         </div>
       </div>
