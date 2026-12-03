@@ -18,6 +18,11 @@ import type {
   Driver,
   FuelEntry,
   FuelSettings,
+  TripChartTemplate,
+  TripChartSection,
+  TripChartRow,
+  TripExpenseRecord,
+  TripCustomExpenseItem,
 } from '../src/types/index.ts';
 import { generateValidSeatList } from '../src/utils/seatPlan.ts';
 import { isSqlConfigured } from '../src/db/index.ts';
@@ -68,6 +73,8 @@ export interface DatabaseSchema {
   companySettings?: Record<string, SystemSettings>;
   fuelEntries?: FuelEntry[];
   fuelSettings?: Record<string, FuelSettings>;
+  tripChartTemplates?: Record<string, TripChartTemplate>;
+  tripExpenses?: Record<string, TripExpenseRecord[]>;
 }
 
 export function hashPin(pin: string, salt: string): string {
@@ -119,9 +126,12 @@ export function normalizeUserRole(role?: string, companyId?: string, loginId?: s
   if (role === 'manager_3') {
     return 'manager_3';
   }
+  if (role === 'coordinator' || role === 'down_counter_head') {
+    return 'coordinator';
+  }
   if (
+    role === 'advisor' ||
     role === 'booking_point' ||
-    role === 'down_counter_head' ||
     role === 'fuel_manager' ||
     role === 'checker'
   ) {
@@ -320,6 +330,8 @@ class Database {
           if (!parsed.fuelEntries) parsed.fuelEntries = [];
           if (!parsed.fuelSettings) parsed.fuelSettings = {};
           if (!parsed.companySettings) parsed.companySettings = {};
+          if (!parsed.tripChartTemplates) parsed.tripChartTemplates = {};
+          if (!parsed.tripExpenses) parsed.tripExpenses = {};
 
           // Normalize legacy roles (super_admin -> system_developer, company_admin/master_admin -> manager_1, moderator -> manager_2)
           parsed.users.forEach((u: any) => {
@@ -399,6 +411,20 @@ class Database {
             for (const cmpKey of Object.keys(parsed.companySettings)) {
               if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
                 delete parsed.companySettings[cmpKey];
+              }
+            }
+          }
+          if (parsed.tripChartTemplates) {
+            for (const cmpKey of Object.keys(parsed.tripChartTemplates)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.tripChartTemplates[cmpKey];
+              }
+            }
+          }
+          if (parsed.tripExpenses) {
+            for (const cmpKey of Object.keys(parsed.tripExpenses)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.tripExpenses[cmpKey];
               }
             }
           }
@@ -538,6 +564,8 @@ class Database {
     if (!parsed.fuelEntries) parsed.fuelEntries = [];
     if (!parsed.fuelSettings) parsed.fuelSettings = {};
     if (!parsed.companySettings) parsed.companySettings = {};
+    if (!parsed.tripChartTemplates) parsed.tripChartTemplates = {};
+    if (!parsed.tripExpenses) parsed.tripExpenses = {};
 
     parsed.users = (parsed.users || []).map((u: any) => ({
       ...u,
@@ -834,6 +862,22 @@ class Database {
         }
       }
     }
+    if (this.data.tripChartTemplates) {
+      for (const cmpKey of Object.keys(this.data.tripChartTemplates)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.tripChartTemplates[cmpKey];
+          removedCount++;
+        }
+      }
+    }
+    if (this.data.tripExpenses) {
+      for (const cmpKey of Object.keys(this.data.tripExpenses)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.tripExpenses[cmpKey];
+          removedCount++;
+        }
+      }
+    }
 
     if (shouldSave && removedCount > 0) {
       this.save();
@@ -885,6 +929,14 @@ class Database {
     }
     if (this.data.companySettings && this.data.companySettings[id]) {
       delete this.data.companySettings[id];
+      removedCount++;
+    }
+    if (this.data.tripChartTemplates && this.data.tripChartTemplates[id]) {
+      delete this.data.tripChartTemplates[id];
+      removedCount++;
+    }
+    if (this.data.tripExpenses && this.data.tripExpenses[id]) {
+      delete this.data.tripExpenses[id];
       removedCount++;
     }
 
@@ -963,11 +1015,19 @@ class Database {
     this.save();
   }
 
-  // Supervisors Directory (NO LOGIN, NAME ONLY)
+  // Supervisors Directory (NO LOGIN, NAME & OPTIONAL WHATSAPP PHONE)
   public getSupervisors(companyId?: string) {
     if (!this.data.supervisors) this.data.supervisors = [];
     if (!companyId) return this.data.supervisors;
     return this.data.supervisors.filter((s) => s.companyId === companyId);
+  }
+
+  private sanitizeStaffPhone(phone?: string): string {
+    if (!phone) return '';
+    return String(phone)
+      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .trim()
+      .slice(0, 25);
   }
 
   public createSupervisor(data: { name: string; phone?: string; companyId?: string }) {
@@ -975,7 +1035,7 @@ class Database {
       id: `sup-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       companyId: data.companyId,
       name: data.name.trim(),
-      phone: '',
+      phone: this.sanitizeStaffPhone(data.phone),
       status: 'active',
       createdAt: new Date().toISOString(),
     };
@@ -984,7 +1044,7 @@ class Database {
     return newSupervisor;
   }
 
-  public createSupervisorsBulk(names: string[], companyId?: string) {
+  public createSupervisorsBulk(names: string[], companyId?: string, singlePhone?: string) {
     const existingSet = new Set(
       this.getSupervisors(companyId).map((s) => s.name.trim().toLowerCase())
     );
@@ -992,6 +1052,7 @@ class Database {
     let skippedCount = 0;
     const baseTs = Date.now();
     const nowIso = new Date().toISOString();
+    const cleanSinglePhone = names.length === 1 ? this.sanitizeStaffPhone(singlePhone) : '';
 
     for (let i = 0; i < names.length; i++) {
       const cleanName = names[i].trim();
@@ -1006,7 +1067,7 @@ class Database {
         id: `sup-${baseTs}-${i}-${Math.floor(Math.random() * 1000)}`,
         companyId,
         name: cleanName,
-        phone: '',
+        phone: cleanSinglePhone,
         status: 'active',
         createdAt: nowIso,
       };
@@ -1023,7 +1084,7 @@ class Database {
     const sup = this.getSupervisors().find((s) => s.id === id);
     if (!sup) throw new Error('সুপারভাইজার খুঁজে পাওয়া যায়নি!');
     if (data.name) sup.name = data.name.trim();
-    sup.phone = '';
+    if (data.phone !== undefined) sup.phone = this.sanitizeStaffPhone(data.phone);
     if (data.status) sup.status = data.status;
     this.save();
     return sup;
@@ -1036,7 +1097,7 @@ class Database {
     this.save();
   }
 
-  // Drivers Directory (NO LOGIN, NAME ONLY)
+  // Drivers Directory (NO LOGIN, NAME & OPTIONAL WHATSAPP PHONE)
   public getDrivers(companyId?: string) {
     if (!this.data.drivers) this.data.drivers = [];
     if (!companyId) return this.data.drivers;
@@ -1048,7 +1109,7 @@ class Database {
       id: `drv-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       companyId: data.companyId,
       name: data.name.trim(),
-      phone: '',
+      phone: this.sanitizeStaffPhone(data.phone),
       status: 'active',
       createdAt: new Date().toISOString(),
     };
@@ -1057,7 +1118,7 @@ class Database {
     return newDriver;
   }
 
-  public createDriversBulk(names: string[], companyId?: string) {
+  public createDriversBulk(names: string[], companyId?: string, singlePhone?: string) {
     const existingSet = new Set(
       this.getDrivers(companyId).map((d) => d.name.trim().toLowerCase())
     );
@@ -1065,6 +1126,7 @@ class Database {
     let skippedCount = 0;
     const baseTs = Date.now();
     const nowIso = new Date().toISOString();
+    const cleanSinglePhone = names.length === 1 ? this.sanitizeStaffPhone(singlePhone) : '';
 
     for (let i = 0; i < names.length; i++) {
       const cleanName = names[i].trim();
@@ -1079,7 +1141,7 @@ class Database {
         id: `drv-${baseTs}-${i}-${Math.floor(Math.random() * 1000)}`,
         companyId,
         name: cleanName,
-        phone: '',
+        phone: cleanSinglePhone,
         status: 'active',
         createdAt: nowIso,
       };
@@ -1096,7 +1158,7 @@ class Database {
     const drv = this.getDrivers().find((d) => d.id === id);
     if (!drv) throw new Error('ড্রাইভার খুঁজে পাওয়া যায়নি!');
     if (data.name) drv.name = data.name.trim();
-    drv.phone = '';
+    if (data.phone !== undefined) drv.phone = this.sanitizeStaffPhone(data.phone);
     if (data.status) drv.status = data.status;
     this.save();
     return drv;
@@ -1499,8 +1561,11 @@ class Database {
       const defaultRate =
         counter.passengerFare !== undefined && Number(counter.passengerFare) > 0
           ? Number(counter.passengerFare)
-          : (schedule.fare || 0);
-      farePerSeat = Math.max(0, Math.round(defaultRate));
+          : 0;
+      if (defaultRate <= 0) {
+        throw new Error('সিট ভাড়া প্রদান করুন অথবা কাউন্টারে স্থায়ী সিট ভাড়া সেট করুন!');
+      }
+      farePerSeat = Math.round(defaultRate);
       grossSeatFare = farePerSeat * seatList.length;
     }
 
@@ -1724,6 +1789,234 @@ class Database {
     return this.data.fuelSettings[key];
   }
 
+  public getTripChartTemplate(companyId: string): TripChartTemplate {
+    if (!this.data.tripChartTemplates) this.data.tripChartTemplates = {};
+    const existing = this.data.tripChartTemplates[companyId];
+    if (existing && Array.isArray(existing.sections)) {
+      return existing;
+    }
+
+    const activeUpRoutes = (this.data.routes || [])
+      .filter((r) => r.companyId === companyId && r.status === 'active' && r.direction === 'UP')
+      .sort((a, b) => {
+        const na = typeof a.routeNumber === 'number' ? a.routeNumber : Number.MAX_SAFE_INTEGER;
+        const nb = typeof b.routeNumber === 'number' ? b.routeNumber : Number.MAX_SAFE_INTEGER;
+        if (na !== nb) return na - nb;
+        return a.name.localeCompare(b.name);
+      });
+
+    const starterTimes = ['06:00 AM', '07:00 AM', '08:00 AM', '09:00 AM', '10:00 AM'];
+    const sections: TripChartSection[] =
+      activeUpRoutes.length > 0
+        ? activeUpRoutes.map((route, sIdx) => ({
+            id: `sec-${route.id}-${sIdx + 1}`,
+            title:
+              route.origin && route.destination
+                ? `${route.origin} থেকে ${route.destination}`
+                : route.name,
+            contactPhone: '',
+            defaultRouteId: route.id,
+            sortOrder: sIdx + 1,
+            rows: starterTimes.map((t, rIdx) => ({
+              id: `row-${route.id}-${rIdx + 1}`,
+              serialNo: rIdx + 1,
+              departureTime: t,
+              routeId: route.id,
+            })),
+          }))
+        : [
+            {
+              id: 'sec-default-1',
+              title: 'আপ ট্রিপ সময়সূচি',
+              contactPhone: '',
+              defaultRouteId: '',
+              sortOrder: 1,
+              rows: starterTimes.map((t, rIdx) => ({
+                id: `row-default-${rIdx + 1}`,
+                serialNo: rIdx + 1,
+                departureTime: t,
+                routeId: '',
+              })),
+            },
+          ];
+
+    return {
+      companyId,
+      updatedAt: new Date().toISOString(),
+      sections,
+    };
+  }
+
+  public saveTripChartTemplate(
+    companyId: string,
+    sectionsInput: TripChartSection[],
+    updatedBy?: string
+  ): TripChartTemplate {
+    if (!this.data.tripChartTemplates) this.data.tripChartTemplates = {};
+    const sanitizedSections: TripChartSection[] = (sectionsInput || []).map((sec, sIdx) => {
+      const secId = (sec.id || `sec-${Date.now()}-${sIdx + 1}`).trim();
+      const defaultRouteId = (sec.defaultRouteId || '').trim();
+      const sanitizedRows: TripChartRow[] = (sec.rows || []).map((row, rIdx) => ({
+        id: (row.id || `row-${Date.now()}-${sIdx}-${rIdx + 1}`).trim(),
+        serialNo: Number(row.serialNo) > 0 ? Math.floor(Number(row.serialNo)) : rIdx + 1,
+        departureTime: (row.departureTime || '06:00 AM').trim(),
+        routeId: (row.routeId || defaultRouteId || '').trim(),
+      }));
+      return {
+        id: secId,
+        title: (sec.title || `সেকশন ${sIdx + 1}`).trim(),
+        contactPhone: (sec.contactPhone || '').trim(),
+        defaultRouteId,
+        sortOrder: sIdx + 1,
+        rows: sanitizedRows,
+      };
+    });
+
+    const saved: TripChartTemplate = {
+      companyId,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || '',
+      sections: sanitizedSections,
+    };
+    this.data.tripChartTemplates[companyId] = saved;
+    this.save();
+    return saved;
+  }
+
+  // TRIP EXPENSES (Per company, per operational round-trip)
+  public getTripExpenses(companyId?: string, date?: string): TripExpenseRecord[] {
+    if (!this.data.tripExpenses) this.data.tripExpenses = {};
+    if (!companyId) {
+      const all: TripExpenseRecord[] = [];
+      for (const list of Object.values(this.data.tripExpenses)) {
+        if (Array.isArray(list)) all.push(...list);
+      }
+      return date ? all.filter((e) => e.operationalDate === date) : all;
+    }
+    const list = this.data.tripExpenses[companyId] || [];
+    return date ? list.filter((e) => e.operationalDate === date) : list;
+  }
+
+  public upsertTripExpense(
+    companyId: string,
+    payload: {
+      id?: string;
+      operationalDate: string;
+      vehicleId?: string;
+      vehicleRegNo: string;
+      upTripId?: string;
+      downTripId?: string;
+      reconciliationId?: string;
+      tollExpense?: number;
+      driverAllowance?: number;
+      supervisorAllowance?: number;
+      helperAllowance?: number;
+      maintenanceExpense?: number;
+      customExpenses?: Array<{ id?: string; title?: string; amount?: number }>;
+      notes?: string;
+    },
+    updatedBy: string
+  ): { record: TripExpenseRecord; previous?: TripExpenseRecord } {
+    if (!this.data.tripExpenses) this.data.tripExpenses = {};
+    if (!Array.isArray(this.data.tripExpenses[companyId])) {
+      this.data.tripExpenses[companyId] = [];
+    }
+
+    const list = this.data.tripExpenses[companyId];
+    const normalizeReg = (s: string) =>
+      String(s || '').replace(/ঢাকা\s*মেট্রো-ব\s*/g, '').replace(/\s+/g, '').trim().toLowerCase();
+    const normVehReg = normalizeReg(payload.vehicleRegNo);
+
+    let matchIdx = -1;
+    if (payload.id) {
+      matchIdx = list.findIndex((e) => e.id === payload.id);
+    }
+    if (matchIdx === -1 && payload.reconciliationId) {
+      matchIdx = list.findIndex((e) => e.reconciliationId === payload.reconciliationId);
+    }
+    if (matchIdx === -1 && (payload.upTripId || payload.downTripId)) {
+      matchIdx = list.findIndex(
+        (e) =>
+          (payload.upTripId && e.upTripId && e.upTripId === payload.upTripId) ||
+          (payload.downTripId && e.downTripId && e.downTripId === payload.downTripId)
+      );
+    }
+    if (matchIdx === -1) {
+      matchIdx = list.findIndex((e) => {
+        if (e.operationalDate !== payload.operationalDate) return false;
+        const sameVeh =
+          (payload.vehicleId && e.vehicleId && e.vehicleId === payload.vehicleId) ||
+          (normVehReg && normalizeReg(e.vehicleRegNo) === normVehReg);
+        if (!sameVeh) return false;
+        if (payload.upTripId && e.upTripId && e.upTripId !== payload.upTripId) return false;
+        if (payload.downTripId && e.downTripId && e.downTripId !== payload.downTripId) return false;
+        return true;
+      });
+    }
+
+    const cleanMoney = (val: unknown): number => {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < 0) return 0;
+      return Math.round(n * 100) / 100;
+    };
+
+    const customExpenses: TripCustomExpenseItem[] = Array.isArray(payload.customExpenses)
+      ? payload.customExpenses
+          .map((item, idx) => ({
+            id: String(item?.id || `cexp-${Date.now()}-${idx}`),
+            title: String(item?.title || '').trim(),
+            amount: cleanMoney(item?.amount),
+          }))
+          .filter((item) => item.title.length > 0 || item.amount > 0)
+      : [];
+
+    const tollExpense = cleanMoney(payload.tollExpense);
+    const driverAllowance = cleanMoney(payload.driverAllowance);
+    const supervisorAllowance = cleanMoney(payload.supervisorAllowance);
+    const helperAllowance = cleanMoney(payload.helperAllowance);
+    const maintenanceExpense = cleanMoney(payload.maintenanceExpense);
+    const totalOperationalExpense = Math.round(
+      (tollExpense +
+        driverAllowance +
+        supervisorAllowance +
+        helperAllowance +
+        maintenanceExpense +
+        customExpenses.reduce((sum, i) => sum + i.amount, 0)) *
+        100
+    ) / 100;
+
+    const previous = matchIdx >= 0 ? { ...list[matchIdx] } : undefined;
+    const record: TripExpenseRecord = {
+      id: previous?.id || `texp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      companyId,
+      operationalDate: payload.operationalDate,
+      vehicleId: payload.vehicleId || previous?.vehicleId,
+      vehicleRegNo: payload.vehicleRegNo.trim(),
+      upTripId: payload.upTripId || previous?.upTripId,
+      downTripId: payload.downTripId || previous?.downTripId,
+      reconciliationId: payload.reconciliationId || previous?.reconciliationId,
+      tollExpense,
+      driverAllowance,
+      supervisorAllowance,
+      helperAllowance,
+      maintenanceExpense,
+      customExpenses,
+      totalOperationalExpense,
+      notes: String(payload.notes || '').trim(),
+      updatedBy,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (matchIdx >= 0) {
+      list[matchIdx] = record;
+    } else {
+      list.unshift(record);
+    }
+
+    this.save();
+    return { record, previous };
+  }
+
   public getDeletedCompanyIds(): string[] {
     return Array.isArray(this.data.deletedCompanyIds) ? this.data.deletedCompanyIds : [];
   }
@@ -1762,6 +2055,8 @@ class Database {
       fuelEntries: this.data.fuelEntries || [],
       fuelSettings: this.data.fuelSettings || {},
       companySettings: this.data.companySettings || {},
+      tripChartTemplates: this.data.tripChartTemplates || {},
+      tripExpenses: this.data.tripExpenses || {},
       settings: this.data.settings,
     };
   }
@@ -1845,6 +2140,12 @@ class Database {
       fuelEntries: this.getFuelEntries(companyId),
       fuelSettings: { [companyId]: this.getFuelSettings(companyId) },
       companySettings: { [companyId]: this.getSettings(companyId) },
+      tripChartTemplates: this.data.tripChartTemplates?.[companyId]
+        ? { [companyId]: this.data.tripChartTemplates[companyId] }
+        : {},
+      tripExpenses: this.data.tripExpenses?.[companyId]
+        ? { [companyId]: this.data.tripExpenses[companyId] }
+        : {},
     };
   }
 
@@ -1960,6 +2261,26 @@ class Database {
       }
     }
 
+    if (vault.tripChartTemplates && typeof vault.tripChartTemplates === 'object') {
+      if (!this.data.tripChartTemplates) this.data.tripChartTemplates = {};
+      for (const [cmpId, tmpl] of Object.entries(vault.tripChartTemplates)) {
+        if (!deletedSet.has(cmpId) && !this.data.tripChartTemplates[cmpId] && tmpl) {
+          this.data.tripChartTemplates[cmpId] = tmpl;
+          restoredCount++;
+        }
+      }
+    }
+
+    if (vault.tripExpenses && typeof vault.tripExpenses === 'object') {
+      if (!this.data.tripExpenses) this.data.tripExpenses = {};
+      for (const [cmpId, expList] of Object.entries(vault.tripExpenses)) {
+        if (!deletedSet.has(cmpId) && Array.isArray(expList) && (!this.data.tripExpenses[cmpId] || this.data.tripExpenses[cmpId].length === 0)) {
+          this.data.tripExpenses[cmpId] = expList;
+          restoredCount += expList.length;
+        }
+      }
+    }
+
     if (vault.settings && typeof vault.settings === 'object') {
       const companyNamesSet = new Set(
         (this.data.companies || []).map((c) => c.name.trim().toLowerCase())
@@ -2033,6 +2354,12 @@ class Database {
     }
     if (vault.companySettings && typeof vault.companySettings === 'object') {
       this.data.companySettings = vault.companySettings;
+    }
+    if (vault.tripChartTemplates && typeof vault.tripChartTemplates === 'object') {
+      this.data.tripChartTemplates = vault.tripChartTemplates;
+    }
+    if (vault.tripExpenses && typeof vault.tripExpenses === 'object') {
+      this.data.tripExpenses = vault.tripExpenses;
     }
     if (vault.settings && typeof vault.settings === 'object') {
       this.data.settings = { ...this.data.settings, ...vault.settings };

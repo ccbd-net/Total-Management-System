@@ -7,6 +7,8 @@ interface DigitalClockPickerProps {
   onChange: (time: string) => void;
   label?: string;
   className?: string;
+  compact?: boolean;
+  disabled?: boolean;
 }
 
 export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
@@ -14,6 +16,8 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
   onChange,
   label = 'ছাড়ার সময় নির্ধারণ',
   className = '',
+  compact = false,
+  disabled = false,
 }) => {
   const [isOpen, setIsOpen] = useState<boolean>(false);
 
@@ -105,7 +109,7 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
 
   return (
     <div className={`relative ${className}`}>
-      {label && (
+      {!compact && label && (
         <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
           <span>{label}</span>
           <span className="text-[10px] text-[#1d4ed8] font-semibold flex items-center gap-1">
@@ -116,41 +120,61 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
       )}
 
       {/* Trigger Button displaying current digital clock */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between px-3.5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl border border-[#1e40af] shadow-sm transition-all cursor-pointer group"
-      >
-        <div className="flex items-center gap-2.5">
-          <div className="p-1.5 bg-[#1e40af] text-[#93c5fd] rounded-lg group-hover:scale-105 transition-transform">
-            <Clock className="w-4 h-4 animate-pulse" />
-          </div>
-          <div className="text-left">
-            <div className="text-[10px] text-[#dbeafe] uppercase tracking-widest font-mono">
-              ডিজিটাল সময়
+      {compact ? (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && setIsOpen(!isOpen)}
+          title="ডিজিটাল ঘড়িতে সময় পরিবর্তন করুন"
+          className="w-full min-h-[34px] inline-flex items-center justify-between gap-1.5 px-2.5 py-1 bg-[#f8fafc] hover:bg-[#eff6ff] text-slate-900 rounded-md border border-slate-200 hover:border-[#1d4ed8] text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <span className="truncate">{toBengaliDigits(formatOutput(hour, minute, period))}</span>
+          <Clock className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && setIsOpen(!isOpen)}
+          className="w-full flex items-center justify-between px-3.5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl border border-[#1e40af] shadow-sm transition-all cursor-pointer group disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 bg-[#1e40af] text-[#93c5fd] rounded-lg group-hover:scale-105 transition-transform">
+              <Clock className="w-4 h-4 animate-pulse" />
             </div>
-            <div className="text-base font-black tracking-widest font-mono text-white">
-              {formatOutput(hour, minute, period)}
+            <div className="text-left">
+              <div className="text-[10px] text-[#dbeafe] uppercase tracking-widest font-mono">
+                ডিজিটাল সময়
+              </div>
+              <div className="text-base font-black tracking-widest font-mono text-white">
+                {formatOutput(hour, minute, period)}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#1e40af] text-[#dbeafe] border border-white/20">
-            {period === 'AM' ? 'সকাল/দুপুর (AM)' : 'বিকাল/রাত (PM)'}
-          </span>
-          <span className="text-[#dbeafe] text-xs">▼</span>
-        </div>
-      </button>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#1e40af] text-[#dbeafe] border border-white/20">
+              {period === 'AM' ? 'সকাল/দুপুর (AM)' : 'বিকাল/রাত (PM)'}
+            </span>
+            <span className="text-[#dbeafe] text-xs">▼</span>
+          </div>
+        </button>
+      )}
 
       {/* Interactive Digital Clock Popover */}
       {isOpen && (
         <>
           <div
-            className="fixed inset-0 z-50 bg-black/30 sm:bg-transparent"
+            className={`fixed inset-0 z-50 ${compact ? 'bg-black/40 backdrop-blur-[1px]' : 'bg-black/30 sm:bg-transparent'}`}
             onClick={() => setIsOpen(false)}
           />
-          <div className="fixed inset-x-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:inset-x-auto sm:top-auto sm:absolute z-50 sm:mt-2 sm:left-0 sm:w-96 max-w-md mx-auto bg-[#1e3a8a] border-2 border-[#2563eb] rounded-3xl p-5 text-white shadow-2xl">
+          <div
+            className={
+              compact
+                ? 'fixed inset-x-3 top-1/2 -translate-y-1/2 z-50 sm:w-96 max-w-md mx-auto bg-[#1e3a8a] border-2 border-[#2563eb] rounded-3xl p-5 text-white shadow-2xl'
+                : 'fixed inset-x-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:inset-x-auto sm:top-auto sm:absolute z-50 sm:mt-2 sm:left-0 sm:w-96 max-w-md mx-auto bg-[#1e3a8a] border-2 border-[#2563eb] rounded-3xl p-5 text-white shadow-2xl'
+            }
+          >
             {/* Digital LED Display Header */}
             <div className="bg-[#1e40af] p-4 rounded-2xl border border-[#2563eb] shadow-inner flex flex-col items-center justify-center mb-4 relative overflow-hidden">
               <div className="absolute top-2 left-3 flex items-center gap-1.5">

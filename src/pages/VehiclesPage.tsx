@@ -39,7 +39,12 @@ import {
   Check,
 } from 'lucide-react';
 
-export const VehiclesPage: React.FC = () => {
+export type VehiclesSubTab = 'fleet' | 'owners';
+
+export const VehiclesPage: React.FC<{
+  subTab?: VehiclesSubTab;
+  onSubTabChange?: (tab: VehiclesSubTab) => void;
+}> = ({ subTab, onSubTabChange }) => {
   const { isMasterAdmin, isModerator, activeCompanyId, user } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -48,7 +53,19 @@ export const VehiclesPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
 
   // View Mode: 'fleet' (Vehicle list) or 'owners' (Owner fleet & trip report)
-  const [viewTab, setViewTab] = useState<'fleet' | 'owners'>('fleet');
+  const [viewTab, setViewTabState] = useState<VehiclesSubTab>(subTab || 'fleet');
+
+  useEffect(() => {
+    if (subTab && subTab !== viewTab) {
+      setViewTabState(subTab);
+    }
+  }, [subTab]);
+
+  const setViewTab = (tab: VehiclesSubTab) => {
+    setViewTabState(tab);
+    onSubTabChange?.(tab);
+  };
+
   const [fleetLayout, setFleetLayout] = useState<'table' | 'grid'>('table');
   const [reportDate, setReportDate] = useState<string>(getTodayDhakaDate());
   const [reportMonth, setReportMonth] = useState<string>(getTodayDhakaDate().substring(0, 7)); // YYYY-MM
@@ -390,14 +407,12 @@ export const VehiclesPage: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {/* View Tab Toggle */}
-            <div className="flex bg-[#1e3a8a] p-0.5 rounded-lg text-[11px] font-bold border border-[#1e40af]">
+            <div className="flex vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5">
               <button
                 type="button"
                 onClick={() => setViewTab('fleet')}
                 className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                  viewTab === 'fleet'
-                    ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                    : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                  viewTab === 'fleet' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 গাড়ির বহর ({toBengaliDigits(vehicles.length)})
@@ -406,9 +421,7 @@ export const VehiclesPage: React.FC = () => {
                 type="button"
                 onClick={() => setViewTab('owners')}
                 className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                  viewTab === 'owners'
-                    ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                    : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                  viewTab === 'owners' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 শেয়ারহোল্ডারভিত্তিক ({toBengaliDigits(ownerStats.length)})
@@ -418,7 +431,7 @@ export const VehiclesPage: React.FC = () => {
             <button
               type="button"
               onClick={fetchVehiclesAndSchedules}
-              className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -428,7 +441,7 @@ export const VehiclesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-white/80"
+                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>নতুন গাড়ি যুক্ত</span>
@@ -460,14 +473,12 @@ export const VehiclesPage: React.FC = () => {
             <span className="text-[11px] font-bold text-slate-800">
               মোট নিবন্ধিত গাড়ি: <strong className="text-[#1d4ed8]">{toBengaliDigits(vehicles.length)}</strong> টি
             </span>
-            <div className="flex items-center gap-1 bg-[#1e3a8a] p-0.5 rounded-lg border border-[#1e40af] text-[11px] font-bold">
+            <div className="flex items-center gap-1 vms-tab-group p-0.5 rounded-lg text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => setFleetLayout('table')}
                 className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all cursor-pointer ${
-                  fleetLayout === 'table'
-                    ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                    : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                  fleetLayout === 'table' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 <FileSpreadsheet className="w-3 h-3" />
@@ -477,9 +488,7 @@ export const VehiclesPage: React.FC = () => {
                 type="button"
                 onClick={() => setFleetLayout('grid')}
                 className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all cursor-pointer ${
-                  fleetLayout === 'grid'
-                    ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                    : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                  fleetLayout === 'grid' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 <Layers className="w-3 h-3" />
@@ -822,7 +831,7 @@ export const VehiclesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={exportOwnerReportToExcel}
-                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span>এক্সেল (.CSV)</span>
@@ -831,7 +840,7 @@ export const VehiclesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-2.5 py-1 bg-[#1e3a8a] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>প্রিন্ট</span>

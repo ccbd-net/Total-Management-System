@@ -773,11 +773,7 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         {/* System Fixed Settings */}
-        <div className="p-4 bg-[#f8fafc] rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div>
-            <span className="text-slate-500 font-medium">মুদ্রা প্রতীক (Currency):</span>
-            <div className="font-bold text-slate-800 text-sm mt-0.5">৳ (বাংলাদেশি টাকা)</div>
-          </div>
+        <div className="p-4 bg-[#f8fafc] rounded-2xl border border-slate-200 flex items-center justify-between gap-3 text-xs">
           <div>
             <span className="text-slate-500 font-medium">টাইমজোন (Timezone):</span>
             <div className="font-bold text-slate-800 text-sm mt-0.5">Asia/Dhaka (UTC+6)</div>

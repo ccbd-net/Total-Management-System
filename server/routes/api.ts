@@ -39,6 +39,8 @@ import type {
   Reconciliation,
   SystemSettings,
   SeatCapacity,
+  TripExpenseRecord,
+  CompleteTripCounterBreakdown,
 } from '../../src/types/index.ts';
 import {
   isValidSeatCapacity,
@@ -177,19 +179,23 @@ function getScheduleCollectionBreakdown(
 // 1. AUTHENTICATION ROUTES
 // ==========================================
 
-// Permission helper for Schedule and Route Management (Company users only; System Developer cannot manage internal company ops)
+// Permission helper for Schedule & Return Trip Management (Company Managers and সমন্বয়ক ONLY; System Developer, Counters, Checker, Fuel Manager cannot manage schedules)
 export function canManageSchedules(user?: User): boolean {
   if (!user) return false;
   if (isSystemDeveloperRole(user)) return false;
   const role = normalizeUserRole(user.role, user.companyId, user.loginId);
-  if (isCompanyManagerRole(role) || role === 'down_counter_head') {
-    return true;
-  }
-  // Master booking counter operators can add/edit/delete schedules
-  if (role === 'booking_point' && user.counterType === 'master_booking') {
+  if (isCompanyManagerRole(role) || role === 'coordinator') {
     return true;
   }
   return false;
+}
+
+// Permission helper for Trip Expenses (Strictly Company Managers ONLY)
+export function canManageTripExpenses(user?: User): boolean {
+  if (!user) return false;
+  if (isSystemDeveloperRole(user)) return false;
+  const role = normalizeUserRole(user.role, user.companyId, user.loginId);
+  return isCompanyManagerRole(role);
 }
 
 // Middleware to block System Developer from accessing any company's internal dashboard/operational data
@@ -251,10 +257,17 @@ function matchesLoginRoleGroup(role: User['role'], group?: string): boolean {
   if (group === 'counter_operator') {
     return role === 'booking_point';
   }
+  if (group === 'advisor') {
+    return role === 'advisor';
+  }
+  if (group === 'coordinator') {
+    return role === 'coordinator' || role === 'down_counter_head';
+  }
   if (group === 'staff_manager') {
     return (
       role === 'fuel_manager' ||
       role === 'checker' ||
+      role === 'coordinator' ||
       role === 'down_counter_head'
     );
   }
@@ -626,12 +639,12 @@ apiRouter.put(
   }
 );
 
-// List Users (Company Managers ONLY — System Developer cannot inspect company users)
+// List Users (Manager-01 ONLY — System Developer cannot inspect company users)
 apiRouter.get(
   '/users',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     const isDeveloper = isSystemDeveloperRole(req.user);
     const companyId = isDeveloper ? getRequestCompanyId(req) : req.user!.companyId;
@@ -678,12 +691,12 @@ apiRouter.get(
   }
 );
 
-// Create User (Company Managers ONLY)
+// Create User (Manager-01 ONLY)
 apiRouter.post(
   '/users',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     const { loginId, email, name, role, counterId, phone, pin, password } = req.body || {};
     const cleanPin = (pin || '').toString().trim();
@@ -766,12 +779,12 @@ apiRouter.post(
   }
 );
 
-// Update User (System Developer or Company Master Admin)
+// Update User (Manager-01 ONLY)
 apiRouter.put(
   '/users/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const { name, role, counterId, phone, status, pin, email, password } = req.body || {};
@@ -859,12 +872,12 @@ apiRouter.put(
   }
 );
 
-// Delete User (System Developer or Company Master Admin)
+// Delete User (Manager-01 ONLY)
 apiRouter.delete(
   '/users/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     try {
       const targetUser = db.getUsers().find((u) => u.id === req.params.id);
@@ -1283,10 +1296,8 @@ apiRouter.post(
   '/vehicles',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী গাড়ি যুক্ত করতে পারেন।' });
-    }
     const { regNo, seatCapacity, hasEngineCoverSeats, ownerName, ownerPhone, driverName, model, notes } = req.body;
     if (!regNo || !String(regNo).trim()) {
       return res.status(400).json({ error: 'গাড়ির নম্বর আবশ্যক।' });
@@ -1450,15 +1461,13 @@ apiRouter.get('/vehicles/:id/seats', authMiddleware, requireCompanyScope, (req: 
   });
 });
 
-// Delete Vehicle (Company Managers & Master Booking)
+// Delete Vehicle (Company Managers ONLY)
 apiRouter.delete(
   '/vehicles/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী গাড়ি ডিলিট করতে পারেন।' });
-    }
     try {
       const deleted = db.deleteVehicle(req.params.id);
       db.logAudit({
@@ -1528,11 +1537,9 @@ apiRouter.post(
   '/supervisors',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী সুপারভাইজার যুক্ত করতে পারেন।' });
-    }
-    const { name, names } = req.body;
+    const { name, names, phone } = req.body;
     const rawList: string[] = Array.isArray(names)
       ? names.map((n: any) => String(n || '').trim()).filter(Boolean)
       : typeof name === 'string'
@@ -1543,7 +1550,7 @@ apiRouter.post(
       return res.status(400).json({ error: 'কমপক্ষে একজন সুপারভাইজারের নাম আবশ্যক।' });
     }
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
-    const { created, skippedCount } = db.createSupervisorsBulk(rawList, companyId);
+    const { created, skippedCount } = db.createSupervisorsBulk(rawList, companyId, phone);
     if (created.length === 0) {
       return res.status(400).json({ error: 'প্রদত্ত সুপারভাইজার নামগুলো ইতিমধ্যেই তালিকায় রয়েছে।' });
     }
@@ -1573,10 +1580,8 @@ apiRouter.put(
   '/supervisors/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী সুপারভাইজার সম্পাদনা করতে পারেন।' });
-    }
     try {
       const supervisor = db.updateSupervisor(req.params.id, req.body);
       db.logAudit({
@@ -1599,10 +1604,8 @@ apiRouter.delete(
   '/supervisors/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী সুপারভাইজার মুছে ফেলতে পারেন।' });
-    }
     try {
       db.deleteSupervisor(req.params.id);
       db.logAudit({
@@ -1672,11 +1675,9 @@ apiRouter.post(
   '/drivers',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী ড্রাইভার যুক্ত করতে পারেন।' });
-    }
-    const { name, names } = req.body;
+    const { name, names, phone } = req.body;
     const rawList: string[] = Array.isArray(names)
       ? names.map((n: any) => String(n || '').trim()).filter(Boolean)
       : typeof name === 'string'
@@ -1687,7 +1688,7 @@ apiRouter.post(
       return res.status(400).json({ error: 'কমপক্ষে একজন ড্রাইভারের নাম আবশ্যক।' });
     }
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
-    const { created, skippedCount } = db.createDriversBulk(rawList, companyId);
+    const { created, skippedCount } = db.createDriversBulk(rawList, companyId, phone);
     if (created.length === 0) {
       return res.status(400).json({ error: 'প্রদত্ত ড্রাইভার নামগুলো ইতিমধ্যেই তালিকায় রয়েছে।' });
     }
@@ -1717,10 +1718,8 @@ apiRouter.put(
   '/drivers/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী ড্রাইভার সম্পাদনা করতে পারেন।' });
-    }
     try {
       const driver = db.updateDriver(req.params.id, req.body);
       db.logAudit({
@@ -1743,10 +1742,8 @@ apiRouter.delete(
   '/drivers/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র এডমিন বা অনুমোদিত ব্যবহারকারী ড্রাইভার মুছে ফেলতে পারেন।' });
-    }
     try {
       db.deleteDriver(req.params.id);
       db.logAudit({
@@ -1778,10 +1775,8 @@ apiRouter.post(
   '/routes',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার রুট তৈরি করতে পারে।' });
-    }
 
     const { routeNumber, name, origin, destination, intermediateStops, baseFare, distanceKm, direction } = req.body;
     if (!origin || !destination) {
@@ -1834,11 +1829,8 @@ apiRouter.put(
   '/routes/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার রুট এডিট করতে পারে।' });
-    }
-
     try {
       const updated = db.updateRoute(req.params.id, req.body);
       db.logAudit({
@@ -1861,10 +1853,8 @@ apiRouter.delete(
   '/routes/:id',
   authMiddleware,
   requireCompanyScope,
+  requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার রুট মুছে ফেলতে পারে।' });
-    }
 
     try {
       db.deleteRoute(req.params.id);
@@ -1885,7 +1875,7 @@ apiRouter.delete(
 );
 
 // ==========================================
-// 5. SCHEDULE MAKER & DAILY TRIPS (Master Booking Counters Can Manage)
+// 5. SCHEDULE MAKER & DAILY TRIPS (Managers & সমন্বয়ক ONLY)
 // ==========================================
 
 apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
@@ -2034,7 +2024,7 @@ apiRouter.post(
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল তৈরি করতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ট্রিপ ও ফিরতি ট্রিপ তৈরি করতে পারবেন।',
       });
     }
 
@@ -2225,7 +2215,7 @@ apiRouter.post(
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার শিডিউল ফরোয়ার্ড করতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক শিডিউল ফরোয়ার্ড করতে পারবেন।',
       });
     }
 
@@ -2372,12 +2362,271 @@ apiRouter.post(
   }
 );
 
+// Digital UP Trip Chart Template (GET)
+apiRouter.get(
+  '/trip-chart-template',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল ট্রিপ চার্ট ব্যবহার করতে পারবেন।',
+      });
+    }
+    const companyId = getRequestCompanyId(req)!;
+    const template = db.getTripChartTemplate(companyId);
+    res.json({ success: true, template });
+  }
+);
+
+// Digital UP Trip Chart Template (PUT)
+apiRouter.put(
+  '/trip-chart-template',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল ট্রিপ চার্ট টেমপ্লেট সংরক্ষণ করতে পারবেন।',
+      });
+    }
+    const { sections } = req.body;
+    if (!Array.isArray(sections) || sections.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি সেকশন ও সময়সূচি সারি প্রদান করুন।' });
+    }
+    const companyId = resolveTargetCompanyId(req, req.body.companyId);
+    const saved = db.saveTripChartTemplate(companyId, sections, req.user!.name);
+    const totalSlots = saved.sections.reduce((acc, s) => acc + (s.rows?.length || 0), 0);
+
+    db.logAudit({
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE_TRIP_CHART_TEMPLATE',
+      entityType: 'SCHEDULE',
+      entityId: `chart-tmpl-${companyId}`,
+      details: `ডিজিটাল আপ ট্রিপ চার্ট টেমপ্লেট সংরক্ষণ করা হয়েছে (${saved.sections.length}টি সেকশন, মোট ${totalSlots}টি সময় স্লট)।`,
+    });
+
+    res.json({ success: true, template: saved });
+  }
+);
+
+// Bulk Create UP Schedules Sequentially from Digital UP Trip Chart
+apiRouter.post(
+  '/schedules/bulk-chart',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট থেকে ট্রিপ তৈরি করতে পারবেন।',
+      });
+    }
+
+    const { date, entries } = req.body || {};
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
+      return res.status(400).json({ error: 'সঠিক তারিখ (YYYY-MM-DD) নির্বাচন করুন।' });
+    }
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return res.status(400).json({ error: 'ট্রিপ তৈরির জন্য কমপক্ষে একটি পূর্ণ সারি নির্বাচন করুন।' });
+    }
+
+    const targetDate = String(date).trim();
+    const targetCompanyId = resolveTargetCompanyId(req, req.body.companyId);
+    const companyVehicles = db.getVehicles(targetCompanyId);
+    const companyRoutes = db.getRoutes(targetCompanyId);
+    const allCompanySchedules = db.getSchedules(targetCompanyId);
+    const vehicleMap = new Map(companyVehicles.map((v) => [v.id, v]));
+    const routeMap = new Map(companyRoutes.map((r) => [r.id, r]));
+    const defaultUpRoute = companyRoutes.find((r) => r.status === 'active' && r.direction === 'UP');
+
+    const existingOnDate = allCompanySchedules.filter(
+      (s) => s.date === targetDate && s.status !== 'cancelled'
+    );
+
+    const createdSchedules: Schedule[] = [];
+    const skippedDuplicates: Array<{
+      serialNo?: number;
+      sectionTitle?: string;
+      departureTime: string;
+      vehicleRegNo: string;
+      reason: string;
+    }> = [];
+    const errors: Array<{
+      serialNo?: number;
+      sectionTitle?: string;
+      error: string;
+    }> = [];
+
+    for (const rawEntry of entries) {
+      if (!rawEntry || typeof rawEntry !== 'object') continue;
+      const serialNo = rawEntry.serialNo !== undefined ? Number(rawEntry.serialNo) : undefined;
+      const sectionTitle = rawEntry.sectionTitle ? String(rawEntry.sectionTitle).trim() : undefined;
+      const vehicleId = String(rawEntry.vehicleId || '').trim();
+      const supervisor = String(rawEntry.supervisor || '').trim();
+      const departureTime = String(rawEntry.departureTime || '').trim();
+      const routeId = String(rawEntry.routeId || '').trim();
+      const manualDriver = String(rawEntry.driver || '').trim();
+
+      // Skip completely empty rows silently
+      if (!vehicleId && !supervisor) {
+        continue;
+      }
+
+      if (!vehicleId) {
+        errors.push({ serialNo, sectionTitle, error: 'গাড়ি নম্বর নির্বাচন করা হয়নি।' });
+        continue;
+      }
+      if (!supervisor) {
+        errors.push({ serialNo, sectionTitle, error: 'সুপারভাইজার নির্বাচন করা হয়নি।' });
+        continue;
+      }
+      if (!departureTime) {
+        errors.push({ serialNo, sectionTitle, error: 'গাড়ি ছাড়ার সময় নির্ধারণ করা হয়নি।' });
+        continue;
+      }
+
+      const vehicle = vehicleMap.get(vehicleId);
+      if (!vehicle) {
+        errors.push({ serialNo, sectionTitle, error: 'নির্বাচিত গাড়ি এই কোম্পানিতে পাওয়া যায়নি।' });
+        continue;
+      }
+
+      let route = routeId ? routeMap.get(routeId) : undefined;
+      if (!route || route.direction !== 'UP') {
+        route = defaultUpRoute;
+      }
+      if (!route) {
+        route = {
+          id: `rt-auto-${Date.now()}`,
+          companyId: targetCompanyId,
+          name: 'টার্মিনাল - ঢাকা',
+          origin: 'টার্মিনাল',
+          destination: 'ঢাকা',
+          intermediateStops: [],
+          direction: 'UP',
+          baseFare: 0,
+          status: 'active',
+          createdAt: new Date().toISOString(),
+        };
+      }
+
+      const duplicateExisting = existingOnDate.find(
+        (s) => s.vehicleId === vehicle.id && s.departureTime.trim() === departureTime
+      );
+      const duplicateBatch = createdSchedules.find(
+        (s) => s.vehicleId === vehicle.id && s.departureTime.trim() === departureTime
+      );
+      const dupMatch = duplicateExisting || duplicateBatch;
+      if (dupMatch) {
+        skippedDuplicates.push({
+          serialNo,
+          sectionTitle,
+          departureTime,
+          vehicleRegNo: vehicle.regNo,
+          reason: `এই তারিখে একই সময়ে (${departureTime}) ট্রিপ (${dupMatch.tripNo}) ইতিমধ্যে রয়েছে`,
+        });
+        continue;
+      }
+
+      const upCountForVeh =
+        existingOnDate.filter((s) => s.vehicleId === vehicle.id && s.direction === 'UP').length +
+        createdSchedules.filter((s) => s.vehicleId === vehicle.id && s.direction === 'UP').length;
+      const tripSequence = upCountForVeh + 1;
+      const tripSequenceLabel =
+        tripSequence === 2
+          ? '২য় ট্রিপ'
+          : tripSequence === 3
+          ? '৩য় ট্রিপ'
+          : tripSequence === 4
+          ? '৪র্থ ট্রিপ'
+          : tripSequence > 4
+          ? `${toBnDigits(tripSequence)}তম ট্রিপ`
+          : undefined;
+
+      const tripNo = getNextTripNumberForDate(
+        allCompanySchedules,
+        targetDate,
+        'UP',
+        createdSchedules.length
+      );
+      const vehicleRent = Number(route.baseFare || 0);
+      const effectiveDriver = manualDriver || (vehicle.driverName ? vehicle.driverName.trim() : '');
+      const nowIso = new Date().toISOString();
+
+      const newSchedule: Schedule = {
+        id: `sch-${Date.now()}-${createdSchedules.length}-${Math.floor(Math.random() * 1000)}`,
+        companyId: targetCompanyId,
+        tripNo,
+        date: targetDate,
+        departureTime,
+        vehicleId: vehicle.id,
+        vehicleRegNo: vehicle.regNo,
+        vehicleOwnerName: vehicle.ownerName || '',
+        tripSequenceOnDay: tripSequence,
+        tripSequenceLabel,
+        seatCapacity: vehicle.seatCapacity,
+        hasEngineCoverSeats: Boolean(vehicle.hasEngineCoverSeats && supportsEngineCover(vehicle.seatCapacity)),
+        routeId: route.id,
+        routeNumber: route.routeNumber,
+        routeName: route.name,
+        supervisor,
+        supervisorPhone: '',
+        driver: effectiveDriver,
+        direction: 'UP',
+        fare: 0,
+        vehicleRent,
+        isNightHold: false,
+        status: 'scheduled',
+        reconciled: false,
+        returnTripCreated: false,
+        totalBookedSeats: 0,
+        totalSeatCollection: 0,
+        totalCargoCollection: 0,
+        totalCollection: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      db.getSchedules().push(newSchedule);
+      createdSchedules.push(newSchedule);
+    }
+
+    if (createdSchedules.length > 0) {
+      db.save();
+      db.logAudit({
+        userId: req.user!.id,
+        userName: req.user!.name,
+        role: req.user!.role,
+        actionType: 'BULK_CREATE_CHART_SCHEDULES',
+        entityType: 'SCHEDULE',
+        entityId: `chart-${targetDate}`,
+        details: `ডিজিটাল আপ ট্রিপ চার্ট থেকে ${targetDate} তারিখে সিরিয়ালি ${createdSchedules.length}টি আপ ট্রিপ তৈরি করা হয়েছে (${skippedDuplicates.length}টি ডুপ্লিকেট বাদ)।`,
+      });
+    }
+
+    res.json({
+      success: true,
+      createdSchedules,
+      createdCount: createdSchedules.length,
+      skippedDuplicates,
+      errors,
+    });
+  }
+);
+
 // Update Trip Status (Supervisor / Admin Dispatch)
 apiRouter.put(
   '/schedules/:id/status',
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ট্রিপের স্ট্যাটাস পরিবর্তন করতে পারবেন।',
+      });
+    }
     const companyId = getRequestCompanyId(req);
     const { status } = req.body;
     const validStatuses = ['scheduled', 'running', 'completed', 'cancelled'];
@@ -2469,7 +2718,7 @@ apiRouter.put(
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল পরিবর্তন করতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ট্রিপ শিডিউল পরিবর্তন করতে পারবেন।',
       });
     }
 
@@ -2607,7 +2856,7 @@ apiRouter.delete(
   (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং মাষ্টার বুকিং কাউন্টার ট্রিপ শিডিউল মুছে ফেলতে পারে।',
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ট্রিপ শিডিউল মুছে ফেলতে পারবেন।',
       });
     }
 
@@ -2634,7 +2883,11 @@ apiRouter.delete(
 // ==========================================
 
 apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (req.user?.role === 'fuel_manager' || req.user?.role === 'checker') {
+  if (
+    req.user?.role === 'fuel_manager' ||
+    req.user?.role === 'checker' ||
+    req.user?.role === 'advisor'
+  ) {
     return res.status(403).json({ error: 'আপনার রোল থেকে টিকিট বুকিং করার অনুমতি নেই।' });
   }
   const {
@@ -2732,7 +2985,11 @@ apiRouter.post(
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
-    if (req.user?.role === 'fuel_manager' || req.user?.role === 'checker') {
+    if (
+      req.user?.role === 'fuel_manager' ||
+      req.user?.role === 'checker' ||
+      req.user?.role === 'advisor'
+    ) {
       return res.status(403).json({ error: 'আপনার রোল থেকে বুকিং বাতিল করার অনুমতি নেই।' });
     }
     try {
@@ -2749,7 +3006,10 @@ apiRouter.post(
 );
 
 // Thermal Print Tracking
-apiRouter.post('/bookings/:id/print', authMiddleware, requireCompanyScope, (req, res) => {
+apiRouter.post('/bookings/:id/print', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (req.user?.role === 'advisor') {
+    return res.status(403).json({ error: 'এ্যাডভাইজার রোলে কাউন্টার টিকিট প্রিন্ট রেকর্ড পরিবর্তন করা যাবে না।' });
+  }
   try {
     const booking = db.incrementPrintCount(req.params.id);
     res.json({ success: true, booking });
@@ -3202,6 +3462,273 @@ apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: Aut
 });
 
 // ==========================================
+// 7B. TRIP EXPENSES & 100% COMPLETE TRIP DETAIL
+// ==========================================
+
+apiRouter.get('/trip-expenses', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const { date, startDate, endDate } = req.query;
+  let expenses = [...db.getTripExpenses(companyId)];
+  if (typeof date === 'string' && date.trim()) {
+    expenses = expenses.filter((e) => e.operationalDate === date.trim());
+  } else {
+    if (typeof startDate === 'string' && startDate.trim()) {
+      expenses = expenses.filter((e) => e.operationalDate >= startDate.trim());
+    }
+    if (typeof endDate === 'string' && endDate.trim()) {
+      expenses = expenses.filter((e) => e.operationalDate <= endDate.trim());
+    }
+  }
+  expenses.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  res.json({ success: true, expenses });
+});
+
+apiRouter.put(
+  '/trip-expenses',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageTripExpenses(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার ট্রিপের খরচ এন্ট্রি ও হালনাগাদ করতে পারবেন।',
+      });
+    }
+
+    const companyId = getRequestCompanyId(req)!;
+    const body = req.body || {};
+    const operationalDate = String(body.operationalDate || '').trim();
+    const vehicleRegNo = String(body.vehicleRegNo || '').trim();
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) {
+      return res.status(400).json({ error: 'সঠিক অপারেশনাল তারিখ (YYYY-MM-DD) প্রদান করুন।' });
+    }
+    if (!vehicleRegNo) {
+      return res.status(400).json({ error: 'গাড়ির নম্বর আবশ্যক।' });
+    }
+
+    const numericFields = [
+      { key: 'tollExpense', label: 'টোল খরচ' },
+      { key: 'driverAllowance', label: 'ড্রাইভার খোরাকি' },
+      { key: 'supervisorAllowance', label: 'সুপারভাইজার খোরাকি' },
+      { key: 'helperAllowance', label: 'হেল্পার ভাতা' },
+      { key: 'maintenanceExpense', label: 'মেরামত ও রাস্তার খরচ' },
+    ];
+
+    for (const f of numericFields) {
+      if (body[f.key] !== undefined && body[f.key] !== '' && body[f.key] !== null) {
+        const val = Number(body[f.key]);
+        if (!Number.isFinite(val) || val < 0) {
+          return res.status(400).json({ error: `${f.label} ঋণাত্মক বা অবৈধ হতে পারবে না।` });
+        }
+      }
+    }
+
+    const customExpensesInput = Array.isArray(body.customExpenses) ? body.customExpenses : [];
+    for (const item of customExpensesInput) {
+      const amt = Number(item?.amount || 0);
+      const title = String(item?.title || '').trim();
+      if (!Number.isFinite(amt) || amt < 0) {
+        return res.status(400).json({ error: 'অন্যান্য খরচের পরিমাণ ঋণাত্মক হতে পারবে না।' });
+      }
+      if (amt > 0 && !title) {
+        return res.status(400).json({ error: 'অন্যান্য খরচের বিবরণ (নাম) লিখুন।' });
+      }
+    }
+
+    // Tenant ownership verification for linked entities
+    const companyVehicles = db.getVehicles(companyId);
+    const companySchedules = db.getSchedules(companyId);
+    const companyRecons = db.getReconciliations(companyId);
+
+    const vehicleId = body.vehicleId ? String(body.vehicleId).trim() : undefined;
+    if (vehicleId && !companyVehicles.some((v) => v.id === vehicleId)) {
+      return res.status(403).json({ error: 'নির্বাচিত গাড়িটি আপনার কোম্পানির অন্তর্ভুক্ত নয়।' });
+    }
+
+    const upTripId = body.upTripId ? String(body.upTripId).trim() : undefined;
+    if (upTripId && !companySchedules.some((s) => s.id === upTripId)) {
+      return res.status(403).json({ error: 'নির্বাচিত আপ ট্রিপটি আপনার কোম্পানির অন্তর্ভুক্ত নয়।' });
+    }
+
+    const downTripId = body.downTripId ? String(body.downTripId).trim() : undefined;
+    if (downTripId && !companySchedules.some((s) => s.id === downTripId)) {
+      return res.status(403).json({ error: 'নির্বাচিত ডাউন ট্রিপটি আপনার কোম্পানির অন্তর্ভুক্ত নয়।' });
+    }
+
+    const reconciliationId = body.reconciliationId ? String(body.reconciliationId).trim() : undefined;
+    if (reconciliationId && !companyRecons.some((r) => r.id === reconciliationId)) {
+      return res.status(403).json({ error: 'নির্বাচিত সমন্বয় রেকর্ডটি আপনার কোম্পানির অন্তর্ভুক্ত নয়।' });
+    }
+
+    const { record, previous } = db.upsertTripExpense(
+      companyId,
+      {
+        id: body.id ? String(body.id) : undefined,
+        operationalDate,
+        vehicleId,
+        vehicleRegNo,
+        upTripId,
+        downTripId,
+        reconciliationId,
+        tollExpense: body.tollExpense,
+        driverAllowance: body.driverAllowance,
+        supervisorAllowance: body.supervisorAllowance,
+        helperAllowance: body.helperAllowance,
+        maintenanceExpense: body.maintenanceExpense,
+        customExpenses: customExpensesInput,
+        notes: body.notes,
+      },
+      req.user!.name
+    );
+
+    db.logAudit({
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE_TRIP_EXPENSE',
+      entityType: 'TRIP_EXPENSE',
+      entityId: record.id,
+      tripIdAffected: upTripId || downTripId,
+      details: `গাড়ি "${record.vehicleRegNo}" (${operationalDate}) এর ট্রিপ খরচ সংরক্ষণ করা হয়েছে। মোট পরিচালন খরচ: ৳${record.totalOperationalExpense}`,
+      previousValues: previous,
+      newValues: record,
+    });
+
+    res.json({ success: true, expense: record });
+  }
+);
+
+apiRouter.get('/trips/complete-detail', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const operationalDate = String(req.query.operationalDate || '').trim();
+  const vehicleIdParam = String(req.query.vehicleId || '').trim() || undefined;
+  const vehicleRegParam = String(req.query.vehicleRegNo || '').trim();
+  const upTripIdParam = String(req.query.upTripId || '').trim() || undefined;
+  const downTripIdParam = String(req.query.downTripId || '').trim() || undefined;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) {
+    return res.status(400).json({ error: 'সঠিক অপারেশনাল তারিখ প্রদান করুন।' });
+  }
+
+  const normalizeReg = (s: string) =>
+    String(s || '').replace(/ঢাকা\s*মেট্রো-ব\s*/g, '').replace(/\s+/g, '').trim().toLowerCase();
+
+  const companySchedules = db.getSchedules(companyId).filter((s) => s.status !== 'cancelled');
+  const upTrip = upTripIdParam ? companySchedules.find((s) => s.id === upTripIdParam) : undefined;
+  const downTrip = downTripIdParam ? companySchedules.find((s) => s.id === downTripIdParam) : undefined;
+
+  const effectiveRegNo = vehicleRegParam || upTrip?.vehicleRegNo || downTrip?.vehicleRegNo || '';
+  const effectiveVehicleId = vehicleIdParam || upTrip?.vehicleId || downTrip?.vehicleId;
+  const normEffectiveReg = normalizeReg(effectiveRegNo);
+
+  const companyBookings = db.getBookings(companyId).filter((b) => b.status === 'booked');
+  const upBookings = upTrip ? companyBookings.filter((b) => b.scheduleId === upTrip.id) : [];
+  const downBookings = downTrip ? companyBookings.filter((b) => b.scheduleId === downTrip.id) : [];
+
+  const companyRecons = db.getReconciliations(companyId);
+  const reconciliation =
+    (upTrip?.reconciliationId && companyRecons.find((r) => r.id === upTrip.reconciliationId)) ||
+    (downTrip?.reconciliationId && companyRecons.find((r) => r.id === downTrip.reconciliationId)) ||
+    companyRecons.find(
+      (r) =>
+        (upTrip && r.upTripId === upTrip.id) ||
+        (downTrip && r.downTripId === downTrip.id) ||
+        (r.operationalDate === operationalDate &&
+          ((effectiveVehicleId && r.vehicleId === effectiveVehicleId) ||
+            (normEffectiveReg && normalizeReg(r.vehicleRegNo) === normEffectiveReg)))
+    );
+
+  const companyFuel = db.getFuelEntries(companyId);
+  const fuelEntries = companyFuel.filter(
+    (f) =>
+      (reconciliation?.id && f.reconciliationId === reconciliation.id) ||
+      (normEffectiveReg && normalizeReg(f.vehicleRegNo) === normEffectiveReg && f.date === operationalDate)
+  );
+
+  const companyExpenses = db.getTripExpenses(companyId);
+  const expense =
+    (reconciliation?.id && companyExpenses.find((e) => e.reconciliationId === reconciliation.id)) ||
+    companyExpenses.find(
+      (e) =>
+        (upTrip?.id && e.upTripId === upTrip.id) ||
+        (downTrip?.id && e.downTripId === downTrip.id)
+    ) ||
+    companyExpenses.find(
+      (e) =>
+        e.operationalDate === operationalDate &&
+        ((effectiveVehicleId && e.vehicleId === effectiveVehicleId) ||
+          (normEffectiveReg && normalizeReg(e.vehicleRegNo) === normEffectiveReg)) &&
+        (!upTrip?.id || !e.upTripId || e.upTripId === upTrip.id) &&
+        (!downTrip?.id || !e.downTripId || e.downTripId === downTrip.id)
+    );
+
+  // Aggregate counter-wise ticket breakdown (Gross, Commission, Net Seat, Cargo, Net Total)
+  const breakdownMap = new Map<string, CompleteTripCounterBreakdown>();
+  const addBookingList = (list: typeof upBookings, dir: 'UP' | 'DOWN') => {
+    for (const b of list) {
+      const key = `${dir}::${b.counterId || b.counterCode || b.counterName}`;
+      const parts = getBookingBreakdown(b);
+      const grossSeat =
+        b.grossSeatFare !== undefined && b.grossSeatFare !== null && !isNaN(Number(b.grossSeatFare))
+          ? Math.max(0, Number(b.grossSeatFare))
+          : parts.seatFare + Math.max(0, Number(b.commissionAmount) || 0);
+      const commission =
+        b.commissionAmount !== undefined && b.commissionAmount !== null && !isNaN(Number(b.commissionAmount))
+          ? Math.max(0, Number(b.commissionAmount))
+          : Math.max(0, grossSeat - parts.seatFare);
+
+      if (!breakdownMap.has(key)) {
+        breakdownMap.set(key, {
+          counterId: b.counterId,
+          counterName: b.counterName,
+          counterCode: b.counterCode,
+          counterColor: b.counterColor || '#1d4ed8',
+          direction: dir,
+          ticketCount: 0,
+          seatsCount: 0,
+          grossSeatFare: 0,
+          commissionAmount: 0,
+          netSeatFare: 0,
+          cargoFare: 0,
+          netTotalFare: 0,
+        });
+      }
+      const item = breakdownMap.get(key)!;
+      item.ticketCount += 1;
+      item.seatsCount += Number(b.totalSeats) || 0;
+      item.grossSeatFare += grossSeat;
+      item.commissionAmount += commission;
+      item.netSeatFare += parts.seatFare;
+      item.cargoFare += parts.cargoFare;
+      item.netTotalFare += parts.totalFare;
+    }
+  };
+
+  addBookingList(upBookings, 'UP');
+  addBookingList(downBookings, 'DOWN');
+
+  const counterBreakdown = Array.from(breakdownMap.values()).sort((a, b) => {
+    if (a.direction !== b.direction) return a.direction === 'UP' ? -1 : 1;
+    return b.netTotalFare - a.netTotalFare;
+  });
+
+  res.json({
+    success: true,
+    operationalDate,
+    vehicleId: effectiveVehicleId,
+    vehicleRegNo: effectiveRegNo,
+    upTrip,
+    downTrip,
+    upBookings,
+    downBookings,
+    fuelEntries,
+    reconciliation,
+    expense,
+    counterBreakdown,
+  });
+});
+
+// ==========================================
 // 8. AUDIT LOGS
 // ==========================================
 
@@ -3231,46 +3758,196 @@ apiRouter.get('/audit-logs', authMiddleware, (req: AuthenticatedRequest, res) =>
 
 apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
-  const { date } = req.query;
-  const today = (date as string) || new Date().toISOString().split('T')[0];
+  const { date, period, month } = req.query as Record<string, string | undefined>;
 
-  const schedules = db.getSchedules(companyId).filter((s) => s.date === today && s.status !== 'cancelled');
-  const allBookings = db.getBookings(companyId).filter((b) => b.tripDate === today && b.status === 'booked');
-  const counters = db.getCounters(companyId);
-  const vehicles = db.getVehicles(companyId);
+  const getDhakaToday = () => {
+    const now = new Date();
+    const dhaka = new Date(now.getTime() + 6 * 3600 * 1000);
+    return dhaka.toISOString().split('T')[0];
+  };
 
-  const totalBookings = allBookings.length;
-  const seatsSold = allBookings.reduce((sum, b) => sum + b.totalSeats, 0);
-  const ticketSales = allBookings.length;
-  const activeTrips = roundTripUnits(schedules.length * 0.5);
+  const todayDhaka = getDhakaToday();
+  const allCompanySchedules = db.getSchedules(companyId).filter((s) => s.status !== 'cancelled');
+  const allCompanyBookings = db.getBookings(companyId).filter((b) => b.status === 'booked');
+  const allCounters = db.getCounters(companyId);
+  const allVehicles = db.getVehicles(companyId);
+  const allRoutes = db.getRoutes(companyId);
+  const routeMap = new Map(allRoutes.map((r) => [r.id, r]));
+
+  // Role-based data scoping
+  const normalizedRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  const isBookingPoint = normalizedRole === 'booking_point' && Boolean(req.user?.counterId);
+  const userCounter = isBookingPoint ? allCounters.find((c) => c.id === req.user!.counterId) : undefined;
+  const isDownHead = normalizedRole === 'down_counter_head';
+
+  let scopedCounters = allCounters;
+  let scopedSchedules = allCompanySchedules;
+  let scopedBookings = allCompanyBookings;
+
+  if (isBookingPoint) {
+    scopedCounters = userCounter ? [userCounter] : [];
+    scopedBookings = allCompanyBookings.filter((b) => b.counterId === req.user!.counterId);
+    if (userCounter?.tripDirection) {
+      scopedSchedules = allCompanySchedules.filter((s) => s.direction === userCounter.tripDirection);
+    }
+  } else if (isDownHead) {
+    scopedCounters = allCounters.filter((c) => c.tripDirection === 'DOWN');
+    const downCounterIds = new Set(scopedCounters.map((c) => c.id));
+    scopedSchedules = allCompanySchedules.filter((s) => s.direction === 'DOWN');
+    const downScheduleIds = new Set(scopedSchedules.map((s) => s.id));
+    scopedBookings = allCompanyBookings.filter(
+      (b) => downScheduleIds.has(b.scheduleId) || downCounterIds.has(b.counterId)
+    );
+  }
+
+  // Determine period ('last' | 'date' | 'month')
+  const resolvedPeriod: 'last' | 'date' | 'month' =
+    period === 'month' ? 'month' : period === 'date' && date ? 'date' : date && !period ? 'date' : 'last';
+
+  let effectiveDate = todayDhaka;
+  let effectiveMonth = todayDhaka.slice(0, 7);
+
+  if (resolvedPeriod === 'date' && date) {
+    effectiveDate = date;
+    effectiveMonth = date.slice(0, 7);
+  } else if (resolvedPeriod === 'month') {
+    if (month && /^\d{4}-\d{2}$/.test(month)) {
+      effectiveMonth = month;
+    } else if (date && /^\d{4}-\d{2}/.test(date)) {
+      effectiveMonth = date.slice(0, 7);
+    }
+    const monthDates = Array.from(
+      new Set([
+        ...scopedSchedules.map((s) => s.date).filter((d) => d.startsWith(effectiveMonth)),
+        ...scopedBookings.map((b) => b.tripDate).filter((d) => d.startsWith(effectiveMonth)),
+      ])
+    ).sort();
+    effectiveDate = monthDates[monthDates.length - 1] || todayDhaka;
+  } else {
+    // 'last' -> find latest operational date with schedules or bookings (preferring <= todayDhaka)
+    const allDates = Array.from(
+      new Set([
+        ...scopedSchedules.map((s) => s.date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
+        ...scopedBookings.map((b) => b.tripDate).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)),
+      ])
+    ).sort();
+    const pastOrTodayDates = allDates.filter((d) => d <= todayDhaka);
+    if (pastOrTodayDates.length > 0) {
+      effectiveDate = pastOrTodayDates[pastOrTodayDates.length - 1];
+    } else if (allDates.length > 0) {
+      effectiveDate = allDates[allDates.length - 1];
+    } else {
+      effectiveDate = todayDhaka;
+    }
+    effectiveMonth = effectiveDate.slice(0, 7);
+  }
+
+  const periodSchedules =
+    resolvedPeriod === 'month'
+      ? scopedSchedules.filter((s) => s.date.startsWith(effectiveMonth))
+      : scopedSchedules.filter((s) => s.date === effectiveDate);
+
+  const periodBookings =
+    resolvedPeriod === 'month'
+      ? scopedBookings.filter((b) => b.tripDate.startsWith(effectiveMonth))
+      : scopedBookings.filter((b) => b.tripDate === effectiveDate);
+
+  const totalBookings = periodBookings.length;
+  const seatsSold = periodBookings.reduce((sum, b) => sum + (Number(b.totalSeats) || 0), 0);
+  const ticketSales = periodBookings.length;
+  const activeTrips = roundTripUnits(periodSchedules.length * 0.5);
+
   let totalSeatCollections = 0;
   let totalCargoCollections = 0;
-  for (const b of allBookings) {
+  for (const b of periodBookings) {
     const parts = getBookingBreakdown(b);
     totalSeatCollections += parts.seatFare;
     totalCargoCollections += parts.cargoFare;
   }
   const totalCollections = totalSeatCollections + totalCargoCollections;
 
-  // Unreconciled count (0.5 per UP or DOWN single)
-  const unreconciledTrips = roundTripUnits(schedules.filter((s) => !s.reconciled).length * 0.5);
+  // Vehicle rent summary (গাড়ি ভাড়া)
+  let totalVehicleRent = 0;
+  let upVehicleRent = 0;
+  let downVehicleRent = 0;
+  for (const s of periodSchedules) {
+    const rent = Math.max(0, Number(s.vehicleRent ?? routeMap.get(s.routeId)?.baseFare ?? 0));
+    totalVehicleRent += rent;
+    if (s.direction === 'UP') upVehicleRent += rent;
+    if (s.direction === 'DOWN') downVehicleRent += rent;
+  }
 
-  // Vehicle-wise collection
-  const vehicleWiseCollections = vehicles.map((veh) => {
-    const vehSchedules = schedules.filter((s) => s.vehicleId === veh.id);
+  // Night Hold & Available Vehicles calculation around operational anchor date
+  const nhAnchorDate = resolvedPeriod === 'month' ? todayDhaka : effectiveDate;
+  const nightHoldVehicleIdSet = new Set<string>();
+  for (const s of allCompanySchedules) {
+    const isHoldOnDate = s.date === nhAnchorDate && Boolean(s.isNightHold) && !s.reconciled;
+    const isPrevDayUnreturnedHold =
+      s.direction === 'UP' &&
+      Boolean(s.isNightHold) &&
+      !s.returnTripCreated &&
+      !s.reconciled &&
+      (s.nightHoldNextDate === nhAnchorDate || isNextDay(s.date, nhAnchorDate));
+    if (isHoldOnDate || isPrevDayUnreturnedHold) {
+      nightHoldVehicleIdSet.add(s.vehicleId);
+    }
+  }
+
+  const activeVehicles = allVehicles.filter((v) => v.status === 'active');
+  const nightHoldVehicleIds = Array.from(nightHoldVehicleIdSet);
+  const totalVehicles = activeVehicles.length;
+  const activeNightHoldCount = activeVehicles.filter((v) => nightHoldVehicleIdSet.has(v.id)).length;
+  const nightHoldTrips = Math.max(nightHoldVehicleIds.length, activeNightHoldCount);
+  const availableVehicles = Math.max(0, totalVehicles - activeNightHoldCount);
+  const unreconciledTrips = roundTripUnits(periodSchedules.filter((s) => !s.reconciled).length * 0.5);
+
+  const getCompactRouteLabel = (s: Schedule) => {
+    const r = routeMap.get(s.routeId);
+    const rNum = s.routeNumber ?? r?.routeNumber;
+    const routeText = r ? `${r.origin}-${r.destination}` : (s.routeName || '').trim();
+    return rNum ? `#${toBnDigits(rNum)} ${routeText}`.trim() : routeText;
+  };
+
+  // Vehicle-wise trip counts, routes & rent/collection breakdown
+  const displayVehicles = allVehicles.filter(
+    (v) => v.status === 'active' || periodSchedules.some((s) => s.vehicleId === v.id)
+  );
+  const vehicleWiseCollections = displayVehicles.map((veh) => {
+    const vehSchedules = periodSchedules.filter((s) => s.vehicleId === veh.id);
+    const upTripCount = vehSchedules.filter((s) => s.direction === 'UP').length;
+    const downTripCount = vehSchedules.filter((s) => s.direction === 'DOWN').length;
+    const totalTrips = roundTripUnits((upTripCount + downTripCount) * 0.5);
+
+    const routeSet = new Set<string>();
     let upCollection = 0;
     let downCollection = 0;
     let seatCollection = 0;
     let cargoCollection = 0;
+    let vehicleRent = 0;
+
     for (const s of vehSchedules) {
-      const col = getScheduleCollectionBreakdown(s, allBookings);
+      const label = getCompactRouteLabel(s);
+      if (label) routeSet.add(label);
+
+      vehicleRent += Math.max(0, Number(s.vehicleRent ?? routeMap.get(s.routeId)?.baseFare ?? 0));
+      const col = getScheduleCollectionBreakdown(s, periodBookings);
       if (s.direction === 'UP') upCollection += col.totalCollection;
       if (s.direction === 'DOWN') downCollection += col.totalCollection;
       seatCollection += col.seatCollection;
       cargoCollection += col.cargoCollection;
     }
+
+    const routes = Array.from(routeSet);
     return {
+      vehicleId: veh.id,
       regNo: veh.regNo,
+      upTripCount,
+      downTripCount,
+      totalTrips,
+      routes,
+      routesText: routes.join(', '),
+      isNightHold: nightHoldVehicleIdSet.has(veh.id),
+      vehicleRent,
       upCollection,
       downCollection,
       seatCollection,
@@ -3279,10 +3956,10 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
     };
   });
 
-  // Counter-wise sales
-  const counterWiseSales = counters.map((cnt) => {
-    const cntBookings = allBookings.filter((b) => b.counterId === cnt.id);
-    const cntSeats = cntBookings.reduce((sum, b) => sum + b.totalSeats, 0);
+  // Counter-wise sales split by UP / DOWN direction
+  const counterWiseSales = scopedCounters.map((cnt) => {
+    const cntBookings = periodBookings.filter((b) => b.counterId === cnt.id);
+    const cntSeats = cntBookings.reduce((sum, b) => sum + (Number(b.totalSeats) || 0), 0);
     let seatRevenue = 0;
     let cargoRevenue = 0;
     for (const b of cntBookings) {
@@ -3294,6 +3971,7 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
       counterId: cnt.id,
       counterName: cnt.name,
       counterCode: cnt.code,
+      tripDirection: cnt.tripDirection || 'UP',
       seatColor: cnt.seatColor,
       seatsSold: cntSeats,
       seatRevenue,
@@ -3303,7 +3981,10 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
   });
 
   res.json({
-    date: today,
+    date: effectiveDate,
+    period: resolvedPeriod,
+    effectiveDate,
+    effectiveMonth,
     totalBookings,
     seatsSold,
     ticketSales,
@@ -3311,6 +3992,13 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
     totalSeatCollections,
     totalCargoCollections,
     totalCollections,
+    totalVehicleRent,
+    upVehicleRent,
+    downVehicleRent,
+    totalVehicles,
+    nightHoldTrips,
+    availableVehicles,
+    nightHoldVehicleIds,
     unreconciledTrips,
     vehicleWiseCollections,
     counterWiseSales,
@@ -3357,7 +4045,25 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (
     if (cur >= resolvedEnd) break;
   }
 
-  const allBookings = db.getBookings(companyId).filter((b) => b.status === 'booked');
+  const normalizedRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  const isBookingPoint = normalizedRole === 'booking_point' && Boolean(req.user?.counterId);
+  const isDownHead = normalizedRole === 'down_counter_head';
+
+  let allBookings = db.getBookings(companyId).filter((b) => b.status === 'booked');
+  if (isBookingPoint) {
+    allBookings = allBookings.filter((b) => b.counterId === req.user!.counterId);
+  } else if (isDownHead) {
+    const downCounterIds = new Set(
+      db.getCounters(companyId).filter((c) => c.tripDirection === 'DOWN').map((c) => c.id)
+    );
+    const downScheduleIds = new Set(
+      db.getSchedules(companyId).filter((s) => s.status !== 'cancelled' && s.direction === 'DOWN').map((s) => s.id)
+    );
+    allBookings = allBookings.filter(
+      (b) => downScheduleIds.has(b.scheduleId) || downCounterIds.has(b.counterId)
+    );
+  }
+
   const allFuelEntries = db.getFuelEntries(companyId);
 
   const days = dateList.map((dStr) => {

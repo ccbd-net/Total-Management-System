@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
 import type { Company } from '../types/index.ts';
 import {
@@ -18,11 +19,18 @@ import {
   ChevronUp,
   Globe,
   Megaphone,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { PWAInstallBanner } from '../components/PWAInstallBanner.tsx';
 import { useBrandLogoUrl, setCompanyPortalBrand } from '../utils/brandAssets.ts';
 
-type LoginRoleGroup = 'counter_operator' | 'staff_manager' | 'managers' | 'system_developer';
+type LoginRoleGroup =
+  | 'counter_operator'
+  | 'staff_manager'
+  | 'advisor'
+  | 'managers'
+  | 'system_developer';
 
 function extractPortalSlugFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -42,6 +50,7 @@ function extractPortalSlugFromUrl(): string | null {
 export const LoginPage: React.FC = () => {
   const brandLogoUrl = useBrandLogoUrl();
   const { login } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
 
   const [portalSlug, setPortalSlug] = useState<string | null>(() => extractPortalSlugFromUrl());
   const [portalCompany, setPortalCompany] = useState<Company | null>(null);
@@ -129,7 +138,8 @@ export const LoginPage: React.FC = () => {
     hideOnPortal?: boolean;
   }> = [
     { key: 'counter_operator', label: 'অপারেটর', icon: UserIcon },
-    { key: 'staff_manager', label: 'ফুয়েল/চেকার', icon: Briefcase },
+    { key: 'staff_manager', label: 'সমন্বয়ক/স্টাফ', icon: Briefcase },
+    { key: 'advisor', label: 'এ্যাডভাইজার', icon: Eye },
     { key: 'managers', label: 'ম্যানেজার (১/২/৩)', icon: ShieldCheck },
     { key: 'system_developer', label: 'ডেভেলপার', icon: Code2, hideOnPortal: true },
   ];
@@ -139,6 +149,8 @@ export const LoginPage: React.FC = () => {
   const identifierLabel =
     loginRoleGroup === 'counter_operator'
       ? 'কাউন্টার লগইন আইডি বা ইমেইল'
+      : loginRoleGroup === 'advisor'
+      ? 'এ্যাডভাইজার (শেয়ারহোল্ডার) লগইন আইডি বা ইমেইল'
       : loginRoleGroup === 'system_developer'
       ? 'ডেভেলপার ইমেইল অথবা লগইন আইডি'
       : 'ইমেইল বা লগইন আইডি (Email / Login ID)';
@@ -146,6 +158,10 @@ export const LoginPage: React.FC = () => {
   const identifierPlaceholder =
     loginRoleGroup === 'counter_operator'
       ? 'যেমন: counter01 বা ইমেইল'
+      : loginRoleGroup === 'staff_manager'
+      ? 'সমন্বয়ক, চেকার বা ফুয়েল ম্যানেজার আইডি'
+      : loginRoleGroup === 'advisor'
+      ? 'শেয়ারহোল্ডার / এ্যাডভাইজার আইডি বা ইমেইল'
       : loginRoleGroup === 'system_developer'
       ? 'যেমন: dev@email.com বা admin'
       : 'যেমন: manager@company.com বা লগইন আইডি';
@@ -208,29 +224,42 @@ export const LoginPage: React.FC = () => {
     : 'স্মার্ট বাস ও কাউন্টার টিকেটিং ম্যানেজমেন্ট · Data&Code';
 
   return (
-    <div className="min-h-[100dvh] bg-[#f8fafc] text-slate-900 flex flex-col justify-between">
+    <div className="min-h-[100dvh] bg-[#f8fafc] dark:bg-[#060d1b] text-slate-900 dark:text-slate-100 flex flex-col justify-between">
       <PWAInstallBanner />
 
       <div className="w-full max-w-md mx-auto my-auto p-3 sm:p-4">
-        <div className="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden">
+        <div className="vms-bevel-card rounded-2xl overflow-hidden relative">
           <div className="h-1.5 w-full bg-[#1d4ed8]" />
 
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isDark ? 'লাইট মোড' : 'ডার্ক মোড'}
+            className="absolute top-3.5 right-3.5 w-9 h-9 rounded-xl vms-bevel-btn flex items-center justify-center cursor-pointer transition-all"
+          >
+            {isDark ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4 text-[#4338ca]" />
+            )}
+          </button>
+
           {/* Brand / Company Portal Header */}
-          <div className="px-5 pt-5 pb-4 bg-[#eff6ff] border-b border-[#bfdbfe] text-center">
+          <div className="px-5 pt-5 pb-4 vms-bevel-header text-center">
             <img
               src={activeLogo}
               alt={headerTitle}
-              className="w-16 h-16 rounded-2xl object-cover shadow-sm border border-[#1e40af] mx-auto mb-2.5 bg-[#1d4ed8]"
+              className="w-16 h-16 rounded-2xl object-cover shadow-sm border border-[#1e40af]/60 dark:border-[#38bdf8]/40 mx-auto mb-2.5 bg-[#1d4ed8]"
             />
-            <h1 className="text-lg font-black text-slate-950 tracking-tight">
+            <h1 className="text-lg font-black text-slate-950 dark:text-white tracking-tight">
               {headerTitle}
             </h1>
-            <p className="text-xs font-bold text-[#1d4ed8] mt-0.5">
+            <p className="text-xs font-bold text-[#1d4ed8] dark:text-[#38bdf8] mt-0.5">
               {headerSubtitle}
             </p>
             {portalCompany?.phone && (
-              <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white border border-[#bfdbfe] text-[11px] font-bold text-[#1e3a8a] font-mono">
-                <Building2 className="w-3 h-3 text-[#1d4ed8]" />
+              <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md vms-bevel-btn text-[11px] font-bold text-[#1e3a8a] dark:text-[#93c5fd] font-mono">
+                <Building2 className="w-3 h-3 text-[#1d4ed8] dark:text-[#38bdf8]" />
                 <span>হটলাইন: {portalCompany.phone}</span>
               </div>
             )}
@@ -239,13 +268,13 @@ export const LoginPage: React.FC = () => {
           <div className="p-5 sm:p-6">
             {portalLoading ? (
               <div className="py-8 text-center space-y-2">
-                <div className="w-6 h-6 border-2 border-[#1d4ed8] border-t-transparent rounded-full animate-spin mx-auto" />
-                <div className="text-xs font-bold text-slate-700">কোম্পানি লগইন পোর্টাল লোড হচ্ছে...</div>
+                <div className="w-6 h-6 border-2 border-[#1d4ed8] dark:border-[#38bdf8] border-t-transparent rounded-full animate-spin mx-auto" />
+                <div className="text-xs font-bold text-slate-700 dark:text-slate-300">কোম্পানি লগইন পোর্টাল লোড হচ্ছে...</div>
               </div>
             ) : portalError ? (
               <div className="space-y-4 py-2 text-center">
-                <div className="p-3 bg-[#eff6ff] text-[#1e3a8a] rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border border-[#1d4ed8]">
-                  <ShieldAlert className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
+                <div className="p-3 bg-[#eff6ff] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-rose-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 border border-[#1d4ed8]">
+                  <ShieldAlert className="w-4 h-4 shrink-0 text-[#1d4ed8] dark:text-rose-400" />
                   <span>{portalError}</span>
                 </div>
                 <button
@@ -260,20 +289,20 @@ export const LoginPage: React.FC = () => {
             ) : (
               <>
                 {portalCompany?.loginConfig?.customNotice && (
-                  <div className="mb-3.5 p-2.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-[11px] font-semibold text-[#1e3a8a] flex items-start gap-2">
-                    <Megaphone className="w-4 h-4 text-[#1d4ed8] shrink-0 mt-0.5" />
+                  <div className="mb-3.5 p-2.5 bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] rounded-xl text-[11px] font-semibold text-[#1e3a8a] dark:text-[#93c5fd] flex items-start gap-2">
+                    <Megaphone className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0 mt-0.5" />
                     <span className="leading-relaxed">{portalCompany.loginConfig.customNotice}</span>
                   </div>
                 )}
 
                 {/* Role-Based Login Selector Tabs */}
                 <div className="mb-4">
-                  <div className="text-[11px] font-bold text-slate-700 mb-1.5">
+                  <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                     আপনার ভূমিকা (Role) নির্বাচন করে লগইন করুন
                   </div>
                   <div
-                    className={`bg-[#1e3a8a] p-1 rounded-xl border border-[#1e40af] grid gap-1 ${
-                      visibleRoleTabs.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+                    className={`vms-bevel-card p-1.5 rounded-xl grid gap-1.5 ${
+                      visibleRoleTabs.length >= 4 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-3'
                     }`}
                   >
                     {visibleRoleTabs.map((tab) => {
@@ -289,32 +318,42 @@ export const LoginPage: React.FC = () => {
                           }}
                           className={`px-2 py-2 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
                             isActive
-                              ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                              : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                              ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white'
+                              : 'vms-bevel-btn text-slate-700 dark:text-slate-200'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#0284c7] dark:text-[#38bdf8]' : 'text-[#1d4ed8] dark:text-[#38bdf8]'}`} />
                           <span className="truncate">{tab.label}</span>
                         </button>
                       );
                     })}
                   </div>
+                  {loginRoleGroup === 'staff_manager' && (
+                    <div className="mt-1.5 text-[10px] font-semibold text-[#1d4ed8] dark:text-[#38bdf8]">
+                      সমন্বয়ক, চেকার ও ফুয়েল ম্যানেজার এখান থেকে লগইন করুন।
+                    </div>
+                  )}
+                  {loginRoleGroup === 'advisor' && (
+                    <div className="mt-1.5 text-[10px] font-semibold text-[#0284c7] dark:text-[#38bdf8]">
+                      শেয়ারহোল্ডার / এ্যাডভাইজার ভিউ-ওনলি, প্রিন্ট ও পিডিএফ অ্যাক্সেস।
+                    </div>
+                  )}
                 </div>
 
                 {error && (
-                  <div className="mb-4 p-2.5 bg-[#eff6ff] text-[#1e3a8a] rounded-xl text-xs font-semibold flex items-center gap-2 border border-[#1d4ed8]">
-                    <ShieldAlert className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
+                  <div className="mb-4 p-2.5 bg-[#eff6ff] dark:bg-rose-950/30 text-[#1e3a8a] dark:text-rose-300 rounded-xl text-xs font-semibold flex items-center gap-2 border border-[#1d4ed8] dark:border-rose-500/40">
+                    <ShieldAlert className="w-4 h-4 shrink-0 text-[#1d4ed8] dark:text-rose-400" />
                     <span>{error}</span>
                   </div>
                 )}
 
                 <form onSubmit={handleSubmit} className="space-y-3.5">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-800 dark:text-slate-200 mb-1">
                       {identifierLabel}
                     </label>
                     <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#1d4ed8]">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#1d4ed8] dark:text-[#38bdf8]">
                         <UserIcon className="w-4 h-4" />
                       </div>
                       <input
@@ -322,7 +361,7 @@ export const LoginPage: React.FC = () => {
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
                         placeholder={identifierPlaceholder}
-                        className="w-full pl-9 pr-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-950 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white transition-all font-mono"
+                        className="w-full pl-9 pr-3 py-2.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] rounded-xl text-xs text-slate-950 dark:text-slate-100 font-semibold focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] transition-all font-mono"
                         autoComplete="username"
                         required
                       />
@@ -330,11 +369,11 @@ export const LoginPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-800 dark:text-slate-200 mb-1">
                       {secretLabel}
                     </label>
                     <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#1d4ed8]">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#1d4ed8] dark:text-[#38bdf8]">
                         <KeyRound className="w-4 h-4" />
                       </div>
                       <input
@@ -343,7 +382,7 @@ export const LoginPage: React.FC = () => {
                         value={secret}
                         onChange={(e) => setSecret(e.target.value)}
                         placeholder={secretPlaceholder}
-                        className="w-full pl-9 pr-10 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-950 font-bold font-mono focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white transition-all"
+                        className="w-full pl-9 pr-10 py-2.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] rounded-xl text-xs text-slate-950 dark:text-slate-100 font-bold font-mono focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] transition-all"
                         autoComplete="current-password"
                         required
                       />
@@ -364,7 +403,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setShowCompanyCodeField((v) => !v)}
-                        className="text-[11px] font-bold text-[#1d4ed8] hover:text-[#1e3a8a] flex items-center gap-1 cursor-pointer"
+                        className="text-[11px] font-bold text-[#1d4ed8] dark:text-[#38bdf8] hover:text-[#1e3a8a] flex items-center gap-1 cursor-pointer"
                       >
                         <Building2 className="w-3.5 h-3.5" />
                         <span>কোম্পানি কোড দিয়ে প্রবেশ করতে চান?</span>
@@ -381,7 +420,7 @@ export const LoginPage: React.FC = () => {
                           value={companyCode}
                           onChange={(e) => setCompanyCode(e.target.value.toUpperCase())}
                           placeholder="যেমন: CHANDRA01"
-                          className="mt-1.5 w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-950 font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white"
+                          className="mt-1.5 w-full px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] rounded-xl text-xs text-slate-950 dark:text-slate-100 font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                         />
                       )}
                     </div>
@@ -412,8 +451,8 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {/* Security Notice */}
-        <div className="mt-3 text-center text-[11px] text-slate-700 font-medium flex items-center justify-center gap-1.5">
-          <Lock className="w-3.5 h-3.5 text-[#1d4ed8]" />
+        <div className="mt-3 text-center text-[11px] text-slate-700 dark:text-slate-400 font-medium flex items-center justify-center gap-1.5">
+          <Lock className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
           <span>সার্ভার-সাইড এনক্রিপ্টেড পাসওয়ার্ড ও পিন ভেরিফিকেশন সচল</span>
         </div>
       </div>

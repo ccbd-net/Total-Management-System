@@ -33,6 +33,8 @@ import type {
   FuelSettings,
   SeatCapacity,
   TripDirection,
+  TripChartTemplate,
+  TripExpenseRecord,
 } from '../types/index.ts';
 
 export interface SqlDatabasePayload {
@@ -73,12 +75,16 @@ export interface SqlDatabasePayload {
   companySettings?: Record<string, SystemSettings>;
   fuelEntries?: FuelEntry[];
   fuelSettings?: Record<string, FuelSettings>;
+  tripChartTemplates?: Record<string, TripChartTemplate>;
+  tripExpenses?: Record<string, TripExpenseRecord[]>;
 }
 
 const REVISION_KEY = 'db_revision';
 const PLATFORM_SETTINGS_KEY = 'platform_settings';
 const COMPANY_SETTINGS_KEY = 'company_settings';
 const FUEL_SETTINGS_KEY = 'fuel_settings';
+const TRIP_CHART_TEMPLATES_KEY = 'trip_chart_templates';
+const TRIP_EXPENSES_KEY = 'trip_expenses';
 const BRAND_ASSET_PREFIX = 'brand_asset:';
 
 let localRevision: string | null = null;
@@ -202,6 +208,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
     };
     let companySettings: Record<string, SystemSettings> = {};
     let fuelSettings: Record<string, FuelSettings> = {};
+    let tripChartTemplates: Record<string, TripChartTemplate> = {};
+    let tripExpenses: Record<string, TripExpenseRecord[]> = {};
     let revision = 'rev-0';
     const brandAssets: Record<string, string> = {};
 
@@ -212,6 +220,10 @@ export async function loadFullSnapshotFromSql(): Promise<{
         companySettings = cfg.value as Record<string, SystemSettings>;
       } else if (cfg.key === FUEL_SETTINGS_KEY && cfg.value) {
         fuelSettings = cfg.value as Record<string, FuelSettings>;
+      } else if (cfg.key === TRIP_CHART_TEMPLATES_KEY && cfg.value) {
+        tripChartTemplates = cfg.value as Record<string, TripChartTemplate>;
+      } else if (cfg.key === TRIP_EXPENSES_KEY && cfg.value) {
+        tripExpenses = cfg.value as Record<string, TripExpenseRecord[]>;
       } else if (cfg.key === REVISION_KEY && cfg.value) {
         revision = (cfg.value as { rev?: string })?.rev || revision;
       } else if (cfg.key.startsWith(BRAND_ASSET_PREFIX) && cfg.value) {
@@ -290,6 +302,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
         address: c.address,
         phone: c.phone,
         seatColor: c.seatColor,
+        passengerFare: c.passengerFare ?? undefined,
+        commissionPercent: c.commissionPercent ?? undefined,
         status: (c.status as 'active' | 'inactive') || 'active',
         createdAt: c.createdAt,
       })),
@@ -388,8 +402,12 @@ export async function loadFullSnapshotFromSql(): Promise<{
         seatNumbers: Array.isArray(b.seatNumbers) ? b.seatNumbers : [],
         totalSeats: b.totalSeats,
         farePerSeat: b.farePerSeat,
+        grossSeatFare: b.grossSeatFare ?? undefined,
+        commissionPercent: b.commissionPercent ?? undefined,
+        commissionAmount: b.commissionAmount ?? undefined,
         seatFare: b.seatFare ?? undefined,
         cargoFare: b.cargoFare ?? undefined,
+        grossTotalFare: b.grossTotalFare ?? undefined,
         totalFare: b.totalFare,
         status: (b.status as Booking['status']) || 'booked',
         bookedAt: b.bookedAt,
@@ -474,6 +492,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
       settings,
       companySettings,
       fuelSettings,
+      tripChartTemplates,
+      tripExpenses,
     };
 
     localRevision = revision;
@@ -495,6 +515,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
     lastSectionDigests.set('settings', digest(snapshot.settings));
     lastSectionDigests.set('companySettings', digest(snapshot.companySettings || {}));
     lastSectionDigests.set('fuelSettings', digest(snapshot.fuelSettings || {}));
+    lastSectionDigests.set('tripChartTemplates', digest(snapshot.tripChartTemplates || {}));
+    lastSectionDigests.set('tripExpenses', digest(snapshot.tripExpenses || {}));
 
     return { snapshot, revision, brandAssets };
   } catch (error) {
@@ -645,6 +667,8 @@ export async function persistFullSnapshotToSql(
           address: c.address || '',
           phone: c.phone || '',
           seatColor: c.seatColor,
+          passengerFare: c.passengerFare ?? null,
+          commissionPercent: c.commissionPercent ?? null,
           status: c.status || 'active',
           createdAt: c.createdAt,
         }),
@@ -779,8 +803,12 @@ export async function persistFullSnapshotToSql(
           seatNumbers: Array.isArray(b.seatNumbers) ? b.seatNumbers : [],
           totalSeats: b.totalSeats,
           farePerSeat: b.farePerSeat,
+          grossSeatFare: b.grossSeatFare ?? null,
+          commissionPercent: b.commissionPercent ?? null,
+          commissionAmount: b.commissionAmount ?? null,
           seatFare: b.seatFare ?? null,
           cargoFare: b.cargoFare ?? null,
+          grossTotalFare: b.grossTotalFare ?? null,
           totalFare: b.totalFare,
           status: b.status || 'booked',
           bookedAt: b.bookedAt,
@@ -907,6 +935,8 @@ export async function persistFullSnapshotToSql(
       await upsertConfig(PLATFORM_SETTINGS_KEY, snapshot.settings, 'settings');
       await upsertConfig(COMPANY_SETTINGS_KEY, snapshot.companySettings || {}, 'companySettings');
       await upsertConfig(FUEL_SETTINGS_KEY, snapshot.fuelSettings || {}, 'fuelSettings');
+      await upsertConfig(TRIP_CHART_TEMPLATES_KEY, snapshot.tripChartTemplates || {}, 'tripChartTemplates');
+      await upsertConfig(TRIP_EXPENSES_KEY, snapshot.tripExpenses || {}, 'tripExpenses');
 
       await tx
         .insert(appConfigs)

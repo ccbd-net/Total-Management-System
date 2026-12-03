@@ -65,18 +65,29 @@ export const SeatMap: React.FC<SeatMapProps> = ({
     const isBooked = Boolean(isBookedInfo);
     const isSelected = selectedSeats.includes(seatId);
 
-    let bgColor = 'bg-white hover:bg-[#eff6ff] text-slate-800 border-slate-300 shadow-sm';
-    let borderColor = 'border-slate-300';
+    let bgColor = 'vms-seat-idle no-dark-surface font-semibold';
+    let borderColor = '';
+    let seatTextColor = 'text-[#64748b] dark:text-[#9ca3af]';
     let customStyle: React.CSSProperties = {};
 
     if (isBooked && isBookedInfo) {
-      bgColor = 'text-white font-semibold cursor-not-allowed shadow-md';
-      borderColor = 'border-transparent';
-      customStyle = { backgroundColor: isBookedInfo.color };
+      bgColor = 'no-dark-surface font-semibold cursor-not-allowed shadow-md';
+      borderColor = 'border-white/25';
+      seatTextColor = 'text-[#e2e8f0]';
+      customStyle = {
+        backgroundColor: isBookedInfo.color,
+        boxShadow:
+          'inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 0 rgba(0,0,0,0.28), 0 2px 5px rgba(2,6,23,0.28)',
+      };
     } else if (isSelected) {
-      bgColor = 'text-white font-bold ring-2 ring-[#2563eb] shadow-md transform scale-105';
-      borderColor = 'border-[#1d4ed8]';
-      customStyle = { backgroundColor: currentCounterColor };
+      bgColor = 'no-dark-surface font-bold ring-2 ring-[#38bdf8] shadow-md transform scale-105';
+      borderColor = 'border-white/40';
+      seatTextColor = 'text-[#e2e8f0]';
+      customStyle = {
+        backgroundColor: currentCounterColor,
+        boxShadow:
+          'inset 0 1px 0 rgba(255,255,255,0.38), inset 0 -1px 0 rgba(0,0,0,0.3), 0 4px 10px rgba(2,6,23,0.35)',
+      };
     }
 
     const tooltipText =
@@ -100,20 +111,20 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         onClick={() => !readOnly && !isBooked && onSeatToggle(seatId)}
         style={customStyle}
         className={`relative flex flex-col items-center justify-center ${sizeClasses} border transition-all duration-150 ${bgColor} ${borderColor} ${
-          isBooked ? 'opacity-95' : readOnly ? 'cursor-default' : 'cursor-pointer hover:border-[#60a5fa]'
+          isBooked ? 'opacity-95' : readOnly ? 'cursor-default' : 'cursor-pointer'
         }`}
       >
         <span
           className={`${
             variant === 'engine' ? 'text-[10px] sm:text-[11px]' : 'text-xs sm:text-sm'
-          } font-extrabold tracking-tight leading-none`}
+          } font-extrabold tracking-tight leading-none ${seatTextColor}`}
         >
           {label || seatId}
         </span>
         {variant !== 'engine' && (
           <div
             className={`w-8 sm:w-9 h-1.5 mt-1 rounded-full ${
-              isBooked || isSelected ? 'bg-white/45' : 'bg-slate-200'
+              isBooked || isSelected ? 'bg-white/40' : 'bg-slate-300 dark:bg-slate-400/45'
             }`}
           />
         )}
@@ -123,56 +134,64 @@ export const SeatMap: React.FC<SeatMapProps> = ({
 
   return (
     <div className="flex flex-col items-center w-full">
-      {/* Bus Container */}
-      <div className="w-full max-w-[460px] bg-slate-100 rounded-3xl p-3.5 sm:p-5 border-2 border-slate-300 shadow-inner relative">
+      {/* Bus Container — Lighter & Full 3D Beveled in Dark Mode */}
+      <div className="w-full max-w-[460px] vms-seatplan-shell no-dark-surface rounded-3xl p-3.5 sm:p-5 relative">
         {/* Front Cabin: Door / EX-1 on Left, Optional Engine Cover (E-1..E-6) in Center, Driver on Right */}
         <div
           className={`flex ${
             showEngineCover ? 'items-start' : 'items-center'
-          } justify-between gap-2 pb-3.5 border-b-2 border-slate-300 mb-3.5 px-0.5`}
+          } justify-between gap-2 pb-3.5 border-b-2 border-slate-300 dark:border-[#4c70b0] mb-3.5 px-0.5`}
         >
           {/* Left: EX-1 (for 42/45/46) or Door label (for 40/44) */}
           <div className="flex flex-col items-center shrink-0">
             {showEx1 ? (
               <div>
-                <div className="text-[10px] text-slate-500 font-bold mb-1 text-center">A1 এর সামনে</div>
+                <div className="text-[10px] text-slate-600 dark:text-slate-300 font-bold mb-1 text-center">
+                  A1 এর সামনে
+                </div>
                 {renderSeat('EX-1', 'EX-1')}
               </div>
             ) : (
-              <div className="w-[54px] sm:w-[64px] h-[54px] sm:h-[60px] rounded-xl border border-dashed border-slate-300 bg-white/70 flex flex-col items-center justify-center text-[10px] font-bold text-slate-500">
+              <div className="w-[54px] sm:w-[64px] h-[54px] sm:h-[60px] rounded-xl vms-seatplan-block flex flex-col items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-200">
                 <span>দরজা</span>
-                <span className="text-[9px] text-slate-400 font-normal">প্রবেশ পথ</span>
+                <span className="text-[9px] text-slate-500 dark:text-slate-300 font-normal">প্রবেশ পথ</span>
               </div>
             )}
           </div>
 
           {/* Center: Engine Cover 6 compact seats (E-1..E-6) OR Front label */}
           {showEngineCover ? (
-            <div className="bg-slate-200/80 border border-slate-300 rounded-2xl p-2 flex flex-col items-center shrink-0">
-              <div className="text-[9.5px] font-extrabold text-[#1e3a8a] mb-1 tracking-tight">
+            <div className="vms-seatplan-block rounded-2xl p-2 flex flex-col items-center shrink-0">
+              <div className="text-[9.5px] font-extrabold text-[#1e3a8a] dark:text-slate-200 mb-1 tracking-tight">
                 ইঞ্জিন কাভার (৬ সিট)
               </div>
               <div className="space-y-1">
                 {ENGINE_COVER_SEAT_PAIRS.map(([leftSeat, rightSeat]) => (
                   <div key={`${leftSeat}-${rightSeat}`} className="flex items-center gap-1">
                     {renderSeat(leftSeat, leftSeat, 'engine')}
-                    <span className="text-[10px] text-slate-400 font-bold select-none">-</span>
+                    <span className="text-[10px] text-slate-400 dark:text-slate-300 font-bold select-none">-</span>
                     {renderSeat(rightSeat, rightSeat, 'engine')}
                   </div>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="text-center text-[11px] text-[#1d4ed8] font-bold bg-[#eff6ff] px-2.5 py-1 rounded-lg border border-[#bfdbfe]">
+            <div className="text-center text-[11px] text-[#1d4ed8] dark:text-slate-200 font-bold vms-seatplan-block px-3 py-1 rounded-lg">
               সামনে
             </div>
           )}
 
-          {/* Right: Driver Indicator */}
-          <div className="flex flex-col items-center justify-center w-24 sm:w-28 h-[54px] sm:h-[60px] bg-[#1d4ed8] text-white rounded-xl shadow-xs border border-[#1e40af] shrink-0">
+          {/* Right: Driver Indicator (Beveled Cabin) */}
+          <div
+            className="flex flex-col items-center justify-center w-24 sm:w-28 h-[54px] sm:h-[60px] bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] text-white rounded-xl border border-[#3b82f6]/60 shrink-0"
+            style={{
+              boxShadow:
+                'inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 0 rgba(15,23,42,0.3), 0 3px 8px rgba(2,6,23,0.28)',
+            }}
+          >
             <div className="flex items-center gap-1 text-xs sm:text-sm font-bold">
               <span>চালক</span>
-              <svg className="w-4 h-4 text-[#93c5fd]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg className="w-4 h-4 text-[#93c5fd] dark:text-[#00f0ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 3v18M3 12h18" />
               </svg>
@@ -192,7 +211,7 @@ export const SeatMap: React.FC<SeatMapProps> = ({
               </div>
 
               {/* Central Aisle */}
-              <div className="w-6 text-center text-xs text-slate-400 font-bold font-mono select-none">
+              <div className="w-6 text-center text-xs text-slate-500 dark:text-slate-300 font-bold font-mono select-none">
                 {row}
               </div>
 
@@ -207,8 +226,8 @@ export const SeatMap: React.FC<SeatMapProps> = ({
 
         {/* Rear Row (if 42 / 44 / 45 / 46) */}
         {rearRowConfig && (
-          <div className="mt-4 pt-3.5 border-t border-slate-300">
-            <div className="text-[11px] text-center text-slate-500 mb-1.5 font-semibold">
+          <div className="mt-4 pt-3.5 border-t border-slate-300 dark:border-[#4c70b0]">
+            <div className="text-[11px] text-center text-slate-600 dark:text-slate-200 mb-1.5 font-semibold">
               {rearRowConfig.mode === 'four_split'
                 ? `পেছনের শেষ সারি (${rearRowConfig.rowLetter} — ৪ সিট, মাঝখানের সিট বাদ)`
                 : `পেছনের শেষ সারি (${rearRowConfig.rowLetter} — ৫ সিট)`}
@@ -219,7 +238,7 @@ export const SeatMap: React.FC<SeatMapProps> = ({
                 <div className="flex items-center gap-2 sm:gap-2.5">
                   {rearRowConfig.left.map((seatId) => renderSeat(seatId))}
                 </div>
-                <div className="w-6 text-center text-xs text-slate-400 font-bold font-mono select-none">
+                <div className="w-6 text-center text-xs text-slate-500 dark:text-slate-300 font-bold font-mono select-none">
                   {rearRowConfig.rowLetter}
                 </div>
                 <div className="flex items-center gap-2 sm:gap-2.5">
@@ -236,10 +255,10 @@ export const SeatMap: React.FC<SeatMapProps> = ({
       </div>
 
       {/* Seat Status Summary */}
-      <div className="w-full max-w-[460px] mt-5 p-4 bg-white rounded-2xl border border-slate-200 shadow-sm">
-        <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5 border-b pb-1.5 flex items-center justify-between gap-2">
+      <div className="w-full max-w-[460px] mt-5 p-4 vms-bevel-card rounded-2xl">
+        <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200 uppercase tracking-wider mb-2.5 border-b border-slate-200 dark:border-[#1e3358] pb-1.5 flex items-center justify-between gap-2">
           <span>সিট স্ট্যাটাস</span>
-          <span className="text-[11px] text-slate-500 font-normal tabular-nums">
+          <span className="text-[11px] text-slate-500 dark:text-slate-300 font-normal tabular-nums">
             বুকড: {toBengaliDigits(seatBookingMap.size)} / {toBengaliDigits(effectiveTotalSeats)}
             {showEngineCover ? ` (${toBengaliDigits(normalizedCapacity)}+৬ ইঞ্জিন)` : ''}
           </span>
@@ -248,15 +267,15 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         {/* State Badges */}
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <div className="w-4 h-4 rounded border border-slate-300 bg-white shadow-xs"></div>
-            <span className="text-slate-600">খালি আসন</span>
+            <div className="w-4 h-4 rounded border vms-seat-idle no-dark-surface"></div>
+            <span className="text-slate-600 dark:text-slate-300">খালি আসন</span>
           </div>
           <div className="flex items-center gap-2">
             <div
-              className="w-4 h-4 rounded shadow-xs"
+              className="w-4 h-4 rounded shadow-xs border border-white/30"
               style={{ backgroundColor: currentCounterColor }}
             ></div>
-            <span className="text-slate-600 font-medium">আপনার নির্বাচিত সিট</span>
+            <span className="text-slate-600 dark:text-slate-200 font-medium">আপনার নির্বাচিত সিট</span>
           </div>
         </div>
       </div>

@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
-import type { Reconciliation, Vehicle, FuelEntry } from '../types/index.ts';
+import type { Reconciliation, Vehicle, FuelEntry, TripExpenseRecord } from '../types/index.ts';
 import { formatTaka, toBengaliDigits, getTodayDhakaDate, formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
 import {
   downloadElementAsPDF,
@@ -10,8 +10,15 @@ import {
   calculateTimeDifference,
 } from '../utils/pdfGenerator.ts';
 import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
+import { CompleteTripModal, type CompleteTripModalTarget } from '../components/CompleteTripModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
+import { useDataSync } from '../hooks/useDataSync.ts';
 import { normalizeRegNo, type OwnerReportSummaryItem } from '../utils/whatsapp.ts';
+import {
+  computeTripExpenseTotal,
+  evaluateTripCompleteness,
+  findMatchingTripExpense,
+} from '../utils/tripCompleteness.ts';
 import {
   Scale,
   Calendar,
@@ -27,16 +34,20 @@ import {
   FileText,
   X,
   MessageCircle,
+  Receipt,
+  Eye,
 } from 'lucide-react';
 
 export const ReconciliationPage: React.FC = () => {
   const { user, isSystemDeveloper, isCompanyAdmin, isMasterAdmin, isModerator } = useAuth();
+  const canEditExpenses = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin));
   const [date, setDate] = useState<string>(getTodayDhakaDate());
   const [loading, setLoading] = useState<boolean>(true);
   const [pairs, setPairs] = useState<any[]>([]);
   const [reconciliations, setReconciliations] = useState<Reconciliation[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [fuelEntries, setFuelEntries] = useState<FuelEntry[]>([]);
+  const [tripExpenses, setTripExpenses] = useState<TripExpenseRecord[]>([]);
   const [reconcilingVehicleId, setReconcilingVehicleId] = useState<string | null>(null);
   const [batchReconciling, setBatchReconciling] = useState<boolean>(false);
   const [filterTab, setFilterTab] = useState<'ALL' | 'RECONCILED' | 'PENDING'>('ALL');
@@ -44,20 +55,23 @@ export const ReconciliationPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState<boolean>(false);
+  const [selectedTripTarget, setSelectedTripTarget] = useState<CompleteTripModalTarget | null>(null);
 
   const fetchReconciliationData = async () => {
     setLoading(true);
     setErrorMsg('');
     try {
-      const [res, vRes, fRes] = await Promise.all([
+      const [res, vRes, fRes, expRes] = await Promise.all([
         api.getReconciliationCandidates(date),
         api.getVehicles().catch(() => ({ vehicles: [] as Vehicle[] })),
         api.getFuelEntries({ date }).catch(() => ({ entries: [] as FuelEntry[] })),
+        api.getTripExpenses({ date }).catch(() => ({ expenses: [] as TripExpenseRecord[] })),
       ]);
       setPairs(res.pairs);
       setReconciliations(res.existingReconciliations || []);
       setVehicles(vRes.vehicles || []);
       setFuelEntries(fRes.entries || []);
+      setTripExpenses(expRes.expenses || []);
     } catch (err: any) {
       setErrorMsg(err.message || 'সমন্বয় তথ্য লোড ব্যর্থ হয়েছে।');
     } finally {
@@ -68,6 +82,12 @@ export const ReconciliationPage: React.FC = () => {
   useEffect(() => {
     fetchReconciliationData();
   }, [date]);
+
+  useDataSync(
+    useCallback(() => {
+      fetchReconciliationData();
+    }, [date])
+  );
 
   const handleReconcile = async (pair: any) => {
     if (!isMasterAdmin && !isModerator && !isCompanyAdmin && !isSystemDeveloper) {
@@ -141,6 +161,11 @@ export const ReconciliationPage: React.FC = () => {
       'আপ গাড়ি ভাড়া (৳)',
       'ডাউন গাড়ি ভাড়া (৳)',
       'মোট গাড়ি ভাড়া (৳)',
+      'ট্রিপ খরচ (৳)',
+      'ফুয়েল (৳)',
+      'মোট ব্যয় (৳)',
+      'নিট উদ্বৃত্ত (৳)',
+      'পূর্ণাঙ্গতা %',
       'সুপারভাইজার',
       'ড্রাইভার',
     ];
@@ -152,6 +177,7 @@ export const ReconciliationPage: React.FC = () => {
       const combinedRoute = combineRouteNames(p.upRouteName, p.downRouteName);
       const totalKm = (p.upDistanceKm || 75) + (p.downDistanceKm || 75);
       const pf = getPairFares(p);
+      const fin = getPairFinancials(p, pf);
 
       return [
         idx + 1,
@@ -168,6 +194,11 @@ export const ReconciliationPage: React.FC = () => {
         pf.upRent,
         pf.downRent,
         pf.totalRent,
+        fin.operationalExpense,
+        fin.fuelActualCost,
+        fin.totalExpense,
+        fin.netBalance,
+        fin.completeness.percent,
         `"${p.supervisor || ''}"`,
         `"${p.driver || p.upTrip?.driver || p.downTrip?.driver || '-'}"`,
       ].join(',');
@@ -223,13 +254,143 @@ export const ReconciliationPage: React.FC = () => {
     };
   };
 
+  const fuelByRegMap = useMemo(() => {
+    const map = new Map<
+      string,
+      { expectedLiters: number; actualLiters: number; expectedCost: number; actualCost: number; hasEntry: boolean }
+    >();
+    fuelEntries.forEach((f) => {
+      const norm = normalizeRegNo(f.vehicleRegNo);
+      if (!norm) return;
+      const rate = Number(f.fuelRatePerLiter) || 0;
+      const expectedCost =
+        f.expectedFuelCost !== undefined && f.expectedFuelCost !== null
+          ? Number(f.expectedFuelCost) || 0
+          : Math.round((Number(f.expectedFuelLiters) || 0) * rate);
+      const actualCost = Number(f.totalCost) || Math.round((Number(f.actualFuelLiters) || 0) * rate);
+      const cur = map.get(norm) || {
+        expectedLiters: 0,
+        actualLiters: 0,
+        expectedCost: 0,
+        actualCost: 0,
+        hasEntry: false,
+      };
+      cur.expectedLiters += Number(f.expectedFuelLiters) || 0;
+      cur.actualLiters += Number(f.actualFuelLiters) || 0;
+      cur.expectedCost += expectedCost;
+      cur.actualCost += actualCost;
+      cur.hasEntry = true;
+      map.set(norm, cur);
+    });
+    return map;
+  }, [fuelEntries]);
+
+  const getPairFinancials = (p: any, pf = getPairFares(p)) => {
+    const matchedExpense = findMatchingTripExpense(tripExpenses, {
+      operationalDate: date,
+      vehicleId: p.vehicleId,
+      vehicleRegNo: p.vehicleRegNo,
+      upTripId: p.upTrip?.id,
+      downTripId: p.downTrip?.id,
+    });
+    const operationalExpense = computeTripExpenseTotal(matchedExpense);
+    const fuelSum = fuelByRegMap.get(normalizeRegNo(p.vehicleRegNo));
+    const fuelActualCost = fuelSum?.actualCost || 0;
+    const fuelExpectedCost = fuelSum?.expectedCost || 0;
+    const fuelActualLiters = fuelSum?.actualLiters || 0;
+    const fuelExpectedLiters = fuelSum?.expectedLiters || 0;
+    const totalExpense = Math.round((operationalExpense + fuelActualCost + pf.totalRent) * 100) / 100;
+    const netBalance = Math.round((pf.combinedTotal - totalExpense) * 100) / 100;
+
+    const reconObj =
+      p.existingReconciliation ||
+      reconciliations.find((r) => r.vehicleId === p.vehicleId && r.operationalDate === date) ||
+      (p.reconciliationStatus === 'reconciled' ? ({ id: 'reconciled' } as Reconciliation) : null);
+
+    const completeness = evaluateTripCompleteness({
+      upTrip: p.upTrip,
+      downTrip: p.downTrip,
+      upCheckerDone: Boolean(
+        p.upTrip &&
+          p.upTrip.checkerCounterSeats !== undefined &&
+          p.upTrip.checkerRoadSeats !== undefined
+      ),
+      downCheckerDone: Boolean(
+        p.downTrip &&
+          p.downTrip.checkerCounterSeats !== undefined &&
+          p.downTrip.checkerRoadSeats !== undefined
+      ),
+      hasFuelData: Boolean(fuelSum?.hasEntry || fuelActualCost > 0 || fuelActualLiters > 0),
+      expense: matchedExpense,
+      reconciliation: reconObj,
+    });
+
+    return {
+      matchedExpense,
+      operationalExpense,
+      fuelActualCost,
+      fuelExpectedCost,
+      fuelActualLiters,
+      fuelExpectedLiters,
+      fuelCostDiff: fuelSum?.hasEntry ? fuelActualCost - fuelExpectedCost : null,
+      totalExpense,
+      netBalance,
+      completeness,
+      reconObj,
+    };
+  };
+
+  const buildCompleteTarget = (p: any): CompleteTripModalTarget => {
+    const pf = getPairFares(p);
+    const fin = getPairFinancials(p, pf);
+    return {
+      operationalDate: date,
+      vehicleId: p.vehicleId,
+      vehicleRegNo: p.vehicleRegNo,
+      vehicleOwnerName: p.upTrip?.vehicleOwnerName || p.downTrip?.vehicleOwnerName,
+      upTripId: p.upTrip?.id,
+      downTripId: p.downTrip?.id,
+      routeMerged: combineRouteNames(p.upRouteName, p.downRouteName),
+      timeDiffDisplay: calculateTimeDifference(p.upTrip?.departureTime, p.downTrip?.departureTime, p.isNightHoldMatch),
+      isNightHold: Boolean(p.isNightHoldMatch),
+      totalDistanceKm: (p.upDistanceKm || 75) + (p.downDistanceKm || 75),
+      upBookedSeats: Number(p.upTrip?.totalBookedSeats) || 0,
+      downBookedSeats: Number(p.downTrip?.totalBookedSeats) || 0,
+      upSeatFare: pf.upSeat,
+      upCargoFare: pf.upCargo,
+      upFare: pf.upTotal,
+      downSeatFare: pf.downSeat,
+      downCargoFare: pf.downCargo,
+      downFare: pf.downTotal,
+      combinedFare: pf.combinedTotal,
+      upVehicleRent: pf.upRent,
+      downVehicleRent: pf.downRent,
+      totalVehicleRent: pf.totalRent,
+      fuelExpectedLiters: fin.fuelExpectedLiters,
+      fuelActualLiters: fin.fuelActualLiters,
+      fuelExpectedCost: fin.fuelExpectedCost,
+      fuelActualCost: fin.fuelActualCost,
+      fuelCostDiff: fin.fuelCostDiff,
+      upCheckerCounter: p.upTrip?.checkerCounterSeats ?? null,
+      upCheckerRoad: p.upTrip?.checkerRoadSeats ?? null,
+      downCheckerCounter: p.downTrip?.checkerCounterSeats ?? null,
+      downCheckerRoad: p.downTrip?.checkerRoadSeats ?? null,
+      supervisorDisplay: p.supervisor || '-',
+      driverDisplay: p.driver || p.upTrip?.driver || p.downTrip?.driver || '-',
+      expense: fin.matchedExpense,
+      reconciliationId: fin.reconObj?.id,
+    };
+  };
+
   // Grand totals & status counts
   const totalSeatCollection = pairs.reduce((sum, p) => sum + getPairFares(p).totalSeat, 0);
   const totalCargoCollection = pairs.reduce((sum, p) => sum + getPairFares(p).totalCargo, 0);
   const totalCombinedCollection = totalSeatCollection + totalCargoCollection;
   const totalAllVehicleRent = pairs.reduce((sum, p) => sum + getPairFares(p).totalRent, 0);
-  const totalUpCollection = pairs.reduce((sum, p) => sum + getPairFares(p).upTotal, 0);
-  const totalDownCollection = pairs.reduce((sum, p) => sum + getPairFares(p).downTotal, 0);
+  const totalOperationalExpense = pairs.reduce((sum, p) => sum + getPairFinancials(p).operationalExpense, 0);
+  const totalAllFuelCost = pairs.reduce((sum, p) => sum + getPairFinancials(p).fuelActualCost, 0);
+  const totalGrandExpense = Math.round((totalOperationalExpense + totalAllFuelCost + totalAllVehicleRent) * 100) / 100;
+  const totalNetBalance = Math.round((totalCombinedCollection - totalGrandExpense) * 100) / 100;
   const reconciledCount = pairs.filter((p) => p.reconciliationStatus === 'reconciled').length;
   const readyCount = pairs.filter((p) => p.reconciliationStatus === 'ready').length;
   const pendingCount = pairs.filter((p) => p.reconciliationStatus === 'incomplete').length;
@@ -308,8 +469,9 @@ export const ReconciliationPage: React.FC = () => {
       entry.totalFare += pf.combinedTotal;
 
       const routeLine = combineRouteNames(p.upRouteName, p.downRouteName);
+      const fin = getPairFinancials(p, pf);
       entry.customLines?.push(
-        `${p.vehicleRegNo}: ${routeLine} | আদায়: ${formatTaka(pf.combinedTotal)} | গাড়ি ভাড়া: ${formatTaka(pf.totalRent)} (আপ ${formatTaka(pf.upRent)} + ডাঃ ${formatTaka(pf.downRent)})`
+        `${p.vehicleRegNo}: ${routeLine} | আদায়: ${formatTaka(pf.combinedTotal)} | গাড়ি ভাড়া: ${formatTaka(pf.totalRent)} | ট্রিপ খরচ: ${formatTaka(fin.operationalExpense)} | নিট: ${formatTaka(fin.netBalance)}`
       );
 
       const fuelSum = fuelByReg.get(normalizeRegNo(p.vehicleRegNo));
@@ -408,7 +570,7 @@ export const ReconciliationPage: React.FC = () => {
         </div>
       </div>
 
-      {/* All 13 Database Columns Compressed Cleanly With Zero Text/Border Overlap */}
+      {/* All 16 Database Columns Compressed Cleanly With Zero Text/Border Overlap */}
       <div className="overflow-x-auto">
         <table
           className="report-table recon-compact-table"
@@ -419,27 +581,29 @@ export const ReconciliationPage: React.FC = () => {
             borderSpacing: 0,
             borderTop: '1px solid #475569',
             borderLeft: '1px solid #475569',
-            fontSize: '10px',
-            lineHeight: 1.6,
+            fontSize: '9.5px',
+            lineHeight: 1.55,
             backgroundColor: '#ffffff',
             color: '#0f172a',
           }}
         >
           <colgroup>
-            <col style={{ width: '3.2%' }} />
-            <col style={{ width: '6%' }} />
-            <col style={{ width: '7%' }} />
-            <col style={{ width: '6.8%' }} />
-            <col style={{ width: '8.5%' }} />
-            <col style={{ width: '6.5%' }} />
-            <col style={{ width: '13.5%' }} />
-            <col style={{ width: '8.5%' }} />
-            <col style={{ width: '6.8%' }} />
-            <col style={{ width: '6.5%' }} />
-            <col style={{ width: '7.5%' }} />
+            <col style={{ width: '2.6%' }} />
+            <col style={{ width: '5.4%' }} />
+            <col style={{ width: '6.6%' }} />
+            <col style={{ width: '5.8%' }} />
+            <col style={{ width: '8.0%' }} />
+            <col style={{ width: '5.8%' }} />
+            <col style={{ width: '11.5%' }} />
             <col style={{ width: '7.2%' }} />
-            <col style={{ width: '6%' }} />
-            <col style={{ width: '6%' }} />
+            <col style={{ width: '6.1%' }} />
+            <col style={{ width: '5.6%' }} />
+            <col style={{ width: '6.5%' }} />
+            <col style={{ width: '6.1%' }} />
+            <col style={{ width: '6.1%' }} />
+            <col style={{ width: '6.7%' }} />
+            <col style={{ width: '5.0%' }} />
+            <col style={{ width: '5.0%' }} />
           </colgroup>
           <thead>
             <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a', textAlign: 'center', fontWeight: 800 }}>
@@ -455,6 +619,8 @@ export const ReconciliationPage: React.FC = () => {
               <th style={{ ...headerCellStyle, textAlign: 'right' }}>মালের ভাড়া</th>
               <th style={{ ...headerCellStyle, textAlign: 'right' }}>মোট টাকা</th>
               <th style={{ ...headerCellStyle, textAlign: 'right' }}>গাড়ি ভাড়া</th>
+              <th style={{ ...headerCellStyle, textAlign: 'right' }}>ট্রিপ খরচ</th>
+              <th style={{ ...headerCellStyle, textAlign: 'right' }}>নিট উদ্বৃত্ত</th>
               <th style={headerCellStyle}>সুপারভাইজার</th>
               <th style={headerCellStyle}>ড্রাইভার</th>
             </tr>
@@ -469,6 +635,7 @@ export const ReconciliationPage: React.FC = () => {
               const downDist = p.downDistanceKm || 75;
               const totalKm = upDist + downDist;
               const pf = getPairFares(p);
+              const fin = getPairFinancials(p, pf);
 
               return (
                 <tr
@@ -522,8 +689,30 @@ export const ReconciliationPage: React.FC = () => {
                   </td>
                   <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums' }}>
                     <div>{formatTaka(pf.totalRent)}</div>
-                    <div style={{ fontSize: '8.5px', color: '#475569', fontWeight: 600 }}>
+                    <div style={{ fontSize: '8px', color: '#475569', fontWeight: 600 }}>
                       {formatTaka(pf.upRent)}+{formatTaka(pf.downRent)}
+                    </div>
+                  </td>
+                  <td style={{ ...cellBorderStyle, textAlign: 'right', fontWeight: 700, color: '#d97706', fontVariantNumeric: 'tabular-nums' }}>
+                    <div>{formatTaka(fin.operationalExpense)}</div>
+                    {fin.fuelActualCost > 0 && (
+                      <div style={{ fontSize: '8px', color: '#475569', fontWeight: 600 }}>
+                        তেল: {formatTaka(fin.fuelActualCost)}
+                      </div>
+                    )}
+                  </td>
+                  <td
+                    style={{
+                      ...cellBorderStyle,
+                      textAlign: 'right',
+                      fontWeight: 800,
+                      color: fin.netBalance >= 0 ? '#16a34a' : '#dc2626',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    <div>{formatTaka(fin.netBalance)}</div>
+                    <div style={{ fontSize: '8px', color: '#475569', fontWeight: 600 }}>
+                      {toBengaliDigits(fin.completeness.percent)}%
                     </div>
                   </td>
                   <td style={{ ...cellBorderStyle, fontWeight: 600 }}>
@@ -539,7 +728,7 @@ export const ReconciliationPage: React.FC = () => {
             {pairs.length === 0 && (
               <tr>
                 <td
-                  colSpan={14}
+                  colSpan={16}
                   style={{
                     ...cellBorderStyle,
                     padding: '18px',
@@ -557,7 +746,7 @@ export const ReconciliationPage: React.FC = () => {
             <tfoot>
               <tr style={{ backgroundColor: '#e2e8f0', fontWeight: 800, color: '#0f172a' }}>
                 <td colSpan={8} style={{ ...cellBorderStyle, padding: '8px 6px', textAlign: 'right', backgroundColor: '#e2e8f0' }}>
-                  সর্বমোট আদায় ও গাড়ি ভাড়া:
+                  সর্বমোট আদায়, খরচ ও নিট উদ্বৃত্ত:
                 </td>
                 <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#16a34a', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
                   {formatTaka(totalSeatCollection)}
@@ -570,6 +759,13 @@ export const ReconciliationPage: React.FC = () => {
                 </td>
                 <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
                   {formatTaka(totalAllVehicleRent)}
+                </td>
+                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: '#d97706', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                  {formatTaka(totalOperationalExpense)}
+                </td>
+                <td style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'right', color: totalNetBalance >= 0 ? '#16a34a' : '#dc2626', fontVariantNumeric: 'tabular-nums', backgroundColor: '#e2e8f0' }}>
+                  <div>{formatTaka(totalNetBalance)}</div>
+                  <div style={{ fontSize: '8px', color: '#334155' }}>ব্যয় {formatTaka(totalGrandExpense)}</div>
                 </td>
                 <td colSpan={2} style={{ ...cellBorderStyle, padding: '8px 5px', textAlign: 'center', backgroundColor: '#e2e8f0' }}>
                   মোট: {toBengaliDigits(pairs.length)} টি ট্রিপ
@@ -613,7 +809,7 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={fetchReconciliationData}
-              className="p-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg border border-white/25 transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] text-white rounded-lg border border-[#3b82f6]/40 transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -622,27 +818,27 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={exportToExcel}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
               title="এক্সেল ফাইল (.csv) হিসেবে ডাউনলোড করুন"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Excel</span>
             </button>
 
             <button
               type="button"
               onClick={handleDownloadTablePDF}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white border border-rose-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
               title="শুধু ডাটা টেবিল পিডিএফ ডাউনলোড করুন"
             >
-              <Download className="w-3.5 h-3.5 text-[#bfdbfe]" />
+              <Download className="w-3.5 h-3.5" />
               <span>PDF</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowWhatsAppModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
               title="মালিকদের মোবাইলে হোয়াটসঅ্যাপে হিসাব পাঠান"
             >
               <MessageCircle className="w-3.5 h-3.5" />
@@ -652,10 +848,10 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPrintModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
               title="শুধু টেবিল প্রিন্ট / পিডিএফ প্রিভিউ দেখুন"
             >
-              <Printer className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <Printer className="w-3.5 h-3.5" />
               <span>প্রিন্ট</span>
             </button>
           </div>
@@ -678,7 +874,7 @@ export const ReconciliationPage: React.FC = () => {
 
       {/* Excel-Grid Summary Matrix */}
       <div className="bg-slate-200 border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-px">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px">
           <div className="bg-white">
             <div className="bg-[#1e3a8a] px-2.5 py-1 text-[10px] font-bold text-white">
               মোট কম্বাইন্ড আদায় (সিট + মাল)
@@ -689,6 +885,20 @@ export const ReconciliationPage: React.FC = () => {
               </div>
               <div className="text-[10px] text-slate-600 font-semibold tabular-nums">
                 সিট: {formatTaka(totalSeatCollection)} · মাল: {formatTaka(totalCargoCollection)} · গাড়ি ভাড়া: <strong className="text-[#1d4ed8]">{formatTaka(totalAllVehicleRent)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white">
+            <div className="bg-[#1e40af] px-2.5 py-1 text-[10px] font-bold text-white">
+              মোট ব্যয় ও নিট উদ্বৃত্ত
+            </div>
+            <div className="px-3 py-1.5">
+              <div className={`text-sm sm:text-base font-black tabular-nums ${totalNetBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}`}>
+                {formatTaka(totalNetBalance)}
+              </div>
+              <div className="text-[10px] text-slate-600 font-semibold tabular-nums">
+                ট্রিপ খরচ: <strong className="text-[#d97706]">{formatTaka(totalOperationalExpense)}</strong> · তেল: {formatTaka(totalAllFuelCost)} · ব্যয়: {formatTaka(totalGrandExpense)}
               </div>
             </div>
           </div>
@@ -726,14 +936,12 @@ export const ReconciliationPage: React.FC = () => {
 
       {/* Filter Tabs and Quick Batch Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1 bg-[#f8fafc] p-1 rounded-xl text-xs font-bold border border-slate-200">
+        <div className="flex flex-wrap items-center gap-1 vms-tab-group p-1 rounded-xl text-xs font-bold">
           <button
             type="button"
             onClick={() => setFilterTab('ALL')}
             className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              filterTab === 'ALL'
-                ? 'bg-[#1d4ed8] text-white shadow-2xs'
-                : 'text-slate-700 hover:text-slate-950'
+              filterTab === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             সকল ট্রিপ ({toBengaliDigits(pairs.length)})
@@ -742,9 +950,7 @@ export const ReconciliationPage: React.FC = () => {
             type="button"
             onClick={() => setFilterTab('RECONCILED')}
             className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
-              filterTab === 'RECONCILED'
-                ? 'bg-[#1d4ed8] text-white shadow-2xs'
-                : 'text-slate-700 hover:text-slate-950'
+              filterTab === 'RECONCILED' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <CheckCircle className="w-3.5 h-3.5" />
@@ -754,9 +960,7 @@ export const ReconciliationPage: React.FC = () => {
             type="button"
             onClick={() => setFilterTab('PENDING')}
             className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
-              filterTab === 'PENDING'
-                ? 'bg-[#1e3a8a] text-white shadow-2xs'
-                : 'text-slate-700 hover:text-slate-950'
+              filterTab === 'PENDING' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
@@ -764,7 +968,7 @@ export const ReconciliationPage: React.FC = () => {
           </button>
         </div>
 
-        {readyCount > 0 && (
+        {canEditExpenses && readyCount > 0 && (
           <button
             type="button"
             disabled={batchReconciling}
@@ -820,6 +1024,8 @@ export const ReconciliationPage: React.FC = () => {
                   <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">মালের ভাড়া</th>
                   <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">মোট টাকা</th>
                   <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
+                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">ট্রিপ খরচ ও তেল</th>
+                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">নিট উদ্বৃত্ত ও ১০০%</th>
                   <th className="py-3 px-4 font-bold text-center border-r border-blue-600/60">স্ট্যাটাস</th>
                   <th className="py-3 px-4 font-bold text-right">অ্যাকশন</th>
                 </tr>
@@ -829,6 +1035,7 @@ export const ReconciliationPage: React.FC = () => {
                   const isReconciled = p.reconciliationStatus === 'reconciled';
                   const isReady = p.reconciliationStatus === 'ready';
                   const pf = getPairFares(p);
+                  const fin = getPairFinancials(p, pf);
 
                   return (
                     <tr key={p.vehicleId} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
@@ -920,6 +1127,38 @@ export const ReconciliationPage: React.FC = () => {
                         </div>
                       </td>
 
+                      {/* Operational Trip Expense + Fuel */}
+                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                        {fin.matchedExpense ? (
+                          <div className="text-sm font-black text-[#d97706]">
+                            {formatTaka(fin.operationalExpense)}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] font-bold text-slate-400">খরচ বাকি</div>
+                        )}
+                        <div className="text-[10px] text-slate-500">
+                          তেল: {formatTaka(fin.fuelActualCost)}
+                        </div>
+                      </td>
+
+                      {/* Net Balance & 100% Completeness */}
+                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                        <div className={`text-sm font-black ${fin.netBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}`}>
+                          {formatTaka(fin.netBalance)}
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-end gap-1">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border ${
+                              fin.completeness.isComplete
+                                ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
+                                : 'bg-[#eff6ff] text-[#1e3a8a] border-[#bfdbfe]'
+                            }`}
+                          >
+                            {toBengaliDigits(fin.completeness.percent)}%
+                          </span>
+                        </div>
+                      </td>
+
                       {/* Status */}
                       <td className="py-3 px-4 text-center border-r border-slate-200">
                         {isReconciled ? (
@@ -942,24 +1181,40 @@ export const ReconciliationPage: React.FC = () => {
 
                       {/* Action */}
                       <td className="py-3 px-4 text-right">
-                        {isReconciled ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#f8fafc] text-[#1e3a8a] text-[10px] font-bold rounded-lg border border-slate-200">
-                            <ShieldCheck className="w-3.5 h-3.5 text-[#1d4ed8]" />
-                            <span>অনুমোদিত: {p.existingReconciliation?.reconciledBy || 'এডমিন'}</span>
-                          </span>
-                        ) : (
+                        <div className="flex flex-col items-end gap-1.5">
+                          {isReconciled ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#f8fafc] text-[#1e3a8a] text-[10px] font-bold rounded-lg border border-slate-200">
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                              <span>অনুমোদিত: {p.existingReconciliation?.reconciledBy || 'এডমিন'}</span>
+                            </span>
+                          ) : canEditExpenses ? (
+                            <button
+                              type="button"
+                              disabled={reconcilingVehicleId === p.vehicleId}
+                              onClick={() => handleReconcile(p)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>
+                                {reconcilingVehicleId === p.vehicleId ? 'সমন্বয় হচ্ছে...' : 'হিসাব অনুমোদন করুন'}
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#f8fafc] text-slate-600 text-[10px] font-bold rounded-lg border border-slate-200">
+                              <Clock className="w-3 h-3 text-[#1d4ed8]" />
+                              <span>অপেক্ষমান (ভিউ-ওনলি)</span>
+                            </span>
+                          )}
+
                           <button
                             type="button"
-                            disabled={reconcilingVehicleId === p.vehicleId}
-                            onClick={() => handleReconcile(p)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition-all cursor-pointer disabled:opacity-50"
+                            onClick={() => setSelectedTripTarget(buildCompleteTarget(p))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>
-                              {reconcilingVehicleId === p.vehicleId ? 'সমন্বয় হচ্ছে...' : 'হিসাব অনুমোদন করুন'}
-                            </span>
+                            {fin.matchedExpense ? <Eye className="w-3 h-3" /> : <Receipt className="w-3 h-3" />}
+                            <span>খরচ / ১০০% ভিউ</span>
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -982,8 +1237,21 @@ export const ReconciliationPage: React.FC = () => {
                   <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalRent, 0))}
                   </td>
+                  <td className="py-2.5 px-3 text-right text-[#d97706] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFinancials(p).operationalExpense, 0))}
+                  </td>
+                  <td className="py-2.5 px-3 text-right border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                    {(() => {
+                      const netSum = filteredPairs.reduce((sum, p) => sum + getPairFinancials(p).netBalance, 0);
+                      return (
+                        <span className={netSum >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
+                          {formatTaka(netSum)}
+                        </span>
+                      );
+                    })()}
+                  </td>
                   <td colSpan={2} className="py-2.5 px-4 text-center text-[10px] text-[#1e3a8a]">
-                    সিট + মাল · গাড়ি ভাড়া
+                    সিট + মাল · খরচ · নিট উদ্বৃত্ত
                   </td>
                 </tr>
               </tfoot>
@@ -1073,6 +1341,15 @@ export const ReconciliationPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <CompleteTripModal
+        isOpen={Boolean(selectedTripTarget)}
+        onClose={() => setSelectedTripTarget(null)}
+        target={selectedTripTarget}
+        companyName={user?.company?.name || 'কাউন্টার টিকেটিং'}
+        canEditExpenses={canEditExpenses}
+        onSaved={fetchReconciliationData}
+      />
 
       <OwnerWhatsAppModal
         isOpen={showWhatsAppModal}

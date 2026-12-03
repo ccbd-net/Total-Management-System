@@ -20,14 +20,39 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function getCliArgValue(flagName: string): string | undefined {
+  const args = process.argv.slice(2);
+  const prefix = `--${flagName}=`;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith(prefix)) {
+      return arg.slice(prefix.length).trim() || undefined;
+    }
+    if (arg === `--${flagName}` && i + 1 < args.length) {
+      return args[i + 1]?.trim() || undefined;
+    }
+  }
+  return undefined;
+}
+
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
-  const PORT = Number(process.env.PORT) || 3000;
+  const cliPortRaw = getCliArgValue('port');
+  const cliPort = cliPortRaw && !isNaN(Number(cliPortRaw)) ? Number(cliPortRaw) : undefined;
+  const cliHost = getCliArgValue('host');
+  const isProduction = process.env.NODE_ENV === 'production';
+  const PORT = cliPort ?? (isProduction ? Number(process.env.PORT) || 3000 : 3000);
+  const HOST = cliHost || '0.0.0.0';
 
   // JSON Body Parser with 50MB limit for high-res logo and image uploads
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  // Health check responds immediately even while Vite warms up
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok', time: new Date().toISOString() });
+  });
 
   // Explicitly serve /sw.js with dynamic brand version so SW updates propagate automatically
   app.get('/sw.js', async (_req, res) => {
@@ -176,35 +201,47 @@ async function startServer() {
   // API Routes
   app.use('/api', apiRouter);
 
-  // Health check
-  app.get('/health', (req, res) => {
-    res.json({ status: 'ok', time: new Date().toISOString() });
-  });
-
-  const isProduction = process.env.NODE_ENV === 'production';
-
   if (!isProduction) {
-    // Development mode: Mount Vite dev server middleware
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
-      },
-      appType: 'spa',
+    // Development mode: Mount Vite dev server middleware asynchronously so HTTP listener binds port immediately
+    const vitePromise = (async () => {
+      const { createServer: createViteServer } = await import('vite');
+      return createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        },
+        appType: 'spa',
+      });
+    })();
+
+    vitePromise.catch((err) => {
+      console.error('Failed to initialize Vite middleware:', err);
     });
-    app.use(vite.middlewares);
+
+    app.use(async (req, res, next) => {
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     // Production mode: Serve built client assets
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (req, res) => {
+    app.get('*', (_req, res) => {
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`🚌 ZB SYSTEM Server running on http://0.0.0.0:${PORT}`);
+  httpServer.on('error', (err) => {
+    console.error(`ZB SYSTEM HTTP server error on ${HOST}:${PORT}:`, err);
+    process.exit(1);
+  });
+
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`🚌 ZB SYSTEM Server running on http://${HOST}:${PORT}`);
   });
 }
 

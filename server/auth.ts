@@ -220,6 +220,8 @@ export function requireRole(allowedRoles: Array<UserRole>) {
         ? 'manager_1'
         : r === 'moderator'
         ? 'manager_2'
+        : r === 'down_counter_head'
+        ? 'coordinator'
         : r
     );
     if (!normalizedAllowed.includes(normalizedUserRole)) {

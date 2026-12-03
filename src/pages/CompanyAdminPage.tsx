@@ -510,7 +510,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                   type="button"
                   onClick={handleCleanupOrphans}
                   disabled={cleaningOrphans}
-                  className="px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 border border-amber-500 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
                   title="পুরানো অরফান ডাটা পরিষ্কার করুন"
                 >
                   <Database className={`w-3.5 h-3.5 ${cleaningOrphans ? 'animate-pulse' : ''}`} />
@@ -521,7 +521,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                   type="button"
                   onClick={handleSaveToLocal}
                   disabled={savingLocal}
-                  className="px-2.5 py-1 bg-[#1e3a8a] hover:bg-[#1e40af] text-white border border-white/25 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                  className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
                   title="ব্রাউজার লোকাল স্টোরেজে জমা করুন"
                 >
                   <HardDrive className="w-3.5 h-3.5" />
@@ -531,7 +531,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                 <button
                   type="button"
                   onClick={openAddModal}
-                  className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] rounded-lg text-[11px] font-extrabold flex items-center gap-1 shadow-2xs transition-all whitespace-nowrap cursor-pointer border border-white/80"
+                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 shadow-2xs transition-all whitespace-nowrap cursor-pointer border border-[#1e40af]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন কোম্পানি</span>
@@ -624,14 +624,12 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
           />
         </div>
 
-        <div className="flex items-center gap-1 bg-[#1e3a8a] p-0.5 rounded-lg border border-[#1e40af] w-full sm:w-auto">
+        <div className="flex items-center gap-1 vms-tab-group p-0.5 rounded-lg w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
             className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex-1 sm:flex-none ${
-              statusFilter === 'all'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              statusFilter === 'all' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             সব ({toBengaliDigits(companies.length)})
@@ -640,9 +638,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
             type="button"
             onClick={() => setStatusFilter('active')}
             className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex-1 sm:flex-none ${
-              statusFilter === 'active'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              statusFilter === 'active' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             সক্রিয় ({toBengaliDigits(activeCount)})
@@ -651,9 +647,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
             type="button"
             onClick={() => setStatusFilter('expired')}
             className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex-1 sm:flex-none ${
-              statusFilter === 'expired'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              statusFilter === 'expired' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             মেয়াদোত্তীর্ণ ({toBengaliDigits(expiredCount)})

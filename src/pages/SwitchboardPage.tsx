@@ -1,0 +1,355 @@
+import React from 'react';
+import {
+  ArrowRight,
+  ArrowUpCircle,
+  ArrowDownCircle,
+  BarChart3,
+  Building2,
+  Bus,
+  CalendarDays,
+  CalendarPlus,
+  Database,
+  Fuel,
+  Layers,
+  MapPin,
+  Printer,
+  Scale,
+  Settings,
+  TableProperties,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
+import type { NavTab } from '../components/Sidebar.tsx';
+import type { VehiclesSubTab } from './VehiclesPage.tsx';
+
+interface SwitchboardPageProps {
+  onNavigateTo: (tab: NavTab) => void;
+  onOpenBookingDirection?: (direction: 'UP' | 'DOWN') => void;
+  onOpenVehiclesSubTab?: (subTab: VehiclesSubTab) => void;
+}
+
+interface SwitchItem {
+  id: string;
+  label: string;
+  subtitle: string;
+  icon: React.ElementType;
+  iconBg: string;
+  iconColor: string;
+  onClick: () => void;
+}
+
+export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
+  onNavigateTo,
+  onOpenBookingDirection,
+  onOpenVehiclesSubTab,
+}) => {
+  const {
+    isSystemDeveloper,
+    isMasterAdmin,
+    isManager1Only,
+    isModerator,
+    isAdvisor,
+    isFuelManager,
+    isChecker,
+    canManageTrips,
+    canManageFuel,
+  } = useAuth();
+
+  const sections: Array<{ title: string; switches: SwitchItem[] }> = [];
+
+  if (isSystemDeveloper) {
+    sections.push({
+      title: 'সিস্টেম ডেভেলপার সুইচ',
+      switches: [
+        {
+          id: 'dashboard',
+          label: 'ড্যাশবোর্ড',
+          subtitle: 'মূল ড্যাশবোর্ড ভিউ',
+          icon: BarChart3,
+          iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+          iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
+          onClick: () => onNavigateTo('dashboard'),
+        },
+        {
+          id: 'company_admin',
+          label: 'কোম্পানি ও সাবস্ক্রিপশন',
+          subtitle: 'কোম্পানি পোর্টাল ও মেয়াদ নিয়ন্ত্রণ',
+          icon: Building2,
+          iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
+          iconColor: 'text-emerald-600 dark:text-[#00ff88]',
+          onClick: () => onNavigateTo('company_admin'),
+        },
+        {
+          id: 'settings',
+          label: 'সিস্টেম সেটিংস',
+          subtitle: 'সিস্টেম কনফিগারেশন',
+          icon: Settings,
+          iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
+          iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
+          onClick: () => onNavigateTo('settings'),
+        },
+      ],
+    });
+  } else {
+    const opsSwitches: SwitchItem[] = [
+      {
+        id: 'dashboard',
+        label: 'ড্যাশবোর্ড',
+        subtitle: 'দৈনিক ও মাসিক হিসাব-নিকাশ',
+        icon: BarChart3,
+        iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+        iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
+        onClick: () => onNavigateTo('dashboard'),
+      },
+    ];
+
+    if (!isFuelManager && !isAdvisor) {
+      opsSwitches.push(
+        {
+          id: 'booking_up',
+          label: 'আপ ট্রিপ সিট বুকিং',
+          subtitle: 'আপ ট্রিপ কাউন্টার বুকিং',
+          icon: ArrowUpCircle,
+          iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
+          iconColor: 'text-emerald-600 dark:text-[#00ff88]',
+          onClick: () => {
+            onOpenBookingDirection?.('UP');
+            onNavigateTo('seat_booking');
+          },
+        },
+        {
+          id: 'booking_down',
+          label: 'ডাউন ট্রিপ সিট বুকিং',
+          subtitle: 'ডাউন ট্রিপ কাউন্টার বুকিং',
+          icon: ArrowDownCircle,
+          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+          iconColor: 'text-rose-600 dark:text-[#ff3b5c]',
+          onClick: () => {
+            onOpenBookingDirection?.('DOWN');
+            onNavigateTo('seat_booking');
+          },
+        },
+        {
+          id: 'ticket_print',
+          label: 'টিকিট প্রিন্ট',
+          subtitle: 'প্রিন্ট ও ইনভয়েস কপি',
+          icon: Printer,
+          iconBg: 'bg-slate-100 dark:bg-white/10 border-slate-200 dark:border-white/35',
+          iconColor: 'text-slate-700 dark:text-white',
+          onClick: () => onNavigateTo('ticket_print'),
+        }
+      );
+    }
+
+    sections.push({
+      title: 'অপারেশন ও টিকেটিং সুইচ',
+      switches: opsSwitches,
+    });
+
+    const tripSwitches: SwitchItem[] = [];
+    if (canManageTrips) {
+      tripSwitches.push(
+        {
+          id: 'trip_chart',
+          label: 'ডিজিটাল আপ ট্রিপ চার্ট',
+          subtitle: 'সময়সূচি ও গাড়ি নির্ধারণ চার্ট',
+          icon: TableProperties,
+          iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
+          iconColor: 'text-violet-600 dark:text-[#c084fc]',
+          onClick: () => onNavigateTo('trip_chart'),
+        },
+        {
+          id: 'schedule_maker',
+          label: 'শিডিউল মেকার',
+          subtitle: 'নতুন ট্রিপ তৈরি করুন',
+          icon: CalendarPlus,
+          iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
+          iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
+          onClick: () => onNavigateTo('schedule_maker'),
+        }
+      );
+    }
+
+    tripSwitches.push({
+      id: 'daily_schedules',
+      label: 'দৈনিক ট্রিপ ও ফিরতি লগ',
+      subtitle: 'আপ ও ডাউন ট্রিপ শিডিউল',
+      icon: CalendarDays,
+      iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+      iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
+      onClick: () => onNavigateTo('daily_schedules'),
+    });
+
+    if (isModerator || isAdvisor) {
+      tripSwitches.push({
+        id: 'reconciliation',
+        label: 'ট্রিপ হিসাব সমন্বয়',
+        subtitle: 'হিসাব ও খরচ সমন্বয় শীট',
+        icon: Scale,
+        iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
+        iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
+        onClick: () => onNavigateTo('reconciliation'),
+      });
+    }
+
+    if (canManageFuel || isAdvisor) {
+      tripSwitches.push({
+        id: 'fuel_management',
+        label: 'ফুয়েল লগ',
+        subtitle: 'ডিজেল খরচ ও ট্রিপ ফুয়েল',
+        icon: Fuel,
+        iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
+        iconColor: 'text-emerald-600 dark:text-[#00ff88]',
+        onClick: () => onNavigateTo('fuel_management'),
+      });
+    }
+
+    tripSwitches.push({
+      id: 'database',
+      label: 'ডাটাবেইজ',
+      subtitle: 'সম্পূর্ণ ট্রিপ ও রুট রেকর্ড',
+      icon: Database,
+      iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
+      iconColor: 'text-violet-600 dark:text-[#c084fc]',
+      onClick: () => onNavigateTo('database'),
+    });
+
+    sections.push({
+      title: 'ট্রিপ ও হিসাব সুইচ',
+      switches: tripSwitches,
+    });
+
+    const masterSwitches: SwitchItem[] = [];
+    if (isModerator || isAdvisor) {
+      masterSwitches.push(
+        {
+          id: 'routes',
+          label: 'রুট ব্যবস্থাপনা',
+          subtitle: 'রুট ও ভাড়া তালিকা',
+          icon: MapPin,
+          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+          iconColor: 'text-rose-600 dark:text-[#ff3b5c]',
+          onClick: () => onNavigateTo('routes'),
+        },
+        {
+          id: 'counters',
+          label: 'কাউন্টার ব্যবস্থাপনা',
+          subtitle: 'আপ ও ডাউন কাউন্টার',
+          icon: Layers,
+          iconBg: 'bg-cyan-50 dark:bg-[#00f0ff]/12 border-cyan-200 dark:border-[#00f0ff]/40',
+          iconColor: 'text-cyan-600 dark:text-[#00f0ff]',
+          onClick: () => onNavigateTo('counters'),
+        },
+        {
+          id: 'shareholders',
+          label: 'শেয়ার হোল্ডার',
+          subtitle: 'মালিকানা তালিকা ও প্রিন্ট',
+          icon: UserCheck,
+          iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
+          iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
+          onClick: () => {
+            onOpenVehiclesSubTab?.('owners');
+            onNavigateTo('vehicles');
+          },
+        },
+        {
+          id: 'vehicles_list',
+          label: 'গাড়ি নাম্বার',
+          subtitle: 'ফ্লিট ও সিট প্ল্যান তালিকা',
+          icon: Bus,
+          iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
+          iconColor: 'text-emerald-600 dark:text-[#00ff88]',
+          onClick: () => {
+            onOpenVehiclesSubTab?.('fleet');
+            onNavigateTo('vehicles');
+          },
+        }
+      );
+    }
+
+    if (isManager1Only) {
+      masterSwitches.push({
+        id: 'users',
+        label: 'ইউজার ম্যানেজমেন্ট',
+        subtitle: 'স্টাফ, সুপারভাইজার ও ড্রাইভার',
+        icon: Users,
+        iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
+        iconColor: 'text-violet-600 dark:text-[#c084fc]',
+        onClick: () => onNavigateTo('users'),
+      });
+    }
+
+    if (isMasterAdmin && !isChecker && !isFuelManager) {
+      masterSwitches.push({
+        id: 'settings',
+        label: 'সিস্টেম সেটিংস',
+        subtitle: 'পোর্টাল লোগো ও কনফিগারেশন',
+        icon: Settings,
+        iconBg: 'bg-slate-100 dark:bg-white/10 border-slate-200 dark:border-white/35',
+        iconColor: 'text-slate-700 dark:text-white',
+        onClick: () => onNavigateTo('settings'),
+      });
+    }
+
+    if (masterSwitches.length > 0) {
+      sections.push({
+        title: 'ম্যানেজমেন্ট ও মাস্টার সুইচ',
+        switches: masterSwitches,
+      });
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="vms-bevel-card rounded-2xl p-3 sm:p-4">
+        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
+          সুইচবোর্ড — দ্রুত নেভিগেশন
+        </h2>
+        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+          প্রয়োজনীয় মডিউলে দ্রুত মুভ করার জন্য নিচের যেকোনো বাটনে টার্চ বা ক্লিক করুন
+        </p>
+      </div>
+
+      {sections.map((section) => (
+        <section key={section.title} className="space-y-2">
+          <div className="px-1">
+            <h3 className="text-[11px] font-extrabold tracking-wide text-slate-500 dark:text-slate-400">
+              {section.title}
+            </h3>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+            {section.switches.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  className="vms-bevel-btn rounded-2xl p-2.5 sm:p-3 text-left flex items-center justify-between gap-2 sm:gap-3 cursor-pointer group min-h-[58px] sm:min-h-[62px]"
+                >
+                  <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                    <div
+                      className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl border flex items-center justify-center shrink-0 ${item.iconBg}`}
+                    >
+                      <Icon className={`w-4 h-4 sm:w-5 sm:h-5 ${item.iconColor}`} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] sm:text-[13px] font-extrabold text-slate-900 dark:text-white truncate">
+                        {item.label}
+                      </div>
+                      <div className="text-[9.5px] sm:text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {item.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-slate-400 dark:text-white/75 group-hover:text-[#0284c7] dark:group-hover:text-[#00f0ff] group-hover:translate-x-0.5 transition-all" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+};

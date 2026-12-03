@@ -24,6 +24,7 @@ import {
   parseDepartureTimeToMinutes,
   getDownTripProximityRankMap,
   getRouteShadeStyle,
+  getProximityMarkingStyle,
   countTransportTrips,
 } from '../utils/routeSort.ts';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
@@ -284,12 +285,13 @@ export const BookingPage: React.FC<{
   };
 
   // Current counter color, per-seat rate & commission calculation
+  // Strictly sourced from counter's fixed passengerFare (never route/schedule fare)
   const activeCounter = counters.find((c) => c.id === selectedCounterId);
   const currentCounterColor = activeCounter?.seatColor || user?.counterColor || '#2563EB';
   const perSeatRate =
     activeCounter?.passengerFare && Number(activeCounter.passengerFare) > 0
       ? Number(activeCounter.passengerFare)
-      : Number(currentSchedule?.fare || 0);
+      : 0;
   const multipliedRefFare =
     selectedSeats.length > 0 && perSeatRate > 0 ? perSeatRate * selectedSeats.length : 0;
 
@@ -298,10 +300,10 @@ export const BookingPage: React.FC<{
       setManualFare('');
       setIsManualFareOverridden(false);
     } else if (!isManualFareOverridden) {
-      // Keep input value empty so the calculated fare renders in light placeholder ink
-      setManualFare('');
+      // Auto-populate only when counter has a fixed passengerFare; otherwise stay blank
+      setManualFare(multipliedRefFare > 0 ? String(multipliedRefFare) : '');
     }
-  }, [selectedSeats.length, perSeatRate, selectedCounterId, currentSchedule?.id, isManualFareOverridden]);
+  }, [selectedSeats.length, perSeatRate, multipliedRefFare, selectedCounterId, currentSchedule?.id, isManualFareOverridden]);
 
   const parsedSeatFare =
     selectedSeats.length > 0
@@ -445,17 +447,17 @@ export const BookingPage: React.FC<{
   return (
     <div className="space-y-3">
       {/* Top Controls: Date, Direction & Schedule Selector */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col md:flex-row md:items-center justify-between gap-2">
+      <div className="vms-bevel-card rounded-xl overflow-hidden">
+        <div className="vms-bevel-header px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Armchair className="w-4 h-4 shrink-0 text-[#93c5fd]" />
+            <Armchair className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate">
+              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-950 dark:text-white">
                 {direction === 'UP'
                   ? 'আপ ট্রিপ সিট বুকিং ও টিকিটিং শীট (মাদারীপুর ➜ ঢাকা)'
                   : 'ডাউন ট্রিপ সিট বুকিং ও টিকিটিং শীট (ঢাকা ➜ মাদারীপুর)'}
               </h2>
-              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight">
+              <p className="hidden sm:block text-[10px] text-slate-600 dark:text-[#93c5fd] leading-tight">
                 {direction === 'UP'
                   ? 'শুধুমাত্র আপ ট্রিপ ও আপ কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'
                   : 'শুধুমাত্র ডাউন ট্রিপ ও ডাউন কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'}
@@ -466,14 +468,12 @@ export const BookingPage: React.FC<{
           {/* Up / Down Tabs (only shown when not controlled by Sidebar tree) & Date */}
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {!forcedDirection && (
-              <div className="flex bg-[#1e40af] p-0.5 rounded-lg text-[11px] font-bold border border-white/20">
+              <div className="flex vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5">
                 <button
                   type="button"
                   onClick={() => setDirection('UP')}
                   className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    direction === 'UP'
-                      ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                      : 'text-[#dbeafe] hover:text-white'
+                    direction === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
                   }`}
                 >
                   আপ (মাদারীপুর ➜ ঢাকা)
@@ -482,9 +482,7 @@ export const BookingPage: React.FC<{
                   type="button"
                   onClick={() => setDirection('DOWN')}
                   className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    direction === 'DOWN'
-                      ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                      : 'text-[#dbeafe] hover:text-white'
+                    direction === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
                   }`}
                 >
                   ডাউন (ঢাকা ➜ মাদারীপুর)
@@ -492,14 +490,14 @@ export const BookingPage: React.FC<{
               </div>
             )}
             {forcedDirection && (
-              <span className="px-2.5 py-1 rounded-lg bg-[#1e3a8a] border border-white/25 text-[11px] font-extrabold text-white whitespace-nowrap">
+              <span className="px-2.5 py-1 rounded-lg vms-bevel-btn text-[11px] font-extrabold text-[#1e3a8a] dark:text-[#38bdf8] whitespace-nowrap">
                 {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'}
               </span>
             )}
 
             {/* Date Selector */}
-            <div className="flex items-center gap-1 bg-white/95 px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+            <div className="flex items-center gap-1 vms-bevel-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-900 dark:text-white">
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
               <DateInput
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -511,7 +509,7 @@ export const BookingPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDate(todayDhaka)}
-                className="px-2 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-2 py-1 vms-bevel-btn text-[#1e3a8a] dark:text-[#38bdf8] rounded-lg text-[11px] font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 আজ
               </button>
@@ -523,7 +521,7 @@ export const BookingPage: React.FC<{
                 fetchSchedules();
                 if (selectedScheduleId) fetchScheduleDetails(selectedScheduleId);
               }}
-              className="p-1.5 bg-[#1e40af] hover:bg-white/15 text-white border border-white/20 rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 vms-bevel-btn text-[#1d4ed8] dark:text-[#38bdf8] rounded-lg transition-all cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -589,23 +587,13 @@ export const BookingPage: React.FC<{
                       );
                       const availableCount = effectiveCapacity - bookedCount;
                       const proximityRank = downProximityMap.get(sch.id);
+                      const proximityStyle = proximityRank
+                        ? getProximityMarkingStyle(proximityRank as 1 | 2 | 3)
+                        : null;
                       const routeShade = getRouteShadeStyle(sch.routeNumber, sch.routeName);
-                      const rowClass =
-                        proximityRank === 1
-                          ? isSelected
-                            ? 'bg-[#fee2e2] text-[#dc2626] font-bold ring-2 ring-inset ring-[#dc2626]'
-                            : 'bg-[#fef2f2] text-[#dc2626] font-bold hover:bg-[#fee2e2]'
-                          : proximityRank === 2
-                          ? isSelected
-                            ? 'bg-[#ffedd5] text-[#ea580c] font-bold ring-2 ring-inset ring-[#ea580c]'
-                            : 'bg-[#fff7ed] text-[#ea580c] font-bold hover:bg-[#ffedd5]'
-                          : proximityRank === 3
-                          ? isSelected
-                            ? 'bg-[#fef3c7] text-[#d97706] font-bold ring-2 ring-inset ring-[#d97706]'
-                            : 'bg-[#fffbeb] text-[#d97706] font-bold hover:bg-[#fef3c7]'
-                          : isSelected
-                          ? 'bg-[#dcfce7] text-[#15803d] font-bold ring-2 ring-inset ring-[#16a34a]'
-                          : 'odd:bg-white even:bg-[#f1f5f9] text-[#15803d] hover:bg-[#f0fdf4]';
+                      const rowClass = isSelected
+                        ? 'bg-[#eff6ff] text-slate-950 font-bold ring-2 ring-inset ring-[#1d4ed8]'
+                        : 'odd:bg-white even:bg-[#f1f5f9] text-slate-950 hover:bg-[#eff6ff]';
 
                       return (
                         <tr
@@ -641,9 +629,16 @@ export const BookingPage: React.FC<{
                           </td>
                           <td className="py-2 px-2.5 border-r border-slate-200 font-mono font-bold whitespace-nowrap tabular-nums">
                             <span>{formatTime12Hour(sch.departureTime)}</span>
-                            {proximityRank && (
-                              <span className="ml-1.5 text-[10px] font-sans font-extrabold">
-                                (আসন্ন #{toBengaliDigits(proximityRank)})
+                            {proximityRank && proximityStyle && (
+                              <span
+                                className="ml-1.5 inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-sans font-extrabold"
+                                style={{
+                                  background: proximityStyle.badgeBackground,
+                                  color: proximityStyle.badgeTextColor,
+                                  borderColor: proximityStyle.borderColor,
+                                }}
+                              >
+                                আসন্ন #{toBengaliDigits(proximityRank)}
                               </span>
                             )}
                           </td>
@@ -734,7 +729,7 @@ export const BookingPage: React.FC<{
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 text-slate-950">
-                          {group.trips.map((sch, tIdx) => {
+                          {group.trips.map((sch) => {
                             const isSelected = sch.id === selectedScheduleId;
                             const bookedCount = sch.totalBookedSeats || 0;
                             const effectiveCapacity = getEffectiveSeatCapacity(
@@ -747,15 +742,10 @@ export const BookingPage: React.FC<{
                               <tr
                                 key={sch.id}
                                 onClick={() => setSelectedScheduleId(sch.id)}
-                                style={
-                                  isSelected
-                                    ? { background: routeShade.badgeBackground }
-                                    : tIdx % 2 === 1
-                                    ? { background: routeShade.rowTint }
-                                    : undefined
-                                }
                                 className={`cursor-pointer transition-colors text-slate-950 ${
-                                  isSelected ? 'font-semibold' : 'bg-white hover:bg-[#eff6ff]'
+                                  isSelected
+                                    ? 'bg-[#eff6ff] font-semibold ring-2 ring-inset ring-[#1d4ed8]'
+                                    : 'odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff]'
                                 }`}
                               >
                                 <td className="py-2 px-2.5 border-r border-slate-200 text-center font-bold text-slate-950 tabular-nums">
@@ -1106,18 +1096,22 @@ export const BookingPage: React.FC<{
                           <span className="w-2 h-2 rounded-full bg-[#1d4ed8]" />
                           <span>সিট ভাড়া (৳) {selectedSeats.length > 0 ? '*' : ''}</span>
                         </label>
-                        {isManualFareOverridden && perSeatRate > 0 && selectedSeats.length > 0 && (
+                        {isManualFareOverridden && perSeatRate > 0 && selectedSeats.length > 0 ? (
                           <button
                             type="button"
                             onClick={() => {
                               setIsManualFareOverridden(false);
-                              setManualFare('');
+                              setManualFare(String(perSeatRate * selectedSeats.length));
                             }}
                             className="text-[10px] font-bold text-[#1d4ed8] hover:text-[#1e3a8a] bg-[#eff6ff] border border-[#bfdbfe] px-2 py-0.5 rounded cursor-pointer"
                           >
-                            অটো ভাড়া
+                            কাউন্টার ফিক্সড ভাড়া
                           </button>
-                        )}
+                        ) : perSeatRate > 0 ? (
+                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-1.5 py-0.5 rounded tabular-nums">
+                            ফিক্সড: {formatTaka(perSeatRate)}/সিট
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="relative">
@@ -1132,7 +1126,11 @@ export const BookingPage: React.FC<{
                           onChange={(e) => {
                             const nextVal = e.target.value;
                             setManualFare(nextVal);
-                            setIsManualFareOverridden(nextVal.trim() !== '');
+                            if (perSeatRate > 0 && selectedSeats.length > 0) {
+                              setIsManualFareOverridden(nextVal !== String(perSeatRate * selectedSeats.length));
+                            } else {
+                              setIsManualFareOverridden(nextVal.trim() !== '');
+                            }
                           }}
                           disabled={selectedSeats.length === 0}
                           placeholder={
@@ -1146,11 +1144,11 @@ export const BookingPage: React.FC<{
                         />
                       </div>
 
-                      {selectedSeats.length > 0 && (
+                      {selectedSeats.length > 0 ? (
                         <div className="space-y-1 pt-0.5">
                           {perSeatRate > 0 && (
                             <div className="text-[11px] font-bold text-[#1e3a8a] bg-[#eff6ff] border border-[#bfdbfe] rounded-lg px-2.5 py-1 tabular-nums">
-                              প্রতি সিট {formatTaka(perSeatRate)} × {toBengaliDigits(selectedSeats.length)} সিট ={' '}
+                              কাউন্টার ফিক্সড: {formatTaka(perSeatRate)} × {toBengaliDigits(selectedSeats.length)} সিট ={' '}
                               {formatTaka(multipliedRefFare)}
                             </div>
                           )}
@@ -1163,7 +1161,12 @@ export const BookingPage: React.FC<{
                             </div>
                           )}
                         </div>
-                      )}
+                      ) : (perSeatRate > 0 || commissionPercent > 0) ? (
+                        <div className="text-[10.5px] font-bold text-slate-600 bg-[#f8fafc] border border-slate-200 rounded-lg px-2.5 py-1 tabular-nums">
+                          {perSeatRate > 0 ? `স্থায়ী সিট ভাড়া: ${formatTaka(perSeatRate)}` : 'সিট ভাড়া: ম্যানুয়াল'}
+                          {commissionPercent > 0 ? ` · কমিশন: ${toBengaliDigits(commissionPercent)}%` : ''}
+                        </div>
+                      ) : null}
                     </div>
 
                     {/* Cargo / Goods Fare Box */}
@@ -1303,6 +1306,7 @@ export const BookingPage: React.FC<{
                       bookingInProgress ||
                       (selectedSeats.length === 0 && parsedCargoFare <= 0) ||
                       (selectedSeats.length > 0 &&
+                        multipliedRefFare <= 0 &&
                         (manualFare.trim() === '' ||
                           isNaN(Number(manualFare)) ||
                           Number(manualFare) < 0))
@@ -1313,7 +1317,9 @@ export const BookingPage: React.FC<{
                       'ডাটাবেজে সুরক্ষিত বুকিং নিশ্চিত করা হচ্ছে...'
                     ) : selectedSeats.length === 0 && parsedCargoFare <= 0 ? (
                       <span>সিট নির্বাচন করুন অথবা মালের ভাড়া লিখুন</span>
-                    ) : selectedSeats.length > 0 && manualFare.trim() === '' ? (
+                    ) : selectedSeats.length > 0 &&
+                      multipliedRefFare <= 0 &&
+                      (manualFare.trim() === '' || isNaN(Number(manualFare)) || Number(manualFare) < 0) ? (
                       <span>সিট ভাড়ার পরিমাণ ম্যানুয়ালী যুক্ত করুন ({toBengaliDigits(selectedSeats.length)} আসন)</span>
                     ) : (
                       <>

@@ -108,5 +108,7 @@
     "brandAssetVersion": 2026112701
   },
   "companySettings": {},
-  "fuelSettings": {}
+  "fuelSettings": {},
+  "tripChartTemplates": {},
+  "tripExpenses": {}
 }

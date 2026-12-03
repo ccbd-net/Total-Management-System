@@ -17,6 +17,13 @@ import type {
   FuelEntry,
   FuelSettings,
   SeatCapacity,
+  TripChartTemplate,
+  TripChartSection,
+  BulkChartTripEntry,
+  BulkChartTripResponse,
+  TripExpenseRecord,
+  TripCustomExpenseItem,
+  CompleteTripDetailResponse,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
 
@@ -495,7 +502,7 @@ export const api = {
     }
   },
 
-  async createSupervisor(data: { name: string; companyId?: string }): Promise<{
+  async createSupervisor(data: { name: string; phone?: string; companyId?: string }): Promise<{
     success: boolean;
     supervisor: Supervisor;
     supervisors?: Supervisor[];
@@ -580,7 +587,7 @@ export const api = {
     }
   },
 
-  async createDriver(data: { name: string; companyId?: string }): Promise<{
+  async createDriver(data: { name: string; phone?: string; companyId?: string }): Promise<{
     success: boolean;
     driver: Driver;
     drivers?: Driver[];
@@ -1138,6 +1145,55 @@ export const api = {
     return result;
   },
 
+  async getTripChartTemplate(): Promise<{ success: boolean; template: TripChartTemplate }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-chart-template`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean; template: TripChartTemplate }>(res);
+  },
+
+  async saveTripChartTemplate(
+    sections: TripChartSection[]
+  ): Promise<{ success: boolean; template: TripChartTemplate }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-chart-template`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ sections }),
+    });
+    const result = await handleResponse<{ success: boolean; template: TripChartTemplate }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async createSchedulesBulkChart(data: {
+    date: string;
+    entries: BulkChartTripEntry[];
+  }): Promise<BulkChartTripResponse> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/schedules/bulk-chart`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(data),
+    });
+    const result = await handleResponse<BulkChartTripResponse>(res);
+    if (result.success && result.createdSchedules && result.createdSchedules.length > 0) {
+      const existing = await browserDb.getSchedules(activeCompanyId);
+      const createdIds = new Set(result.createdSchedules.map((s) => s.id));
+      await browserDb.saveSchedules(
+        [...existing.filter((s) => !createdIds.has(s.id)), ...result.createdSchedules],
+        activeCompanyId
+      );
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({
+        type: 'SCHEDULE_CREATED',
+        companyId: activeCompanyId,
+      });
+    }
+    return result;
+  },
+
   // Trip Database & Reports
   async getTripDatabaseReport(params?: {
     startDate?: string;
@@ -1349,6 +1405,93 @@ export const api = {
     return handleResponse(res);
   },
 
+  // Trip Expenses & 100% Complete Trip Detail
+  async getTripExpenses(params?: {
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<{ success: boolean; expenses: TripExpenseRecord[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const qs = new URLSearchParams();
+    if (params?.date) qs.set('date', params.date);
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    const queryStr = qs.toString();
+    const url = queryStr ? `${API_BASE}/trip-expenses?${queryStr}` : `${API_BASE}/trip-expenses`;
+
+    try {
+      const res = await fetchWithAutoRehydrate(url, {
+        headers: { ...getAuthHeader() },
+      });
+      return await handleResponse<{ success: boolean; expenses: TripExpenseRecord[] }>(res);
+    } catch (err) {
+      const vault = await browserDb.getFullVault().catch(() => null);
+      const cached = activeCompanyId && vault?.tripExpenses?.[activeCompanyId]
+        ? vault.tripExpenses[activeCompanyId]
+        : [];
+      if (cached.length > 0) {
+        const filtered = params?.date
+          ? cached.filter((e) => e.operationalDate === params.date)
+          : cached;
+        return { success: true, expenses: filtered };
+      }
+      throw err;
+    }
+  },
+
+  async saveTripExpense(data: {
+    id?: string;
+    operationalDate: string;
+    vehicleId?: string;
+    vehicleRegNo: string;
+    upTripId?: string;
+    downTripId?: string;
+    reconciliationId?: string;
+    tollExpense: number;
+    driverAllowance: number;
+    supervisorAllowance: number;
+    helperAllowance: number;
+    maintenanceExpense: number;
+    customExpenses: TripCustomExpenseItem[];
+    notes?: string;
+  }): Promise<{ success: boolean; expense: TripExpenseRecord }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-expenses`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(data),
+    });
+    const result = await handleResponse<{ success: boolean; expense: TripExpenseRecord }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({
+        type: 'TRIP_EXPENSE_UPDATED',
+        companyId: result.expense?.companyId || localStorage.getItem('zb_active_company_id'),
+        entityId: result.expense?.id,
+      });
+    }
+    return result;
+  },
+
+  async getCompleteTripDetail(params: {
+    operationalDate: string;
+    vehicleId?: string;
+    vehicleRegNo: string;
+    upTripId?: string;
+    downTripId?: string;
+  }): Promise<CompleteTripDetailResponse> {
+    const qs = new URLSearchParams();
+    qs.set('operationalDate', params.operationalDate);
+    qs.set('vehicleRegNo', params.vehicleRegNo);
+    if (params.vehicleId) qs.set('vehicleId', params.vehicleId);
+    if (params.upTripId) qs.set('upTripId', params.upTripId);
+    if (params.downTripId) qs.set('downTripId', params.downTripId);
+
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trips/complete-detail?${qs.toString()}`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<CompleteTripDetailResponse>(res);
+  },
+
   // Audit Logs
   async getAuditLogs(params?: { actionType?: string; limit?: number }): Promise<{ auditLogs: AuditLog[] }> {
     const searchParams = new URLSearchParams();
@@ -1362,8 +1505,23 @@ export const api = {
   },
 
   // Analytics
-  async getAnalyticsSummary(date?: string): Promise<AnalyticsSummary & { date: string }> {
-    const url = date ? `${API_BASE}/analytics/summary?date=${date}` : `${API_BASE}/analytics/summary`;
+  async getAnalyticsSummary(
+    dateOrParams?:
+      | string
+      | { date?: string; period?: 'last' | 'date' | 'month'; month?: string }
+  ): Promise<AnalyticsSummary & { date: string }> {
+    const qs = new URLSearchParams();
+    if (typeof dateOrParams === 'string') {
+      if (dateOrParams) qs.set('date', dateOrParams);
+    } else if (dateOrParams) {
+      if (dateOrParams.date) qs.set('date', dateOrParams.date);
+      if (dateOrParams.period) qs.set('period', dateOrParams.period);
+      if (dateOrParams.month) qs.set('month', dateOrParams.month);
+    }
+    const queryStr = qs.toString();
+    const url = queryStr
+      ? `${API_BASE}/analytics/summary?${queryStr}`
+      : `${API_BASE}/analytics/summary`;
     const res = await fetchWithAutoRehydrate(url, {
       headers: { ...getAuthHeader() },
     });

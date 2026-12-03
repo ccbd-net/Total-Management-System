@@ -12,6 +12,7 @@ import type {
   FuelSettings,
   Reconciliation,
   SystemSettings,
+  TripExpenseRecord,
 } from '../types/index.ts';
 
 const DB_NAME = 'BusCounterDB_v1';
@@ -35,6 +36,7 @@ export interface FullVaultSnapshot {
   reconciliations?: Reconciliation[];
   fuelEntries?: FuelEntry[];
   fuelSettings?: Record<string, FuelSettings>;
+  tripExpenses?: Record<string, TripExpenseRecord[]>;
   settings?: SystemSettings;
   updatedAt?: string;
 }
@@ -50,6 +52,7 @@ export interface SyncPayload {
     | 'COUNTER_UPDATED'
     | 'ROUTE_UPDATED'
     | 'FUEL_ENTRY_CREATED'
+    | 'TRIP_EXPENSE_UPDATED'
     | 'COMPANY_CHANGED'
     | 'VAULT_REHYDRATED'
     | 'FORCE_REFRESH';

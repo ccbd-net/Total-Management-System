@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
 import type { User, Counter, Supervisor, Driver } from '../types/index.ts';
 import { toBengaliDigits, formatBengaliDateTime } from '../utils/formatters.ts';
+import { buildWhatsAppUrl, normalizeWhatsAppPhone } from '../utils/whatsapp.ts';
 import {
   Users,
   Plus,
@@ -23,14 +24,18 @@ import {
   Truck,
   Lock,
   Mail,
+  MessageCircle,
+  UserPlus,
 } from 'lucide-react';
 
+export type UsersSubTab = 'create_user' | 'users' | 'supervisors' | 'drivers';
+
 export const UsersPage: React.FC<{
-  subTab?: 'users' | 'supervisors' | 'drivers';
-  onSubTabChange?: (tab: 'users' | 'supervisors' | 'drivers') => void;
+  subTab?: UsersSubTab;
+  onSubTabChange?: (tab: UsersSubTab) => void;
 }> = ({ subTab, onSubTabChange }) => {
-  const { user: currentUser, isMasterAdmin, isSystemDeveloper, activeCompanyId } = useAuth();
-  const [activeTab, setActiveTabState] = useState<'users' | 'supervisors' | 'drivers'>(subTab || 'users');
+  const { user: currentUser, isManager1Only, isSystemDeveloper, activeCompanyId } = useAuth();
+  const [activeTab, setActiveTabState] = useState<UsersSubTab>(subTab || 'users');
 
   useEffect(() => {
     if (subTab && subTab !== activeTab) {
@@ -38,7 +43,7 @@ export const UsersPage: React.FC<{
     }
   }, [subTab]);
 
-  const setActiveTab = (tab: 'users' | 'supervisors' | 'drivers') => {
+  const setActiveTab = (tab: UsersSubTab) => {
     setActiveTabState(tab);
     onSubTabChange?.(tab);
   };
@@ -49,7 +54,7 @@ export const UsersPage: React.FC<{
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
 
-  // User Modal State
+  // User Modal / Inline Creator State
   const [isUserModalOpen, setIsUserModalOpen] = useState<boolean>(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [loginId, setLoginId] = useState<string>('');
@@ -63,18 +68,22 @@ export const UsersPage: React.FC<{
   const [pin, setPin] = useState<string>('');
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
 
-  // Supervisor Modal & Quick-Add State (Name only, comma-separated supported)
+  // Supervisor Modal & Quick-Add State (Name + WhatsApp Phone)
   const [isSupModalOpen, setIsSupModalOpen] = useState<boolean>(false);
   const [editingSup, setEditingSup] = useState<Supervisor | null>(null);
   const [supName, setSupName] = useState<string>('');
+  const [supPhone, setSupPhone] = useState<string>('');
   const [quickSupNames, setQuickSupNames] = useState<string>('');
+  const [quickSupPhone, setQuickSupPhone] = useState<string>('');
   const [supSubmitting, setSupSubmitting] = useState<boolean>(false);
 
-  // Driver Modal & Quick-Add State (Name only, comma-separated supported)
+  // Driver Modal & Quick-Add State (Name + WhatsApp Phone)
   const [isDriverModalOpen, setIsDriverModalOpen] = useState<boolean>(false);
   const [editingDriver, setEditingDriver] = useState<Driver | null>(null);
   const [driverName, setDriverName] = useState<string>('');
+  const [driverPhone, setDriverPhone] = useState<string>('');
   const [quickDriverNames, setQuickDriverNames] = useState<string>('');
+  const [quickDriverPhone, setQuickDriverPhone] = useState<string>('');
   const [driverSubmitting, setDriverSubmitting] = useState<boolean>(false);
 
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -138,6 +147,8 @@ export const UsersPage: React.FC<{
         ? 'manager_1'
         : u.role === 'moderator'
         ? 'manager_2'
+        : u.role === 'down_counter_head'
+        ? 'coordinator'
         : u.role || 'booking_point';
     setRole(normalizedEditRole);
     setCounterId(u.counterId ?? '');
@@ -202,6 +213,15 @@ export const UsersPage: React.FC<{
         setSuccessMsg(`নতুন ব্যবহারকারী "${name}" সফলভাবে তৈরি হয়েছে!`);
       }
       setIsUserModalOpen(false);
+      if (activeTab === 'create_user' && !editingUser) {
+        setLoginId('');
+        setEmail('');
+        setEmailTouched(false);
+        setName('');
+        setPhone('');
+        setPassword('');
+        setPin('');
+      }
       await fetchData();
     } catch (err: any) {
       setErrorMsg(err.message || 'ব্যবহারকারী সংরক্ষণ ব্যর্থ হয়েছে।');
@@ -228,6 +248,7 @@ export const UsersPage: React.FC<{
   const openAddSupModal = () => {
     setEditingSup(null);
     setSupName('');
+    setSupPhone('');
     setErrorMsg('');
     setIsSupModalOpen(true);
   };
@@ -235,6 +256,7 @@ export const UsersPage: React.FC<{
   const openEditSupModal = (s: Supervisor) => {
     setEditingSup(s);
     setSupName(s.name ?? '');
+    setSupPhone(s.phone ?? '');
     setErrorMsg('');
     setIsSupModalOpen(true);
   };
@@ -254,11 +276,13 @@ export const UsersPage: React.FC<{
       if (editingSup) {
         await api.updateSupervisor(editingSup.id, {
           name: supName.trim(),
+          phone: supPhone.trim(),
         });
-        setSuccessMsg(`সুপারভাইজার "${supName.trim()}" এর নাম আপডেট হয়েছে!`);
+        setSuccessMsg(`সুপারভাইজার "${supName.trim()}" এর তথ্য আপডেট হয়েছে!`);
       } else {
         const res = await api.createSupervisor({
           name: supName.trim(),
+          phone: parseCommaNames(supName).length === 1 ? supPhone.trim() : undefined,
           companyId: activeCompanyId || currentUser?.companyId,
         });
         const count = res.createdCount || res.supervisors?.length || 1;
@@ -285,12 +309,15 @@ export const UsersPage: React.FC<{
 
     setSupSubmitting(true);
     try {
+      const namesCount = parseCommaNames(quickSupNames).length;
       const res = await api.createSupervisor({
         name: quickSupNames.trim(),
+        phone: namesCount === 1 && quickSupPhone.trim() ? quickSupPhone.trim() : undefined,
         companyId: activeCompanyId || currentUser?.companyId,
       });
       const count = res.createdCount || res.supervisors?.length || 1;
       setQuickSupNames('');
+      setQuickSupPhone('');
       setSuccessMsg(
         count > 1
           ? `একসাথে ${toBengaliDigits(count)} জন সুপারভাইজার সফলভাবে যুক্ত হয়েছে!`
@@ -310,10 +337,11 @@ export const UsersPage: React.FC<{
     setDeleteConfirmTarget({ type: 'supervisor', id: s.id, name: s.name });
   };
 
-  // DRIVER CRUD (NAME ONLY - Comma-separated bulk add supported)
+  // DRIVER CRUD (NAME & WHATSAPP PHONE - Comma-separated bulk add supported)
   const openAddDriverModal = () => {
     setEditingDriver(null);
     setDriverName('');
+    setDriverPhone('');
     setErrorMsg('');
     setIsDriverModalOpen(true);
   };
@@ -321,6 +349,7 @@ export const UsersPage: React.FC<{
   const openEditDriverModal = (d: Driver) => {
     setEditingDriver(d);
     setDriverName(d.name ?? '');
+    setDriverPhone(d.phone ?? '');
     setErrorMsg('');
     setIsDriverModalOpen(true);
   };
@@ -340,11 +369,13 @@ export const UsersPage: React.FC<{
       if (editingDriver) {
         await api.updateDriver(editingDriver.id, {
           name: driverName.trim(),
+          phone: driverPhone.trim(),
         });
-        setSuccessMsg(`ড্রাইভার "${driverName.trim()}" এর নাম আপডেট হয়েছে!`);
+        setSuccessMsg(`ড্রাইভার "${driverName.trim()}" এর তথ্য আপডেট হয়েছে!`);
       } else {
         const res = await api.createDriver({
           name: driverName.trim(),
+          phone: parseCommaNames(driverName).length === 1 ? driverPhone.trim() : undefined,
           companyId: activeCompanyId || currentUser?.companyId,
         });
         const count = res.createdCount || res.drivers?.length || 1;
@@ -371,12 +402,15 @@ export const UsersPage: React.FC<{
 
     setDriverSubmitting(true);
     try {
+      const namesCount = parseCommaNames(quickDriverNames).length;
       const res = await api.createDriver({
         name: quickDriverNames.trim(),
+        phone: namesCount === 1 && quickDriverPhone.trim() ? quickDriverPhone.trim() : undefined,
         companyId: activeCompanyId || currentUser?.companyId,
       });
       const count = res.createdCount || res.drivers?.length || 1;
       setQuickDriverNames('');
+      setQuickDriverPhone('');
       setSuccessMsg(
         count > 1
           ? `একসাথে ${toBengaliDigits(count)} জন ড্রাইভার সফলভাবে যুক্ত হয়েছে!`
@@ -435,13 +469,13 @@ export const UsersPage: React.FC<{
   const filteredSupervisors = supervisors.filter((s) => {
     if (!searchTerm.trim()) return true;
     const term = searchTerm.toLowerCase();
-    return s.name.toLowerCase().includes(term);
+    return s.name.toLowerCase().includes(term) || (s.phone || '').toLowerCase().includes(term);
   });
 
   const filteredDrivers = drivers.filter((d) => {
     if (!searchTerm.trim()) return true;
     const term = searchTerm.toLowerCase();
-    return d.name.toLowerCase().includes(term);
+    return d.name.toLowerCase().includes(term) || (d.phone || '').toLowerCase().includes(term);
   });
 
   return (
@@ -454,23 +488,29 @@ export const UsersPage: React.FC<{
               <Briefcase className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
             ) : activeTab === 'drivers' ? (
               <Truck className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            ) : activeTab === 'create_user' ? (
+              <UserPlus className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
             ) : (
               <Users className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
             )}
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
                 {activeTab === 'supervisors'
-                  ? `সুপারভাইজার তালিকা ব্যবস্থাপনা (${toBengaliDigits(supervisors.length)} জন)`
+                  ? `সুপারভাইজার (Mobile for WhatsApp) (${toBengaliDigits(supervisors.length)} জন)`
                   : activeTab === 'drivers'
-                  ? `ড্রাইভার তালিকা ব্যবস্থাপনা (${toBengaliDigits(drivers.length)} জন)`
-                  : `এড ইউজার ও অপারেটর ব্যবস্থাপনা (${toBengaliDigits(users.length)} জন)`}
+                  ? `ড্রাইভার (Mobile for WhatsApp) (${toBengaliDigits(drivers.length)} জন)`
+                  : activeTab === 'create_user'
+                  ? 'ইউজার ক্রিয়েটর (ম্যানেজার-০১ অনলী)'
+                  : `ইউজার ডাটা (${toBengaliDigits(users.length)} জন)`}
               </h2>
               <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
                 {activeTab === 'supervisors'
-                  ? 'কমা (,) দিয়ে দ্রুত সুপারভাইজারের নাম যুক্ত করুন ও ট্রিপ গণনা দেখুন'
+                  ? 'সুপারভাইজার নাম, WhatsApp মোবাইল নম্বর ও ট্রিপ তালিকা'
                   : activeTab === 'drivers'
-                  ? 'কমা (,) দিয়ে দ্রুত ড্রাইভারের নাম যুক্ত করুন ও ট্রিপ গণনা দেখুন'
-                  : 'কাউন্টার অপারেটর, চেকার, ফুয়েল ও ম্যানেজার অ্যাকাউন্ট তৈরি ও পরিচালনা'}
+                  ? 'ড্রাইভারের নাম, WhatsApp মোবাইল নম্বর ও ট্রিপ তালিকা'
+                  : activeTab === 'create_user'
+                  ? 'নতুন কাউন্টার অপারেটর, সমন্বয়ক, এ্যাডভাইজার, চেকার, ফুয়েল ও ম্যানেজার একাউন্ট তৈরি'
+                  : 'সকল নিবন্ধিত ইউজার, রোল, কাউন্টার ও নিরাপত্তা পরিচালনা'}
               </p>
             </div>
           </div>
@@ -479,18 +519,18 @@ export const UsersPage: React.FC<{
             <button
               type="button"
               onClick={fetchData}
-              className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
 
-            {isMasterAdmin && (
+            {isManager1Only && activeTab !== 'create_user' && (
               activeTab === 'users' ? (
                 <button
                   type="button"
                   onClick={openAddUserModal}
-                  className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-white/80"
+                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন ইউজার</span>
@@ -499,7 +539,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="button"
                   onClick={openAddSupModal}
-                  className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-white/80"
+                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন সুপারভাইজার</span>
@@ -508,7 +548,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="button"
                   onClick={openAddDriverModal}
-                  className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-white/80"
+                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন ড্রাইভার</span>
@@ -521,27 +561,34 @@ export const UsersPage: React.FC<{
 
       {/* Render internal tabs ONLY when not controlled externally by Sidebar tree */}
       {!subTab && (
-        <div className="bg-[#1e3a8a] p-1.5 rounded-xl border border-[#1e40af] shadow-2xs flex flex-wrap gap-1.5">
+        <div className="vms-tab-group p-1.5 rounded-xl shadow-2xs flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('create_user')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'create_user' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>ইউজার ক্রিয়েটর</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveTab('users')}
             className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'users'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              activeTab === 'users' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <Shield className="w-3.5 h-3.5" />
-            <span>অপারেটর ({toBengaliDigits(users.length)})</span>
+            <span>ইউজার ডাটা ({toBengaliDigits(users.length)})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('supervisors')}
             className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'supervisors'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              activeTab === 'supervisors' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <Briefcase className="w-3.5 h-3.5" />
@@ -552,9 +599,7 @@ export const UsersPage: React.FC<{
             type="button"
             onClick={() => setActiveTab('drivers')}
             className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'drivers'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              activeTab === 'drivers' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <Truck className="w-3.5 h-3.5" />
@@ -578,27 +623,178 @@ export const UsersPage: React.FC<{
         </div>
       )}
 
-      {/* Search Input */}
-      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-2">
-        <div className="relative flex-1">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-            <Search className="w-3.5 h-3.5" />
+      {/* TAB 0: DEDICATED INLINE USER CREATOR */}
+      {activeTab === 'create_user' && isManager1Only && (
+        <form
+          onSubmit={handleSaveUser}
+          className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden max-w-2xl"
+        >
+          <div className="bg-[#1e3a8a] px-4 py-2.5 text-white flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-[#93c5fd]" />
+              <span className="text-xs font-bold">নতুন ইউজার ও রোল তৈরি করুন</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('users')}
+              className="text-[11px] font-bold px-2.5 py-1 bg-white/15 hover:bg-white/25 rounded-lg border border-white/20 cursor-pointer"
+            >
+              ইউজার ডাটা দেখুন ({toBengaliDigits(users.length)})
+            </button>
           </div>
-          <input
-            type="text"
-            value={searchTerm ?? ''}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={
-              activeTab === 'users'
-                ? 'ব্যবহারকারীর নাম, লগইন আইডি বা কাউন্টার খুঁজুন...'
-                : activeTab === 'supervisors'
-                ? 'সুপারভাইজারের নাম খুঁজুন...'
-                : 'ড্রাইভারের নাম খুঁজুন...'
-            }
-            className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none"
-          />
+          <div className="p-4 space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">
+                  লগইন আইডি (ইউনিক) *
+                </label>
+                <input
+                  type="text"
+                  value={loginId ?? ''}
+                  onChange={(e) => setLoginId(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                  placeholder="যেমন: advisor01, counter01"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">
+                  ব্যবহারকারীর পূর্ণ নাম *
+                </label>
+                <input
+                  type="text"
+                  value={name ?? ''}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="যেমন: মোঃ করিম হোসেন"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-semibold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">ভূমিকা (Role) *</label>
+                <select
+                  value={role ?? 'booking_point'}
+                  onChange={(e) => setRole(e.target.value as any)}
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold focus:bg-white outline-none"
+                >
+                  <option value="booking_point">কাউন্টার বুকিং পয়েন্ট (Booking Operator)</option>
+                  <option value="coordinator">সমন্বয়ক (ট্রিপ তৈরি ও ফিরতি ট্রিপ)</option>
+                  <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, প্রিন্ট ও পিডিএফ)</option>
+                  <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
+                  <option value="checker">চেকার (Checker)</option>
+                  <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
+                  <option value="manager_2">ম্যানেজার-২ (অপারেশনাল ম্যানেজার)</option>
+                  <option value="manager_3">ম্যানেজার-৩ (অপারেশনাল ম্যানেজার)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">মোবাইল ফোন নম্বর</label>
+                <input
+                  type="tel"
+                  value={phone ?? ''}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="017xxxxxxxx"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono focus:bg-white outline-none"
+                />
+              </div>
+            </div>
+
+            {role === 'booking_point' && (
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">
+                  নির্ধারিত কাউন্টার নির্বাচন *
+                </label>
+                <select
+                  value={counterId ?? ''}
+                  onChange={(e) => setCounterId(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold focus:bg-white outline-none"
+                  required
+                >
+                  <option value="">-- কাউন্টার সিলেক্ট করুন --</option>
+                  {counters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.code}) — {c.counterType === 'master_booking' ? 'মাষ্টার কাউন্টার' : 'রোড কাউন্টার'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">ইমেইল (ঐচ্ছিক)</label>
+                <input
+                  type="email"
+                  value={email ?? ''}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailTouched(true);
+                  }}
+                  placeholder="user@company.com"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">পাসওয়ার্ড (৪+ অক্ষর)</label>
+                <input
+                  type="password"
+                  value={password ?? ''}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="যেমন: Pass@123"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1">ঐচ্ছিক পিন (৪-৬ ডিজিট)</label>
+                <input
+                  type="password"
+                  value={pin ?? ''}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="৪-৬ ডিজিট"
+                  className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono tracking-widest text-center font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="pt-1 flex items-center justify-end gap-2">
+              <button
+                type="submit"
+                className="px-5 py-2.5 min-h-[42px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>নতুন ইউজার তৈরি করুন</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* Search Input (for directory tabs) */}
+      {activeTab !== 'create_user' && (
+        <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-2">
+          <div className="relative flex-1">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+              <Search className="w-3.5 h-3.5" />
+            </div>
+            <input
+              type="text"
+              value={searchTerm ?? ''}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={
+                activeTab === 'users'
+                  ? 'ব্যবহারকারীর নাম, লগইন আইডি বা কাউন্টার খুঁজুন...'
+                  : activeTab === 'supervisors'
+                  ? 'সুপারভাইজারের নাম বা WhatsApp মোবাইল দিয়ে খুঁজুন...'
+                  : 'ড্রাইভারের নাম বা WhatsApp মোবাইল দিয়ে খুঁজুন...'
+              }
+              className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* TAB 1: USERS TABLE */}
       {activeTab === 'users' && (
@@ -613,7 +809,7 @@ export const UsersPage: React.FC<{
                   <th className="py-2.5 px-3 border-r border-blue-600/60">নিযুক্ত কাউন্টার</th>
                   <th className="py-2.5 px-3 border-r border-blue-600/60">মোবাইল</th>
                   <th className="py-2.5 px-3 border-r border-blue-600/60 text-center">স্ট্যাটাস</th>
-                  {isMasterAdmin && <th className="py-2.5 px-3 text-right">একশন</th>}
+                  {isManager1Only && <th className="py-2.5 px-3 text-right">একশন</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-medium">
@@ -656,8 +852,12 @@ export const UsersPage: React.FC<{
                           className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                             u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
                               ? 'bg-[#1e3a8a] text-white'
+                              : u.role === 'advisor'
+                              ? 'bg-emerald-600 text-white'
                               : u.role === 'manager_2' || u.role === 'manager_3' || u.role === 'moderator' || u.role === 'checker'
                               ? 'bg-[#1d4ed8] text-white'
+                              : u.role === 'coordinator' || u.role === 'down_counter_head'
+                              ? 'bg-[#1e40af] text-white'
                               : u.role === 'fuel_manager'
                               ? 'bg-[#1e40af] text-white'
                               : 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
@@ -669,6 +869,10 @@ export const UsersPage: React.FC<{
                             ? 'ম্যানেজার-২'
                             : u.role === 'manager_3'
                             ? 'ম্যানেজার-৩'
+                            : u.role === 'advisor'
+                            ? 'এ্যাডভাইজার (শেয়ারহোল্ডার)'
+                            : u.role === 'coordinator' || u.role === 'down_counter_head'
+                            ? 'সমন্বয়ক'
                             : u.role === 'fuel_manager'
                             ? 'ফুয়েল ম্যানেজার'
                             : u.role === 'checker'
@@ -696,7 +900,11 @@ export const UsersPage: React.FC<{
                               u.role === 'master_admin' ||
                               u.role === 'company_admin' ||
                               u.role === 'moderator'
-                                ? 'কোম্পানি ম্যানেজার (পূর্ণ ক্ষমতা)'
+                                ? 'কোম্পানি ম্যানেজার'
+                                : u.role === 'advisor'
+                                ? 'ভিউ ও প্রিন্ট/পিডিএফ (শেয়ারহোল্ডার)'
+                                : u.role === 'coordinator' || u.role === 'down_counter_head'
+                                ? 'ট্রিপ ও ফিরতি ট্রিপ সমন্বয়'
                                 : u.role === 'fuel_manager'
                                 ? 'জ্বালানি বিভাগ'
                                 : u.role === 'checker'
@@ -729,7 +937,7 @@ export const UsersPage: React.FC<{
                         </span>
                       </td>
 
-                      {isMasterAdmin && (
+                      {isManager1Only && (
                         <td className="py-2.5 px-3 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
@@ -760,10 +968,10 @@ export const UsersPage: React.FC<{
         </div>
       )}
 
-      {/* TAB 2: SUPERVISORS DIRECTORY (NAME ONLY - BULK COMMA ADD) */}
+      {/* TAB 2: SUPERVISORS DIRECTORY (NAME & WHATSAPP MOBILE) */}
       {activeTab === 'supervisors' && (
         <div className="space-y-4">
-          {isMasterAdmin && (
+          {isManager1Only && (
             <form
               onSubmit={handleQuickAddSupervisors}
               className="bg-[#eff6ff] border border-[#bfdbfe] rounded-2xl p-4 space-y-2.5"
@@ -771,7 +979,7 @@ export const UsersPage: React.FC<{
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <label className="text-xs font-bold text-[#1e3a8a] flex items-center gap-1.5">
                   <Briefcase className="w-4 h-4 text-[#1d4ed8]" />
-                  <span>একসাথে কমা (,) দিয়ে একাধিক সুপারভাইজারের নাম যুক্ত করুন</span>
+                  <span>সুপারভাইজার ও WhatsApp মোবাইল নম্বর যুক্ত করুন (কমা দিয়ে একাধিক নাম দেয়া যাবে)</span>
                 </label>
                 {quickSupNames.trim() && (
                   <span className="text-[11px] font-bold text-[#1d4ed8] bg-white px-2.5 py-0.5 rounded-full border border-[#bfdbfe]">
@@ -784,16 +992,25 @@ export const UsersPage: React.FC<{
                   type="text"
                   value={quickSupNames}
                   onChange={(e) => setQuickSupNames(e.target.value)}
-                  placeholder="যেমন: কানন, সবুজ, সিরাজ, রফিক, মামুন"
+                  placeholder="নাম (যেমন: মোঃ কানন অথবা কানন, সবুজ, সিরাজ)"
                   className="flex-1 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1d4ed8] outline-none"
                 />
+                {parseCommaNames(quickSupNames).length <= 1 && (
+                  <input
+                    type="tel"
+                    value={quickSupPhone}
+                    onChange={(e) => setQuickSupPhone(e.target.value)}
+                    placeholder="WhatsApp মোবাইল (যেমন: 017xxxxxxxx)"
+                    className="sm:w-52 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                  />
+                )}
                 <button
                   type="submit"
                   disabled={supSubmitting || parseCommaNames(quickSupNames).length === 0}
                   className="px-5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{supSubmitting ? 'যুক্ত হচ্ছে...' : 'নাম যুক্ত করুন'}</span>
+                  <span>{supSubmitting ? 'যুক্ত হচ্ছে...' : 'যুক্ত করুন'}</span>
                 </button>
               </div>
             </form>
@@ -804,59 +1021,90 @@ export const UsersPage: React.FC<{
               <table className="w-full text-left border-collapse border border-slate-200 text-xs">
                 <thead>
                   <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-20">ক্রম</th>
+                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-16">ক্রম</th>
                     <th className="py-2 px-4 border-r border-blue-600/60">সুপারভাইজারের নাম</th>
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-44">
+                    <th className="py-2 px-3 border-r border-blue-600/60">মোবাইল (WhatsApp)</th>
+                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-40">
                       মোট পূর্ণাঙ্গ ট্রিপ
                     </th>
-                    {isMasterAdmin && <th className="py-2 px-3 text-right w-24">একশন</th>}
+                    {isManager1Only && <th className="py-2 px-3 text-right w-24">একশন</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-medium">
                   {filteredSupervisors.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-8 text-center text-slate-400 border border-slate-200">
-                        কোনো সুপারভাইজার পাওয়া যায়নি। কমা দিয়ে নাম লিখে অথবা "+ নতুন সুপারভাইজার" বাটনে ক্লিক করে যুক্ত করুন।
+                      <td colSpan={5} className="py-8 text-center text-slate-400 border border-slate-200">
+                        কোনো সুপারভাইজার পাওয়া যায়নি। নাম ও মোবাইল লিখে যুক্ত করুন।
                       </td>
                     </tr>
                   ) : (
-                    filteredSupervisors.map((s, idx) => (
-                      <tr key={s.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                        <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
-                          #{toBengaliDigits(idx + 1)}
-                        </td>
-                        <td className="py-2.5 px-4 border-r border-slate-200">
-                          <div className="font-bold text-slate-900">{s.name}</div>
-                        </td>
-                        <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] tabular-nums">
-                            {toBengaliDigits(s.totalTrips || 0)} টি ট্রিপ
-                          </span>
-                        </td>
-                        {isMasterAdmin && (
-                          <td className="py-2.5 px-3 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEditSupModal(s)}
-                                className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-lg transition-colors font-semibold cursor-pointer"
-                                title="নাম সম্পাদনা"
-                              >
-                                <Edit className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteSupervisor(s)}
-                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors font-semibold cursor-pointer"
-                                title="মুছে ফেলুন"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                    filteredSupervisors.map((s, idx) => {
+                      const waPhone = normalizeWhatsAppPhone(s.phone || '');
+                      return (
+                        <tr key={s.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
+                            #{toBengaliDigits(idx + 1)}
                           </td>
-                        )}
-                      </tr>
-                    ))
+                          <td className="py-2.5 px-4 border-r border-slate-200">
+                            <div className="font-bold text-slate-900">{s.name}</div>
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono">
+                            {s.phone ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <a href={`tel:${s.phone}`} className="text-slate-800 font-bold hover:text-[#1d4ed8] inline-flex items-center gap-1">
+                                  <Phone className="w-3 h-3 text-slate-400" />
+                                  <span>{s.phone}</span>
+                                </a>
+                                {waPhone && (
+                                  <a
+                                    href={buildWhatsAppUrl(
+                                      s.phone,
+                                      `আসসালামু আলাইকুম ${s.name}, ${currentUser?.company?.name || 'অফিস'} থেকে আপনার সাথে যোগাযোগ করছি।`
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-sans font-bold"
+                                    title="WhatsApp-এ মেসেজ দিন"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px] font-sans">নম্বর নেই</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] tabular-nums">
+                              {toBengaliDigits(s.totalTrips || 0)} টি ট্রিপ
+                            </span>
+                          </td>
+                          {isManager1Only && (
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSupModal(s)}
+                                  className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-lg transition-colors font-semibold cursor-pointer"
+                                  title="নাম ও WhatsApp নম্বর সম্পাদনা"
+                                >
+                                  <Edit className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSupervisor(s)}
+                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors font-semibold cursor-pointer"
+                                  title="মুছে ফেলুন"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -865,10 +1113,10 @@ export const UsersPage: React.FC<{
         </div>
       )}
 
-      {/* TAB 3: DRIVERS DIRECTORY (NAME ONLY - BULK COMMA ADD) */}
+      {/* TAB 3: DRIVERS DIRECTORY (NAME & WHATSAPP MOBILE) */}
       {activeTab === 'drivers' && (
         <div className="space-y-4">
-          {isMasterAdmin && (
+          {isManager1Only && (
             <form
               onSubmit={handleQuickAddDrivers}
               className="bg-[#eff6ff] border border-[#bfdbfe] rounded-2xl p-4 space-y-2.5"
@@ -876,7 +1124,7 @@ export const UsersPage: React.FC<{
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <label className="text-xs font-bold text-[#1e3a8a] flex items-center gap-1.5">
                   <Truck className="w-4 h-4 text-[#1d4ed8]" />
-                  <span>একসাথে কমা (,) দিয়ে একাধিক ড্রাইভারের নাম যুক্ত করুন</span>
+                  <span>ড্রাইভারের নাম ও WhatsApp মোবাইল নম্বর যুক্ত করুন (কমা দিয়ে একাধিক নাম দেয়া যাবে)</span>
                 </label>
                 {quickDriverNames.trim() && (
                   <span className="text-[11px] font-bold text-[#1d4ed8] bg-white px-2.5 py-0.5 rounded-full border border-[#bfdbfe]">
@@ -889,16 +1137,25 @@ export const UsersPage: React.FC<{
                   type="text"
                   value={quickDriverNames}
                   onChange={(e) => setQuickDriverNames(e.target.value)}
-                  placeholder="যেমন: জামাল, আনু, ফটিক, কুদ্দুস, আল আমিন"
+                  placeholder="নাম (যেমন: জামাল অথবা জামাল, আনু, ফটিক, কুদ্দুস)"
                   className="flex-1 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1d4ed8] outline-none"
                 />
+                {parseCommaNames(quickDriverNames).length <= 1 && (
+                  <input
+                    type="tel"
+                    value={quickDriverPhone}
+                    onChange={(e) => setQuickDriverPhone(e.target.value)}
+                    placeholder="WhatsApp মোবাইল (যেমন: 017xxxxxxxx)"
+                    className="sm:w-52 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                  />
+                )}
                 <button
                   type="submit"
                   disabled={driverSubmitting || parseCommaNames(quickDriverNames).length === 0}
                   className="px-5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{driverSubmitting ? 'যুক্ত হচ্ছে...' : 'নাম যুক্ত করুন'}</span>
+                  <span>{driverSubmitting ? 'যুক্ত হচ্ছে...' : 'যুক্ত করুন'}</span>
                 </button>
               </div>
             </form>
@@ -909,59 +1166,90 @@ export const UsersPage: React.FC<{
               <table className="w-full text-left border-collapse border border-slate-200 text-xs">
                 <thead>
                   <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-20">ক্রম</th>
+                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-16">ক্রম</th>
                     <th className="py-2 px-4 border-r border-blue-600/60">ড্রাইভারের নাম</th>
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-44">
+                    <th className="py-2 px-3 border-r border-blue-600/60">মোবাইল (WhatsApp)</th>
+                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-40">
                       মোট পূর্ণাঙ্গ ট্রিপ
                     </th>
-                    {isMasterAdmin && <th className="py-2 px-3 text-right w-24">একশন</th>}
+                    {isManager1Only && <th className="py-2 px-3 text-right w-24">একশন</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-medium">
                   {filteredDrivers.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="py-8 text-center text-slate-400 border border-slate-200">
-                        কোনো ড্রাইভার পাওয়া যায়নি। কমা দিয়ে নাম লিখে অথবা "+ নতুন ড্রাইভার" বাটনে ক্লিক করে যুক্ত করুন।
+                      <td colSpan={5} className="py-8 text-center text-slate-400 border border-slate-200">
+                        কোনো ড্রাইভার পাওয়া যায়নি। নাম ও মোবাইল লিখে যুক্ত করুন।
                       </td>
                     </tr>
                   ) : (
-                    filteredDrivers.map((d, idx) => (
-                      <tr key={d.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                        <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
-                          #{toBengaliDigits(idx + 1)}
-                        </td>
-                        <td className="py-2.5 px-4 border-r border-slate-200">
-                          <div className="font-bold text-slate-900">{d.name}</div>
-                        </td>
-                        <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] tabular-nums">
-                            {toBengaliDigits(d.totalTrips || 0)} টি ট্রিপ
-                          </span>
-                        </td>
-                        {isMasterAdmin && (
-                          <td className="py-2.5 px-3 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => openEditDriverModal(d)}
-                                className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-lg transition-colors font-semibold cursor-pointer"
-                                title="নাম সম্পাদনা"
-                              >
-                                <Edit className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteDriver(d)}
-                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors font-semibold cursor-pointer"
-                                title="মুছে ফেলুন"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                    filteredDrivers.map((d, idx) => {
+                      const waPhone = normalizeWhatsAppPhone(d.phone || '');
+                      return (
+                        <tr key={d.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
+                            #{toBengaliDigits(idx + 1)}
                           </td>
-                        )}
-                      </tr>
-                    ))
+                          <td className="py-2.5 px-4 border-r border-slate-200">
+                            <div className="font-bold text-slate-900">{d.name}</div>
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono">
+                            {d.phone ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <a href={`tel:${d.phone}`} className="text-slate-800 font-bold hover:text-[#1d4ed8] inline-flex items-center gap-1">
+                                  <Phone className="w-3 h-3 text-slate-400" />
+                                  <span>{d.phone}</span>
+                                </a>
+                                {waPhone && (
+                                  <a
+                                    href={buildWhatsAppUrl(
+                                      d.phone,
+                                      `আসসালামু আলাইকুম ${d.name}, ${currentUser?.company?.name || 'অফিস'} থেকে আপনার সাথে যোগাযোগ করছি।`
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-sans font-bold"
+                                    title="WhatsApp-এ মেসেজ দিন"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px] font-sans">নম্বর নেই</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] tabular-nums">
+                              {toBengaliDigits(d.totalTrips || 0)} টি ট্রিপ
+                            </span>
+                          </td>
+                          {isManager1Only && (
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditDriverModal(d)}
+                                  className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-lg transition-colors font-semibold cursor-pointer"
+                                  title="নাম ও WhatsApp নম্বর সম্পাদনা"
+                                >
+                                  <Edit className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDriver(d)}
+                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors font-semibold cursor-pointer"
+                                  title="মুছে ফেলুন"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1034,11 +1322,13 @@ export const UsersPage: React.FC<{
                     className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold focus:bg-white outline-none"
                   >
                     <option value="booking_point">কাউন্টার বুকিং পয়েন্ট (Booking Operator)</option>
+                    <option value="coordinator">সমন্বয়ক (ট্রিপ তৈরি ও ফিরতি ট্রিপ)</option>
+                    <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, প্রিন্ট ও পিডিএফ)</option>
                     <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
                     <option value="checker">চেকার (Checker)</option>
                     <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
-                    <option value="manager_2">ম্যানেজার-২ (পূর্ণ ক্ষমতা)</option>
-                    <option value="manager_3">ম্যানেজার-৩ (পূর্ণ ক্ষমতা)</option>
+                    <option value="manager_2">ম্যানেজার-২ (অপারেশনাল ম্যানেজার)</option>
+                    <option value="manager_3">ম্যানেজার-৩ (অপারেশনাল ম্যানেজার)</option>
                   </select>
                 </div>
 
@@ -1205,6 +1495,21 @@ export const UsersPage: React.FC<{
                   )}
                 </div>
 
+                {(editingSup || parseCommaNames(supName).length <= 1) && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      মোবাইল / WhatsApp নম্বর (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="tel"
+                      value={supPhone ?? ''}
+                      onChange={(e) => setSupPhone(e.target.value)}
+                      placeholder="017xxxxxxxx"
+                      className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                    />
+                  </div>
+                )}
+
                 {!editingSup && parseCommaNames(supName).length > 0 && (
                   <div className="flex flex-wrap gap-1.5 p-2.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl">
                     <span className="text-[11px] font-bold text-[#1e3a8a] w-full">
@@ -1297,6 +1602,21 @@ export const UsersPage: React.FC<{
                     />
                   )}
                 </div>
+
+                {(editingDriver || parseCommaNames(driverName).length <= 1) && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      মোবাইল / WhatsApp নম্বর (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="tel"
+                      value={driverPhone ?? ''}
+                      onChange={(e) => setDriverPhone(e.target.value)}
+                      placeholder="017xxxxxxxx"
+                      className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+                    />
+                  </div>
+                )}
 
                 {!editingDriver && parseCommaNames(driverName).length > 0 && (
                   <div className="flex flex-wrap gap-1.5 p-2.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl">

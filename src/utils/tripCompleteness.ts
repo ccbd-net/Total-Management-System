@@ -1,0 +1,172 @@
+import type { Schedule, TripExpenseRecord, Reconciliation } from '../types/index.ts';
+import { normalizeRegNo } from './whatsapp.ts';
+
+export interface TripCompletenessStep {
+  key: 'up' | 'down' | 'checker' | 'fuel' | 'expense' | 'reconciled';
+  label: string;
+  done: boolean;
+  weight: number;
+  detail: string;
+}
+
+export interface TripCompletenessResult {
+  percent: number;
+  isComplete: boolean;
+  steps: TripCompletenessStep[];
+  missingLabels: string[];
+}
+
+export function computeTripExpenseTotal(expense?: Partial<TripExpenseRecord> | null): number {
+  if (!expense) return 0;
+  const fixed =
+    Math.max(0, Number(expense.tollExpense) || 0) +
+    Math.max(0, Number(expense.driverAllowance) || 0) +
+    Math.max(0, Number(expense.supervisorAllowance) || 0) +
+    Math.max(0, Number(expense.helperAllowance) || 0) +
+    Math.max(0, Number(expense.maintenanceExpense) || 0);
+  const custom = Array.isArray(expense.customExpenses)
+    ? expense.customExpenses.reduce((sum, item) => sum + Math.max(0, Number(item?.amount) || 0), 0)
+    : 0;
+  return Math.round((fixed + custom) * 100) / 100;
+}
+
+export function findMatchingTripExpense(
+  expenses: TripExpenseRecord[],
+  params: {
+    operationalDate: string;
+    vehicleRegNo: string;
+    vehicleId?: string;
+    upTripId?: string;
+    downTripId?: string;
+    reconciliationId?: string;
+  }
+): TripExpenseRecord | undefined {
+  if (!Array.isArray(expenses) || expenses.length === 0) return undefined;
+
+  if (params.reconciliationId) {
+    const byRecon = expenses.find((e) => e.reconciliationId === params.reconciliationId);
+    if (byRecon) return byRecon;
+  }
+
+  if (params.upTripId || params.downTripId) {
+    const byTrip = expenses.find(
+      (e) =>
+        (params.upTripId && e.upTripId && e.upTripId === params.upTripId) ||
+        (params.downTripId && e.downTripId && e.downTripId === params.downTripId)
+    );
+    if (byTrip) return byTrip;
+  }
+
+  const targetReg = normalizeRegNo(params.vehicleRegNo);
+  return expenses.find((e) => {
+    if (e.operationalDate !== params.operationalDate) return false;
+    const sameVeh =
+      (params.vehicleId && e.vehicleId && e.vehicleId === params.vehicleId) ||
+      (targetReg && normalizeRegNo(e.vehicleRegNo) === targetReg);
+    if (!sameVeh) return false;
+
+    // Prevent cross-matching a second trip on the same day if expense is bound to different trip IDs
+    if (params.upTripId && e.upTripId && e.upTripId !== params.upTripId) return false;
+    if (params.downTripId && e.downTripId && e.downTripId !== params.downTripId) return false;
+    return true;
+  });
+}
+
+function hasCheckerData(trip?: Schedule): boolean {
+  if (!trip) return false;
+  return (
+    trip.checkerCounterSeats !== undefined &&
+    trip.checkerCounterSeats !== null &&
+    trip.checkerRoadSeats !== undefined &&
+    trip.checkerRoadSeats !== null
+  );
+}
+
+export function evaluateTripCompleteness(params: {
+  upTrip?: Schedule;
+  downTrip?: Schedule;
+  upCheckerDone?: boolean;
+  downCheckerDone?: boolean;
+  hasFuelData: boolean;
+  expense?: TripExpenseRecord | null;
+  reconciliation?: Reconciliation | null;
+}): TripCompletenessResult {
+  const hasUp = Boolean(params.upTrip);
+  const hasDown = Boolean(params.downTrip);
+
+  const upChkDone =
+    params.upCheckerDone !== undefined ? params.upCheckerDone : hasCheckerData(params.upTrip);
+  const downChkDone =
+    params.downCheckerDone !== undefined ? params.downCheckerDone : hasCheckerData(params.downTrip);
+
+  // Checker is considered complete when both UP and DOWN trips exist and both are checked
+  const checkerDone = hasUp && hasDown ? upChkDone && downChkDone : false;
+
+  const hasExpense = Boolean(params.expense);
+  const isReconciled = Boolean(
+    params.reconciliation ||
+      (hasUp && params.upTrip?.reconciled) ||
+      (hasDown && params.downTrip?.reconciled)
+  );
+
+  const steps: TripCompletenessStep[] = [
+    {
+      key: 'up',
+      label: 'আপ ট্রিপ ও বুকিং',
+      done: hasUp,
+      weight: 20,
+      detail: hasUp ? `${params.upTrip?.tripNo || 'সম্পন্ন'}` : 'আপ ট্রিপ বাকি',
+    },
+    {
+      key: 'down',
+      label: 'ডাউন / ফিরতি ট্রিপ',
+      done: hasDown,
+      weight: 20,
+      detail: hasDown ? `${params.downTrip?.tripNo || 'সম্পন্ন'}` : 'ফিরতি ট্রিপ বাকি',
+    },
+    {
+      key: 'checker',
+      label: 'চেকার যাচাই (আপ ও ডাউন)',
+      done: checkerDone,
+      weight: 20,
+      detail: checkerDone
+        ? 'উভয় ট্রিপ যাচাইকৃত'
+        : upChkDone && !downChkDone
+        ? 'ডাউন চেকার বাকি'
+        : !upChkDone && downChkDone
+        ? 'আপ চেকার বাকি'
+        : 'চেকার এন্ট্রি বাকি',
+    },
+    {
+      key: 'fuel',
+      label: 'ফুয়েল ও কিমি এন্ট্রি',
+      done: params.hasFuelData,
+      weight: 20,
+      detail: params.hasFuelData ? 'ফুয়েল যুক্ত হয়েছে' : 'ফুয়েল এন্ট্রি বাকি',
+    },
+    {
+      key: 'expense',
+      label: 'ট্রিপ খরচ এন্ট্রি',
+      done: hasExpense,
+      weight: 10,
+      detail: hasExpense ? 'খরচ সংরক্ষিত' : 'খরচ এন্ট্রি বাকি',
+    },
+    {
+      key: 'reconciled',
+      label: 'হিসাব অনুমোদন',
+      done: isReconciled,
+      weight: 10,
+      detail: isReconciled ? 'অনুমোদিত' : 'অনুমোদন বাকি',
+    },
+  ];
+
+  const percent = steps.reduce((sum, step) => sum + (step.done ? step.weight : 0), 0);
+  const missingLabels = steps.filter((s) => !s.done).map((s) => s.label);
+
+  return {
+    percent,
+    isComplete: percent === 100,
+    steps,
+    missingLabels,
+  };
+}

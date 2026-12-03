@@ -1,10 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useTheme } from '../context/ThemeContext.tsx';
 import { toBengaliDigits } from '../utils/formatters.ts';
 import {
   Menu,
   Clock,
   ShieldAlert,
+  Sun,
+  Moon,
+  Eye,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -20,7 +24,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
 }) => {
   const brandLogoUrl = useBrandLogoUrl();
-  const { user, isSystemDeveloper, activeCompanyId, setActiveCompanyId } = useAuth();
+  const { user, isSystemDeveloper, isAdvisor, activeCompanyId, setActiveCompanyId } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const [dhakaTime, setDhakaTime] = useState<string>('');
 
   useEffect(() => {
@@ -51,9 +56,9 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <>
       {user?.needsCredentialSetup && (
-        <div className="bg-[#eff6ff] text-[#1e3a8a] px-3 sm:px-4 py-1.5 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 border-b border-[#bfdbfe] w-full max-w-full">
+        <div className="bg-[#eff6ff] dark:bg-[#0f1d36] text-[#1e3a8a] dark:text-[#93c5fd] px-3 sm:px-4 py-1.5 text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 border-b border-[#bfdbfe] dark:border-[#1e3358] w-full max-w-full">
           <div className="flex items-center gap-1.5 min-w-0">
-            <ShieldAlert className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+            <ShieldAlert className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
             <span className="truncate">
               নিরাপত্তা সতর্কতা: শুধু পিন ব্যবহার ঝুঁকিপূর্ণ — আপনার নিজস্ব ইমেইল, লগইন আইডি ও ইচ্ছেমতো পাসওয়ার্ড সেট করুন।
             </span>
@@ -69,14 +74,14 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       )}
-      <header className="bg-white border-b-2 border-[#1d4ed8] shadow-xs w-full max-w-full">
+      <header className="vms-bevel-shell-bar border-b w-full max-w-full">
         <div className="px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
-          {/* Left: Mobile hamburger & Page Title */}
+          {/* Left: Mobile hamburger & Brand / Page Title */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onToggleMobileMenu}
-              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] transition-colors cursor-pointer shrink-0"
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[#1d4ed8] dark:text-[#38bdf8] vms-bevel-btn transition-all cursor-pointer shrink-0"
               aria-label="মেনু খুলুন"
             >
               <Menu className="w-5 h-5" />
@@ -86,40 +91,63 @@ export const Header: React.FC<HeaderProps> = ({
               <img
                 src={user?.company?.logoUrl || brandLogoUrl}
                 alt={user?.company?.name || 'Vehicles Management System'}
-                className="w-7 h-7 rounded-lg object-cover border border-[#1e40af] bg-[#1d4ed8] shadow-2xs shrink-0 hidden sm:block"
+                className="w-8 h-8 rounded-xl object-cover border border-[#1e40af]/40 dark:border-[#38bdf8]/40 bg-[#1d4ed8] shadow-2xs shrink-0"
               />
               <div className="min-w-0">
-                <h1 className="text-xs sm:text-sm font-extrabold text-slate-950 leading-tight truncate">
+                <h1 className="text-xs sm:text-sm font-extrabold text-slate-950 dark:text-white leading-tight truncate">
                   {pageTitle}
                 </h1>
-                <div className="text-[10px] text-[#1d4ed8] font-medium hidden sm:block truncate">
-                  {user?.company?.name ? `${user.company.name} — ` : ''}Vehicles Management System
+                <div className="text-[10px] text-[#0284c7] dark:text-[#38bdf8] font-semibold truncate">
+                  {user?.company?.name ? `${user.company.name} · ` : ''}এক অ্যাপে পুরো পরিবহন
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right: Dhaka Clock, Assigned Counter */}
+          {/* Right: Advisor View Badge, Dhaka Clock, Assigned Counter, Theme Toggle */}
           <div className="flex items-center gap-1.5 shrink-0 max-w-full">
+            {isAdvisor && (
+              <div className="hidden md:flex items-center gap-1 px-2.5 py-1 vms-bevel-btn rounded-xl text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#38bdf8]">
+                <Eye className="w-3 h-3 shrink-0" />
+                <span>ভিউ-ওনলি (এ্যাডভাইজার)</span>
+              </div>
+            )}
 
             {/* Asia/Dhaka Live Clock */}
-            <div className="hidden xl:flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] border border-[#bfdbfe] rounded-lg text-[11px] font-bold text-[#1e3a8a] tabular-nums">
-              <Clock className="w-3 h-3 text-[#1d4ed8]" />
+            <div className="hidden xl:flex items-center gap-1 px-2.5 py-1.5 vms-bevel-btn rounded-xl text-[11px] font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+              <Clock className="w-3 h-3 text-[#0ea5e9] dark:text-[#38bdf8]" />
               <span>ঢাকা: {dhakaTime}</span>
             </div>
 
             {/* Current Counter Badge with Seat Color */}
             {user?.counterName && (
-              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 bg-[#eff6ff] border border-[#bfdbfe] rounded-lg text-[11px] font-bold text-slate-900">
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 vms-bevel-btn rounded-xl text-[11px] font-bold text-slate-900 dark:text-slate-100">
                 <span
                   className="w-3 h-3 rounded-full shadow-2xs ring-1 ring-black/15 shrink-0"
                   style={{ backgroundColor: user.counterColor || '#1d4ed8' }}
                   title={`সিট কালার: ${user.counterColor}`}
                 />
                 <span className="truncate max-w-[130px]">{user.counterName}</span>
-                <span className="text-[10px] text-[#1d4ed8] font-mono">({user.counterCode})</span>
+                <span className="text-[10px] text-[#0284c7] dark:text-[#38bdf8] font-mono">
+                  ({user.counterCode})
+                </span>
               </div>
             )}
+
+            {/* Light / Dark Mode Toggle Button (Data Code Account Pro style) */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'লাইট মোড চালু করুন' : 'ডার্ক মোড চালু করুন'}
+              title={isDark ? 'লাইট মোড' : 'ডার্ক মোড'}
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl vms-bevel-btn transition-all cursor-pointer shrink-0"
+            >
+              {isDark ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-[#4338ca]" />
+              )}
+            </button>
           </div>
         </div>
       </header>

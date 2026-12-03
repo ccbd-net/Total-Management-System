@@ -34,8 +34,11 @@ interface AuthContextType {
   isCompanyAdmin: boolean;
   isMasterAdmin: boolean;
   isModerator: boolean;
+  isManager1Only: boolean;
+  isAdvisor: boolean;
   isBookingPoint: boolean;
   isMasterBookingCounter: boolean;
+  isCoordinator: boolean;
   isFuelManager: boolean;
   isChecker: boolean;
   canManageFuel: boolean;
@@ -178,14 +181,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const isCompanyMasterAdmin = isCompanyManager;
   const isCompanyAdmin = isCompanyManager;
+  const isManager1Only = Boolean(
+    user?.companyId &&
+      (user?.role === 'manager_1' ||
+        user?.role === 'master_admin' ||
+        user?.role === 'company_admin')
+  );
+  const isAdvisor = user?.role === 'advisor';
   const isMasterAdmin = isSystemDeveloper || isCompanyManager;
   const isModerator = isMasterAdmin;
   const isBookingPoint = user?.role === 'booking_point';
   const isMasterBookingCounter = user?.role === 'booking_point' && user?.counterType === 'master_booking';
+  const isCoordinator = user?.role === 'coordinator' || user?.role === 'down_counter_head';
   const isFuelManager = user?.role === 'fuel_manager';
   const isChecker = user?.role === 'checker';
   const canManageFuel = isModerator || isFuelManager;
-  const canManageTrips = isMasterAdmin || Boolean(isMasterBookingCounter);
+  const canManageTrips = isMasterAdmin || isCoordinator;
 
   return (
     <AuthContext.Provider
@@ -203,8 +214,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isCompanyAdmin,
         isMasterAdmin,
         isModerator,
+        isManager1Only,
+        isAdvisor,
         isBookingPoint,
         isMasterBookingCounter: Boolean(isMasterBookingCounter),
+        isCoordinator,
         isFuelManager,
         isChecker,
         canManageFuel,

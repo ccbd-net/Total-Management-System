@@ -30,6 +30,13 @@ export function getTodayDhakaDate(): string {
   return dhakaTime.toISOString().split('T')[0];
 }
 
+export function getTomorrowDhakaDate(): string {
+  const now = new Date();
+  // Dhaka is UTC+6 + 1 day
+  const tomorrowDhaka = new Date(now.getTime() + (6 + 24) * 3600 * 1000);
+  return tomorrowDhaka.toISOString().split('T')[0];
+}
+
 /**
  * Formats any YYYY-MM-DD, DD-MM-YYYY, or ISO string as dd-mm-yyyy (Asia/Dhaka for ISO timestamps)
  */

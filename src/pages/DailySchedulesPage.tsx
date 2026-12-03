@@ -19,6 +19,7 @@ import {
   stripRouteNumberPrefix,
   getDownTripProximityRankMap,
   getRouteShadeStyle,
+  getProximityMarkingStyle,
   countTransportTrips,
   roundTripUnits,
 } from '../utils/routeSort.ts';
@@ -64,7 +65,8 @@ import {
 export const DailySchedulesPage: React.FC<{
   onSelectTripForBooking?: (tripId: string, direction?: 'UP' | 'DOWN') => void;
 }> = ({ onSelectTripForBooking }) => {
-  const { user, isMasterAdmin, isModerator, canManageTrips } = useAuth();
+  const { user, isMasterAdmin, isModerator, isAdvisor, canManageTrips } = useAuth();
+  const canBookSeats = !isAdvisor;
 
   // Filter States
   const [dateMode, setDateMode] = useState<'single' | 'range'>('single');
@@ -205,6 +207,7 @@ export const DailySchedulesPage: React.FC<{
   };
 
   const handleOpenReturnModal = (trip: Schedule) => {
+    if (!canManageTrips) return;
     setReturnModalTrip(trip);
     let defaultReturnDate = trip.date || getTodayDhakaDate();
     if (trip.isNightHold) {
@@ -235,7 +238,7 @@ export const DailySchedulesPage: React.FC<{
     const defaultRoute = matchingNumberRoute || activeDownRoutes[0] || routesList.find((r) => r.status === 'active');
 
     setReturnRouteId(defaultRoute?.id || '');
-    setReturnFare(defaultRoute?.baseFare || trip.fare || 550);
+    setReturnFare(0);
     setActionSuccessMsg('');
   };
 
@@ -744,24 +747,9 @@ export const DailySchedulesPage: React.FC<{
               {sortedDownTrips.map((s, idx) => {
                 const fares = getScheduleFares(s);
                 const rank = downProximityMap.get(s.id);
-                const rowBg =
-                  rank === 1
-                    ? '#fef2f2'
-                    : rank === 2
-                    ? '#fff7ed'
-                    : rank === 3
-                    ? '#fffbeb'
-                    : idx % 2 === 1
-                    ? '#f8fafc'
-                    : '#ffffff';
-                const rowFg =
-                  rank === 1
-                    ? '#dc2626'
-                    : rank === 2
-                    ? '#ea580c'
-                    : rank === 3
-                    ? '#d97706'
-                    : '#15803d';
+                const proxStyle = rank ? getProximityMarkingStyle(rank as 1 | 2 | 3) : null;
+                const rowBg = idx % 2 === 1 ? '#f8fafc' : '#ffffff';
+                const rowFg = '#0f172a';
                 return (
                   <tr key={s.id} style={{ backgroundColor: rowBg, color: rowFg }}>
                     <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: rowFg }}>
@@ -773,7 +761,22 @@ export const DailySchedulesPage: React.FC<{
                     <td style={{ ...cellStyle, fontWeight: 800, color: rowFg }}>{s.tripNo}</td>
                     <td style={{ ...cellStyle, textAlign: 'center', fontWeight: 700, color: rowFg }}>
                       {formatTime12Hour(s.departureTime)}
-                      {rank ? ` (#${toBengaliDigits(rank)})` : ''}
+                      {rank && proxStyle ? (
+                        <span
+                          style={{
+                            marginLeft: '4px',
+                            padding: '1px 4px',
+                            borderRadius: '3px',
+                            background: proxStyle.badgeBackground,
+                            color: proxStyle.badgeTextColor,
+                            border: `1px solid ${proxStyle.borderColor}`,
+                            fontSize: '9px',
+                            fontWeight: 800,
+                          }}
+                        >
+                          #{toBengaliDigits(rank)}
+                        </span>
+                      ) : null}
                     </td>
                     <td style={{ ...cellStyle, fontWeight: 700, color: rowFg }}>{s.vehicleRegNo}</td>
                     <td style={{ ...cellStyle, color: rowFg }}>{s.vehicleOwnerName || 'সাধারণ'}</td>
@@ -944,7 +947,7 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setShowForwardModal(true)}
-                className="px-2.5 py-1 bg-[#1e40af] hover:bg-white/15 text-white border border-white/25 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                className="px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white border border-[#0ea5e9]/40 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
                 title="গতকালের আপ ট্রিপ আজকের বা নির্ধারিত তারিখে ফরোয়ার্ড করুন"
               >
                 <Forward className="w-3.5 h-3.5" />
@@ -955,7 +958,7 @@ export const DailySchedulesPage: React.FC<{
             <button
               type="button"
               onClick={fetchSchedules}
-              className="p-1.5 bg-[#1e40af] hover:bg-white/15 text-white border border-white/25 rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] text-white border border-[#3b82f6]/40 rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -964,26 +967,26 @@ export const DailySchedulesPage: React.FC<{
             <button
               type="button"
               onClick={() => downloadDailyTripsPDF(schedules, dateMode === 'single' ? date : `${startDate}_to_${endDate}`)}
-              className="px-2.5 py-1 bg-[#1e40af] hover:bg-white/15 text-white rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs border border-white/25"
+              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs border border-rose-500"
               title="শুধু ডাটা টেবিল পিডিএফ ডাউনলোড"
             >
-              <Download className="w-3.5 h-3.5 text-[#93c5fd]" />
+              <Download className="w-3.5 h-3.5" />
               <span>PDF</span>
             </button>
 
             <button
               type="button"
               onClick={handleExportCSV}
-              className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>CSV</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowWhatsAppModal(true)}
-              className="px-2.5 py-1 bg-[#1e40af] hover:bg-white/15 text-white border border-white/25 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
               title="মালিকদের মোবাইলে হোয়াটসঅ্যাপে হিসাব পাঠান"
             >
               <MessageCircle className="w-3.5 h-3.5" />
@@ -993,17 +996,17 @@ export const DailySchedulesPage: React.FC<{
             <button
               type="button"
               onClick={handlePrint}
-              className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
               title="শুধু টেবিল প্রিন্ট"
             >
-              <Printer className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <Printer className="w-3.5 h-3.5" />
               <span>প্রিন্ট</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
-              className="px-2.5 py-1 bg-[#1e3a8a] hover:bg-white/15 text-white border border-white/25 rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 bg-[#1e3a8a] hover:bg-[#172554] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>প্রিভিউ</span>
@@ -1021,14 +1024,12 @@ export const DailySchedulesPage: React.FC<{
               <Filter className="w-3.5 h-3.5 text-[#1d4ed8]" />
               তারিখের ফিল্টার:
             </span>
-            <div className="flex bg-[#f8fafc] p-1 rounded-xl text-xs font-bold border border-slate-200">
+            <div className="flex vms-tab-group p-1 rounded-xl text-xs font-bold gap-1">
               <button
                 type="button"
                 onClick={() => setDateMode('single')}
                 className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  dateMode === 'single'
-                    ? 'bg-[#1d4ed8] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                  dateMode === 'single' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 একক তারিখ
@@ -1037,9 +1038,7 @@ export const DailySchedulesPage: React.FC<{
                 type="button"
                 onClick={() => setDateMode('range')}
                 className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                  dateMode === 'range'
-                    ? 'bg-[#1d4ed8] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                  dateMode === 'range' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 তারিখ টু তারিখ (রেঞ্জ)
@@ -1048,14 +1047,12 @@ export const DailySchedulesPage: React.FC<{
           </div>
 
           {/* Direction Filter Tabs */}
-          <div className="flex bg-[#f8fafc] p-1 rounded-xl text-xs font-bold border border-slate-200">
+          <div className="flex flex-wrap vms-tab-group p-1 rounded-xl text-xs font-bold gap-1">
             <button
               type="button"
               onClick={() => setDirectionTab('ALL')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                directionTab === 'ALL'
-                  ? 'bg-[#1e3a8a] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                directionTab === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               উভয় দিক (ALL)
@@ -1064,9 +1061,7 @@ export const DailySchedulesPage: React.FC<{
               type="button"
               onClick={() => setDirectionTab('UP')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                directionTab === 'UP'
-                  ? 'bg-[#1d4ed8] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                directionTab === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               আপ ট্রিপ
@@ -1075,9 +1070,7 @@ export const DailySchedulesPage: React.FC<{
               type="button"
               onClick={() => setDirectionTab('DOWN')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                directionTab === 'DOWN'
-                  ? 'bg-[#1d4ed8] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                directionTab === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               ডাউন ট্রিপ
@@ -1086,20 +1079,12 @@ export const DailySchedulesPage: React.FC<{
               type="button"
               onClick={() => setDirectionTab('PENDING_RETURN')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                directionTab === 'PENDING_RETURN'
-                  ? 'bg-[#1e3a8a] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                directionTab === 'PENDING_RETURN' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               <span>ফিরতি বাকি</span>
               {pendingReturnTrips.length > 0 && (
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                    directionTab === 'PENDING_RETURN'
-                      ? 'bg-white/15 text-white'
-                      : 'bg-[#eff6ff] text-[#1e3a8a] border border-[#bfdbfe]'
-                  }`}
-                >
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white">
                   {toBengaliDigits(pendingReturnTrips.length)}
                 </span>
               )}
@@ -1342,13 +1327,19 @@ export const DailySchedulesPage: React.FC<{
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenReturnModal(trip)}
-                        className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none px-1 py-0.5 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer underline-offset-2 hover:underline"
-                      >
-                        <span>➔ ফিরতি ট্রিপ</span>
-                      </button>
+                      {canManageTrips ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReturnModal(trip)}
+                          className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none px-1 py-0.5 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer underline-offset-2 hover:underline"
+                        >
+                          <span>➔ ফিরতি ট্রিপ</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          সমন্বয়ক/ম্যানেজার
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1368,14 +1359,12 @@ export const DailySchedulesPage: React.FC<{
         </h3>
 
         {/* View Toggle */}
-        <div className="flex flex-wrap items-center gap-1 bg-[#f8fafc] p-1 rounded-xl border border-slate-200 text-xs font-bold">
+        <div className="flex flex-wrap items-center gap-1 vms-tab-group p-1 rounded-xl text-xs font-bold">
           <button
             type="button"
             onClick={() => setDisplayMode('excel')}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-              displayMode === 'excel'
-                ? 'bg-[#1d4ed8] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+              displayMode === 'excel' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1385,9 +1374,7 @@ export const DailySchedulesPage: React.FC<{
             type="button"
             onClick={() => setDisplayMode('weekly')}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-              displayMode === 'weekly'
-                ? 'bg-[#1d4ed8] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+              displayMode === 'weekly' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <CalendarDays className="w-3.5 h-3.5" />
@@ -1397,9 +1384,7 @@ export const DailySchedulesPage: React.FC<{
             type="button"
             onClick={() => setDisplayMode('cards')}
             className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-              displayMode === 'cards'
-                ? 'bg-[#1d4ed8] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+              displayMode === 'cards' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -1419,7 +1404,7 @@ export const DailySchedulesPage: React.FC<{
           canManageTrips={canManageTrips}
           loading={loading}
           onReassignTrip={handleReassignTrip}
-          onSelectTripForBooking={onSelectTripForBooking}
+          onSelectTripForBooking={canBookSeats ? onSelectTripForBooking : undefined}
         />
       ) : displayMode === 'excel' ? (
         <div className="space-y-8">
@@ -1559,13 +1544,19 @@ export const DailySchedulesPage: React.FC<{
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
                                 {sch.direction === 'UP' && !sch.returnTripCreated && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenReturnModal(sch)}
-                                    className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-extrabold cursor-pointer inline-flex items-center gap-1 hover:underline"
-                                  >
-                                    <span>➔ ফিরতি ট্রিপ</span>
-                                  </button>
+                                  canManageTrips ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenReturnModal(sch)}
+                                      className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-extrabold cursor-pointer inline-flex items-center gap-1 hover:underline"
+                                    >
+                                      <span>➔ ফিরতি ট্রিপ</span>
+                                    </button>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#f8fafc] text-slate-600 border border-slate-200">
+                                      ফিরতি বাকি
+                                    </span>
+                                  )
                                 )}
                                 {sch.direction === 'UP' && sch.returnTripCreated && (
                                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] inline-flex items-center gap-1">
@@ -1587,16 +1578,18 @@ export const DailySchedulesPage: React.FC<{
                               </td>
                               <td className="py-2.5 px-2.5 text-right">
                                 <div className="flex items-center justify-end gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
-                                    }}
-                                    className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
-                                  >
-                                    <Armchair className="w-3 h-3" />
-                                    <span>বুকিং</span>
-                                  </button>
+                                  {canBookSeats && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
+                                      }}
+                                      className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                    >
+                                      <Armchair className="w-3 h-3" />
+                                      <span>বুকিং</span>
+                                    </button>
+                                  )}
                                   {canManageTrips && (
                                     <>
                                       <button
@@ -1744,17 +1737,15 @@ export const DailySchedulesPage: React.FC<{
                                 const percent = effectiveCap > 0 ? Math.round((booked / effectiveCap) * 100) : 0;
                                 const fares = getScheduleFares(sch);
                                 const proximityRank = downProximityMap.get(sch.id);
-                                const rowClass =
-                                  proximityRank === 1
-                                    ? 'bg-[#fef2f2] text-[#dc2626] font-bold hover:bg-[#fee2e2]'
-                                    : proximityRank === 2
-                                    ? 'bg-[#fff7ed] text-[#ea580c] font-bold hover:bg-[#ffedd5]'
-                                    : proximityRank === 3
-                                    ? 'bg-[#fffbeb] text-[#d97706] font-bold hover:bg-[#fef3c7]'
-                                    : 'odd:bg-white even:bg-[#f1f5f9] text-[#15803d] hover:bg-[#f0fdf4]';
+                                const proximityStyle = proximityRank
+                                  ? getProximityMarkingStyle(proximityRank as 1 | 2 | 3)
+                                  : null;
 
                                 return (
-                                  <tr key={sch.id} className={`transition-colors ${rowClass}`}>
+                                  <tr
+                                    key={sch.id}
+                                    className="odd:bg-white even:bg-[#f1f5f9] text-slate-950 hover:bg-[#eff6ff] transition-colors"
+                                  >
                                     <td className="py-2.5 px-2.5 border-r border-slate-200 text-center font-mono font-bold">
                                       {toBengaliDigits(idx + 1)}
                                     </td>
@@ -1779,11 +1770,18 @@ export const DailySchedulesPage: React.FC<{
                                       {sch.tripNo}
                                     </td>
                                     <td className="py-2.5 px-2.5 border-r border-slate-200">
-                                      <span className="font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-current/20 font-mono whitespace-nowrap">
+                                      <span className="font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 font-mono whitespace-nowrap">
                                         {formatTime12Hour(sch.departureTime)}
                                       </span>
-                                      {proximityRank && (
-                                        <span className="text-[10px] font-extrabold block mt-0.5">
+                                      {proximityRank && proximityStyle && (
+                                        <span
+                                          className="inline-block mt-1 px-1.5 py-0.5 rounded border text-[10px] font-extrabold"
+                                          style={{
+                                            background: proximityStyle.badgeBackground,
+                                            color: proximityStyle.badgeTextColor,
+                                            borderColor: proximityStyle.borderColor,
+                                          }}
+                                        >
                                           আসন্ন #{toBengaliDigits(proximityRank)}
                                         </span>
                                       )}
@@ -1840,16 +1838,18 @@ export const DailySchedulesPage: React.FC<{
                                     </td>
                                     <td className="py-2.5 px-2.5 text-right">
                                       <div className="flex items-center justify-end gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
-                                          }}
-                                          className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
-                                        >
-                                          <Armchair className="w-3 h-3" />
-                                          <span>বুকিং</span>
-                                        </button>
+                                        {canBookSeats && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
+                                            }}
+                                            className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                          >
+                                            <Armchair className="w-3 h-3" />
+                                            <span>বুকিং</span>
+                                          </button>
+                                        )}
                                         {canManageTrips && (
                                           <>
                                             <button
@@ -2018,13 +2018,15 @@ export const DailySchedulesPage: React.FC<{
                           <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1e3a8a]">
                             <span>ফিরতি বাকি (ঢাকায় আসা)</span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenReturnModal(sch)}
-                            className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-black cursor-pointer flex items-center gap-1 transition-colors hover:underline"
-                          >
-                            <span>➔ ফিরতি ট্রিপ</span>
-                          </button>
+                          {canManageTrips && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReturnModal(sch)}
+                              className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-black cursor-pointer flex items-center gap-1 transition-colors hover:underline"
+                            >
+                              <span>➔ ফিরতি ট্রিপ</span>
+                            </button>
+                          )}
                         </div>
                       )}
 
@@ -2093,18 +2095,24 @@ export const DailySchedulesPage: React.FC<{
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (onSelectTripForBooking) {
-                          onSelectTripForBooking(sch.id, sch.direction);
-                        }
-                      }}
-                      className="flex-1 py-2 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <Armchair className="w-3.5 h-3.5" />
-                      <span>সিট বুকিং</span>
-                    </button>
+                    {canBookSeats ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onSelectTripForBooking) {
+                            onSelectTripForBooking(sch.id, sch.direction);
+                          }
+                        }}
+                        className="flex-1 py-2 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Armchair className="w-3.5 h-3.5" />
+                        <span>সিট বুকিং</span>
+                      </button>
+                    ) : (
+                      <span className="flex-1 text-center py-1.5 px-3 bg-[#f8fafc] border border-slate-200 rounded-xl text-[11px] font-bold text-slate-600">
+                        ভিউ-ওনলি মোড
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -2146,12 +2154,7 @@ export const DailySchedulesPage: React.FC<{
                     <select
                       value={returnRouteId}
                       onChange={(e) => {
-                        const nextId = e.target.value;
-                        setReturnRouteId(nextId);
-                        const chosen = routesList.find((r) => r.id === nextId);
-                        if (chosen?.baseFare) {
-                          setReturnFare(chosen.baseFare);
-                        }
+                        setReturnRouteId(e.target.value);
                       }}
                       className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                       required
@@ -2163,7 +2166,7 @@ export const DailySchedulesPage: React.FC<{
                             .filter((r) => r.status === 'active' && r.direction === 'DOWN')
                             .map((r) => (
                               <option key={r.id} value={r.id}>
-                                {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{stripRouteNumberPrefix(r.name)} {r.baseFare ? `(৳${toBengaliDigits(r.baseFare)})` : ''}
+                                {r.routeNumber ? `${toBengaliDigits(r.routeNumber)} নং রুট — ` : ''}{stripRouteNumberPrefix(r.name)} {r.baseFare ? `(গাড়ি ভাড়া: ৳${toBengaliDigits(r.baseFare)})` : ''}
                               </option>
                             ))}
                         </optgroup>

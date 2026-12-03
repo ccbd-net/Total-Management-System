@@ -28,7 +28,9 @@ export type UserRole =
   | 'manager_1'
   | 'manager_2'
   | 'manager_3'
+  | 'advisor'
   | 'booking_point'
+  | 'coordinator'
   | 'down_counter_head'
   | 'fuel_manager'
   | 'checker'
@@ -314,33 +316,56 @@ export interface SystemSettings {
   brandLogoUpdatedAt?: string;
 }
 
+export interface AnalyticsVehicleRow {
+  vehicleId?: string;
+  regNo: string;
+  upTripCount: number;
+  downTripCount: number;
+  totalTrips: number;
+  routes: string[];
+  routesText: string;
+  isNightHold?: boolean;
+  vehicleRent: number;
+  upCollection: number;
+  downCollection: number;
+  seatCollection?: number;
+  cargoCollection?: number;
+  total: number;
+}
+
+export interface AnalyticsCounterRow {
+  counterId?: string;
+  counterName: string;
+  counterCode: string;
+  tripDirection?: 'UP' | 'DOWN';
+  seatColor: string;
+  seatsSold: number;
+  seatRevenue?: number;
+  cargoRevenue?: number;
+  totalRevenue: number;
+}
+
 export interface AnalyticsSummary {
+  period?: 'last' | 'date' | 'month';
+  effectiveDate?: string;
+  effectiveMonth?: string;
   totalBookings: number;
   seatsSold: number;
   ticketSales: number;
   activeTrips: number;
+  totalVehicleRent?: number;
+  upVehicleRent?: number;
+  downVehicleRent?: number;
+  totalVehicles?: number;
+  nightHoldTrips?: number;
+  availableVehicles?: number;
+  nightHoldVehicleIds?: string[];
   totalSeatCollections?: number;
   totalCargoCollections?: number;
   totalCollections: number;
   unreconciledTrips: number;
-  vehicleWiseCollections: Array<{
-    regNo: string;
-    upCollection: number;
-    downCollection: number;
-    seatCollection?: number;
-    cargoCollection?: number;
-    total: number;
-  }>;
-  counterWiseSales: Array<{
-    counterId?: string;
-    counterName: string;
-    counterCode: string;
-    seatColor: string;
-    seatsSold: number;
-    seatRevenue?: number;
-    cargoRevenue?: number;
-    totalRevenue: number;
-  }>;
+  vehicleWiseCollections: AnalyticsVehicleRow[];
+  counterWiseSales: AnalyticsCounterRow[];
 }
 
 export interface WeeklyTrendDay {
@@ -400,4 +425,113 @@ export interface FuelEntry {
 export interface FuelSettings {
   commonMileage: number;
   fuelPricePerLiter: number;
+}
+
+export interface TripChartRow {
+  id: string;
+  serialNo: number;
+  departureTime: string; // e.g. "04:30 AM"
+  routeId: string;
+}
+
+export interface TripChartSection {
+  id: string;
+  title: string;
+  contactPhone?: string;
+  defaultRouteId?: string;
+  sortOrder: number;
+  rows: TripChartRow[];
+}
+
+export interface TripChartTemplate {
+  companyId: string;
+  updatedAt: string;
+  updatedBy?: string;
+  sections: TripChartSection[];
+}
+
+export interface BulkChartTripEntry {
+  sectionId?: string;
+  sectionTitle?: string;
+  serialNo?: number;
+  departureTime: string;
+  routeId: string;
+  vehicleId: string;
+  driver?: string;
+  supervisor: string;
+}
+
+export interface BulkChartTripResponse {
+  success: boolean;
+  createdSchedules: Schedule[];
+  createdCount: number;
+  skippedDuplicates: Array<{
+    serialNo?: number;
+    sectionTitle?: string;
+    departureTime: string;
+    vehicleRegNo: string;
+    reason: string;
+  }>;
+  errors: Array<{
+    serialNo?: number;
+    sectionTitle?: string;
+    error: string;
+  }>;
+}
+
+export interface TripCustomExpenseItem {
+  id: string;
+  title: string;
+  amount: number;
+}
+
+export interface TripExpenseRecord {
+  id: string;
+  companyId: string;
+  operationalDate: string; // YYYY-MM-DD
+  vehicleId?: string;
+  vehicleRegNo: string;
+  upTripId?: string;
+  downTripId?: string;
+  reconciliationId?: string;
+  tollExpense: number;
+  driverAllowance: number;
+  supervisorAllowance: number;
+  helperAllowance: number;
+  maintenanceExpense: number;
+  customExpenses: TripCustomExpenseItem[];
+  totalOperationalExpense: number;
+  notes?: string;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface CompleteTripCounterBreakdown {
+  counterId: string;
+  counterName: string;
+  counterCode: string;
+  counterColor: string;
+  direction: 'UP' | 'DOWN';
+  ticketCount: number;
+  seatsCount: number;
+  grossSeatFare: number;
+  commissionAmount: number;
+  netSeatFare: number;
+  cargoFare: number;
+  netTotalFare: number;
+}
+
+export interface CompleteTripDetailResponse {
+  success?: boolean;
+  operationalDate: string;
+  vehicleId?: string;
+  vehicleRegNo: string;
+  upTrip?: Schedule;
+  downTrip?: Schedule;
+  upBookings: Booking[];
+  downBookings: Booking[];
+  fuelEntries: FuelEntry[];
+  reconciliation?: Reconciliation;
+  expense?: TripExpenseRecord;
+  counterBreakdown: CompleteTripCounterBreakdown[];
 }

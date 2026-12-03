@@ -206,7 +206,7 @@ export const CountersPage: React.FC = () => {
             <button
               type="button"
               onClick={fetchCounters}
-              className="p-1.5 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -216,7 +216,7 @@ export const CountersPage: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-white/80"
+                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>নতুন কাউন্টার</span>
@@ -250,14 +250,12 @@ export const CountersPage: React.FC = () => {
         </div>
 
         {/* Direction Filter Tabs */}
-        <div className="flex items-center gap-1 bg-[#1e3a8a] p-0.5 rounded-lg text-[11px] font-bold border border-[#1e40af] w-full sm:w-auto shrink-0">
+        <div className="flex items-center gap-1 vms-tab-group p-0.5 rounded-lg text-[11px] font-bold w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={() => setDirectionFilter('ALL')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center ${
-              directionFilter === 'ALL'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              directionFilter === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             সকল ({toBengaliDigits(counters.length)})
@@ -266,9 +264,7 @@ export const CountersPage: React.FC = () => {
             type="button"
             onClick={() => setDirectionFilter('UP')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center ${
-              directionFilter === 'UP'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              directionFilter === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             আপ কাউন্টার
@@ -277,9 +273,7 @@ export const CountersPage: React.FC = () => {
             type="button"
             onClick={() => setDirectionFilter('DOWN')}
             className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center ${
-              directionFilter === 'DOWN'
-                ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+              directionFilter === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
             ডাউন কাউন্টার

@@ -76,7 +76,7 @@ function formatBengaliTime(timeStr?: string): string {
 }
 
 export const FuelManagementPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, canManageFuel } = useAuth();
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
@@ -638,18 +638,20 @@ export const FuelManagementPage: React.FC = () => {
                 fetchFuelData();
               }}
               disabled={refreshing}
-              className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white transition-colors cursor-pointer"
               title="রিফ্রেশ করুন"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
-            <button
-              onClick={handleOpenNewEntryModal}
-              className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] font-extrabold text-[11px] rounded-lg flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <span>ফুয়েল এন্ট্রি</span>
-            </button>
+            {canManageFuel && (
+              <button
+                onClick={handleOpenNewEntryModal}
+                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-extrabold text-[11px] rounded-lg flex items-center gap-1 shadow-2xs transition-colors cursor-pointer border border-[#1e40af]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>ফুয়েল এন্ট্রি</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -694,7 +696,7 @@ export const FuelManagementPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowWhatsAppModal(true)}
-              className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-teal-500"
               title="মালিকদের হোয়াটসঅ্যাপে পাঠান"
             >
               <MessageCircle className="w-3 h-3" />
@@ -703,28 +705,29 @@ export const FuelManagementPage: React.FC = () => {
             <button
               type="button"
               onClick={handlePrint}
-              className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] text-[11px] font-bold rounded-lg flex items-center gap-1 border border-slate-200 transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold rounded-lg flex items-center gap-1 border border-[#1e40af] transition-colors cursor-pointer"
               title="শুধু টেবিল প্রিন্ট করুন"
             >
-              <Printer className="w-3 h-3 text-[#1d4ed8]" />
+              <Printer className="w-3 h-3" />
               <span>প্রিন্ট</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadPDF}
-              className="px-2.5 py-1 bg-[#1e3a8a] hover:bg-[#1e40af] text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
+              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-rose-500"
               title="শুধু টেবিল পিডিএফ ডাউনলোড"
             >
-              <Download className="w-3 h-3 text-[#93c5fd]" />
+              <Download className="w-3 h-3" />
               <span>PDF</span>
             </button>
             <button
               type="button"
               onClick={handleShare}
-              className="p-1.5 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] rounded-lg border border-slate-200 transition-colors cursor-pointer"
+              className="px-2 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg border border-emerald-500 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-bold"
               title="শেয়ার"
             >
               <Share2 className="w-3 h-3" />
+              <span className="hidden sm:inline">শেয়ার</span>
             </button>
           </div>
         </div>
@@ -755,8 +758,9 @@ export const FuelManagementPage: React.FC = () => {
                 step="0.1"
                 min="1"
                 value={tempMileage}
+                disabled={!canManageFuel}
                 onChange={(e) => setTempMileage(parseFloat(e.target.value) || 0)}
-                className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8]"
+                className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-70"
               />
             </div>
 
@@ -769,23 +773,26 @@ export const FuelManagementPage: React.FC = () => {
                 step="0.1"
                 min="1"
                 value={tempFuelPrice}
+                disabled={!canManageFuel}
                 onChange={(e) => setTempFuelPrice(parseFloat(e.target.value) || 0)}
-                className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8]"
+                className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-70"
               />
             </div>
 
-            <button
-              onClick={handleSaveSettings}
-              disabled={settingsSaving}
-              className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-[11px] rounded-lg shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              {settingsSaving ? (
-                <RefreshCw className="w-3 h-3 animate-spin" />
-              ) : (
-                <Save className="w-3 h-3" />
-              )}
-              <span>সংরক্ষণ</span>
-            </button>
+            {canManageFuel && (
+              <button
+                onClick={handleSaveSettings}
+                disabled={settingsSaving}
+                className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-[11px] rounded-lg shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+              >
+                {settingsSaving ? (
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Save className="w-3 h-3" />
+                )}
+                <span>সংরক্ষণ</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -850,13 +857,19 @@ export const FuelManagementPage: React.FC = () => {
                       </span>
                     </td>
                     <td className="p-2.5 text-center">
-                      <button
-                        onClick={() => handleOpenFuelModalForPendingTrip(trip)}
-                        className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-xs rounded-lg shadow-xs flex items-center gap-1 mx-auto transition-colors cursor-pointer"
-                      >
-                        <Fuel className="w-3.5 h-3.5" />
-                        <span>লিটার দিন</span>
-                      </button>
+                      {canManageFuel ? (
+                        <button
+                          onClick={() => handleOpenFuelModalForPendingTrip(trip)}
+                          className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-xs rounded-lg shadow-xs flex items-center gap-1 mx-auto transition-colors cursor-pointer"
+                        >
+                          <Fuel className="w-3.5 h-3.5" />
+                          <span>লিটার দিন</span>
+                        </button>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-[#f8fafc] border border-slate-200 text-[10px] font-semibold text-slate-600">
+                          ভিউ-ওনলি
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -923,18 +936,18 @@ export const FuelManagementPage: React.FC = () => {
                   const diff = entry.fuelDifference;
                   const diffColor =
                     diff > 0
-                      ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                      ? 'bg-[#fef5df] text-[#7c3f06] border-[#f4bf5e]'
                       : diff < 0
-                      ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
-                      : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]';
+                      ? 'bg-[#effbe0] text-[#365314] border-[#a3d977]'
+                      : 'bg-[#e2faf4] text-[#0f594d] border-[#5dd3b8]';
                   const diffText = diff > 0 ? `+${diff}` : `${diff}`;
                   const costs = getFuelEntryCosts(entry);
                   const costDiffColor =
                     costs.costDiff < 0
-                      ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                      ? 'bg-[#fef5df] text-[#7c3f06] border-[#f4bf5e]'
                       : costs.costDiff > 0
-                      ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
-                      : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]';
+                      ? 'bg-[#effbe0] text-[#365314] border-[#a3d977]'
+                      : 'bg-[#e2faf4] text-[#0f594d] border-[#5dd3b8]';
                   const vehOwner = ownerMapByReg.get(normalizeRegNo(entry.vehicleRegNo));
                   const ownerWaUrl = vehOwner?.ownerPhone
                     ? buildWhatsAppUrl(
@@ -1030,20 +1043,24 @@ export const FuelManagementPage: React.FC = () => {
                               <MessageCircle className="w-3.5 h-3.5" />
                             </a>
                           )}
-                          <button
-                            onClick={() => handleEditEntry(entry)}
-                            className="p-1 text-slate-600 hover:text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
-                            title="সম্পাদনা করুন"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteEntry(entry.id, entry.vehicleRegNo)}
-                            className="p-1 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                            title="মুছে ফেলুন"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canManageFuel && (
+                            <>
+                              <button
+                                onClick={() => handleEditEntry(entry)}
+                                className="p-1 text-slate-600 hover:text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
+                                title="সম্পাদনা করুন"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleDeleteEntry(entry.id, entry.vehicleRegNo)}
+                                className="p-1 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                                title="মুছে ফেলুন"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1324,10 +1341,10 @@ export const FuelManagementPage: React.FC = () => {
                     <span
                       className={`inline-block px-2 py-0.5 rounded-md text-xs font-mono font-bold border ${
                         computedCostDifference < 0
-                          ? 'bg-[#fef2f2] text-[#dc2626] border-[#fecaca]'
+                          ? 'bg-[#fef5df] text-[#7c3f06] border-[#f4bf5e]'
                           : computedCostDifference > 0
-                          ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
-                          : 'bg-[#eff6ff] text-[#1d4ed8] border-[#bfdbfe]'
+                          ? 'bg-[#effbe0] text-[#365314] border-[#a3d977]'
+                          : 'bg-[#e2faf4] text-[#0f594d] border-[#5dd3b8]'
                       }`}
                     >
                       {formatSignedFuelCostDiff(computedCostDifference)}
