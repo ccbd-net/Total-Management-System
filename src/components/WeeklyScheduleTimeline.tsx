@@ -10,6 +10,7 @@ import {
 import { DigitalClockPicker } from './DigitalClockPicker.tsx';
 import { DateInput } from './DateInput.tsx';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
+import { sortVehiclesAscending, sortSupervisorsBengali } from '../utils/sortUtils.ts';
 import {
   ChevronLeft,
   ChevronRight,
@@ -545,7 +546,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                     className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     required
                   >
-                    {vehicles.map((v) => (
+                    {sortVehiclesAscending(vehicles).map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.regNo} ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} সিট · {v.ownerName || 'সাধারণ'})
                       </option>
@@ -572,7 +573,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                       className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     >
                       <option value="">সুপারভাইজার নির্বাচন করুন</option>
-                      {supervisorsList.map((sup) => (
+                      {sortSupervisorsBengali(supervisorsList).map((sup) => (
                         <option key={sup.id} value={sup.name}>
                           {sup.name}
                         </option>

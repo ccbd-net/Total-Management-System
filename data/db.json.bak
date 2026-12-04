@@ -110,5 +110,6 @@
   "companySettings": {},
   "fuelSettings": {},
   "tripChartTemplates": {},
+  "savedTripCharts": {},
   "tripExpenses": {}
 }

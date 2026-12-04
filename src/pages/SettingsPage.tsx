@@ -3,7 +3,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
 import { browserDb } from '../services/browserDb.ts';
 import { useDataSync } from '../hooks/useDataSync.ts';
-import { toBengaliDigits, formatBengaliDateTime } from '../utils/formatters.ts';
+import { toBengaliDigits, formatBengaliDate, formatBengaliDateTime } from '../utils/formatters.ts';
 import type { SystemSettings } from '../types/index.ts';
 import {
   Settings,
@@ -30,7 +30,9 @@ import {
   Copy,
   Check,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
+import { PurgeTripsModal } from '../components/PurgeTripsModal.tsx';
 import {
   useBrandLogoUrl,
   getCurrentBrandVersion,
@@ -70,6 +72,7 @@ export const SettingsPage: React.FC = () => {
     recordsCount: number;
   } | null>(null);
   const [restoringBackup, setRestoringBackup] = useState<boolean>(false);
+  const [showPurgeTripsModal, setShowPurgeTripsModal] = useState<boolean>(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   // Own Credentials (Email, Login ID, Password & Optional PIN) Update State
@@ -1494,9 +1497,34 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </>
             )}
+
+            {!isSystemDeveloper && (
+              <button
+                type="button"
+                onClick={() => setShowPurgeTripsModal(true)}
+                className="sm:col-span-2 min-h-[44px] px-4 py-2.5 bg-[#be123c] hover:bg-[#9f1239] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>তারিখ অনুযায়ী পুরনো আপ ও ডাউন ট্রিপ মুছুন</span>
+              </button>
+            )}
           </div>
           </div>
         </div>
+      )}
+
+      {!isSystemDeveloper && (
+        <PurgeTripsModal
+          isOpen={showPurgeTripsModal}
+          initialCutoffDate="2026-12-03"
+          onClose={() => setShowPurgeTripsModal(false)}
+          onPurged={async (summary) => {
+            await loadLocalStats();
+            setSuccessMsg(
+              `${formatBengaliDate(summary.cutoffDate)} পর্যন্ত মোট ${toBengaliDigits(summary.deletedSchedules)}টি ট্রিপ (আপ: ${toBengaliDigits(summary.upTrips)}, ডাউন: ${toBengaliDigits(summary.downTrips)}) ও ${toBengaliDigits(summary.bookings)}টি বুকিং মুছে ফেলা হয়েছে। পরবর্তী ${toBengaliDigits(summary.preservedAfterCount)}টি ট্রিপ অক্ষত রয়েছে।`
+            );
+          }}
+        />
       )}
     </div>
   );

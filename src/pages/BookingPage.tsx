@@ -161,7 +161,9 @@ export const BookingPage: React.FC<{
         if (r.upTripId) reconciledTripIds.add(r.upTripId);
         if (r.downTripId) reconciledTripIds.add(r.downTripId);
         if (r.vehicleId) reconciledVehicleIds.add(r.vehicleId);
-        if (r.vehicleRegNo) reconciledVehicleRegs.add(r.vehicleRegNo.trim().toUpperCase());
+        if (r.vehicleRegNo && r.vehicleRegNo.trim() !== 'অনির্ধারিত') {
+          reconciledVehicleRegs.add(r.vehicleRegNo.trim().toUpperCase());
+        }
       });
 
       const exactMatches = (res.schedules || []).filter((s) => {
@@ -169,7 +171,13 @@ export const BookingPage: React.FC<{
         if (s.reconciled) return false;
         if (reconciledTripIds.has(s.id)) return false;
         if (s.vehicleId && reconciledVehicleIds.has(s.vehicleId)) return false;
-        if (s.vehicleRegNo && reconciledVehicleRegs.has(s.vehicleRegNo.trim().toUpperCase())) return false;
+        if (
+          s.vehicleRegNo &&
+          s.vehicleRegNo.trim() !== 'অনির্ধারিত' &&
+          reconciledVehicleRegs.has(s.vehicleRegNo.trim().toUpperCase())
+        ) {
+          return false;
+        }
         return true;
       });
 

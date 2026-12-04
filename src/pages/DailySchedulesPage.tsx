@@ -22,11 +22,15 @@ import {
   getProximityMarkingStyle,
   countTransportTrips,
   roundTripUnits,
+  normalizeSortableDate,
+  compareSchedulesChronological,
 } from '../utils/routeSort.ts';
+import { sortVehiclesAscending, sortSupervisorsBengali } from '../utils/sortUtils.ts';
 import { downloadDailyTripsPDF, printElementById } from '../utils/pdfGenerator.ts';
 import { DigitalClockPicker } from '../components/DigitalClockPicker.tsx';
 import { ForwardUpTripsModal } from '../components/ForwardUpTripsModal.tsx';
 import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
+import { PurgeTripsModal } from '../components/PurgeTripsModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { normalizeRegNo, type OwnerReportSummaryItem } from '../utils/whatsapp.ts';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
@@ -59,12 +63,21 @@ import {
   TrendingUp,
   Forward,
   MessageCircle,
+  AlertTriangle,
   X,
+  ChevronDown,
+  ChevronRight,
+  ArrowUpCircle,
+  ArrowDownCircle,
 } from 'lucide-react';
 
+export type DailySchedulesSubTab = 'all' | 'up' | 'down';
+
 export const DailySchedulesPage: React.FC<{
+  subTab?: DailySchedulesSubTab;
+  onSubTabChange?: (subTab: DailySchedulesSubTab) => void;
   onSelectTripForBooking?: (tripId: string, direction?: 'UP' | 'DOWN') => void;
-}> = ({ onSelectTripForBooking }) => {
+}> = ({ subTab = 'all', onSubTabChange, onSelectTripForBooking }) => {
   const { user, isMasterAdmin, isModerator, isAdvisor, canManageTrips } = useAuth();
   const canBookSeats = !isAdvisor;
 
@@ -74,25 +87,47 @@ export const DailySchedulesPage: React.FC<{
   const [startDate, setStartDate] = useState<string>(getTodayDhakaDate());
   const [endDate, setEndDate] = useState<string>(getTodayDhakaDate());
   const [directionTab, setDirectionTab] = useState<'ALL' | 'PENDING_RETURN' | 'UP' | 'DOWN'>('ALL');
+  const [downViewFilter, setDownViewFilter] = useState<'BOTH' | 'PENDING_ONLY' | 'DOWN_ONLY'>('BOTH');
   const [selectedVehicle, setSelectedVehicle] = useState<string>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [displayMode, setDisplayMode] = useState<'excel' | 'cards' | 'weekly'>('excel');
   const [weekStartDate, setWeekStartDate] = useState<string>(() => getWeekStartSaturday(getTodayDhakaDate()));
+  // Collapsible UP Route Drawers (all hidden/closed by default on 'আপ ট্রিপ শিডিউল')
+  const [expandedUpRoutes, setExpandedUpRoutes] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (subTab === 'up') {
+      setExpandedUpRoutes({});
+    }
+  }, [subTab]);
 
   // Data States
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string>('');
+  const [actionErrorMsg, setActionErrorMsg] = useState<string>('');
+
+  // Single-Trip Delete Confirmation Modal State (avoids blocked window.confirm in iframe/PWA)
+  const [deleteTargetSchedule, setDeleteTargetSchedule] = useState<Schedule | null>(null);
+  const [deleteWithBookings, setDeleteWithBookings] = useState<boolean>(false);
+  const [deletingTrip, setDeletingTrip] = useState<boolean>(false);
+  const [deleteModalError, setDeleteModalError] = useState<string>('');
+
+  // Bulk Date-Cutoff Purge Modal State
+  const [showPurgeModal, setShowPurgeModal] = useState<boolean>(false);
 
   // Edit Schedule Modal State
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
+  const [editVehicleId, setEditVehicleId] = useState<string>('');
+  const [editDriver, setEditDriver] = useState<string>('');
   const [editTime, setEditTime] = useState<string>('07:00 AM');
   const [editRouteId, setEditRouteId] = useState<string>('');
   const [editSupervisor, setEditSupervisor] = useState<string>('');
   const [editSupervisorPhone, setEditSupervisorPhone] = useState<string>('');
   const [editFare, setEditFare] = useState<number>(550);
   const [editReason, setEditReason] = useState<string>('');
+  const [editError, setEditError] = useState<string>('');
 
   // Return Trip (ফিরতি ট্রিপ) Quick Modal State
   const [returnModalTrip, setReturnModalTrip] = useState<Schedule | null>(null);
@@ -124,8 +159,8 @@ export const DailySchedulesPage: React.FC<{
         api.getRoutes(),
         api.getDrivers(),
       ]);
-      setVehicles(vList.vehicles);
-      setSupervisorsList(sRes.supervisors || []);
+      setVehicles(sortVehiclesAscending(vList.vehicles || []));
+      setSupervisorsList(sortSupervisorsBengali(sRes.supervisors || []));
       setRoutesList(sortRoutesByNumber(rRes.routes || []));
       setDriversList(dRes.drivers || []);
     } catch (err) {
@@ -153,7 +188,9 @@ export const DailySchedulesPage: React.FC<{
       if (displayMode !== 'weekly' && dateMode === 'range' && endDate) {
         params.endDate = endDate;
       }
-      if (directionTab === 'UP' || directionTab === 'DOWN') {
+      if (subTab === 'up') {
+        params.direction = 'UP';
+      } else if (subTab === 'all' && (directionTab === 'UP' || directionTab === 'DOWN')) {
         params.direction = directionTab;
       }
       if (selectedVehicle !== 'ALL') {
@@ -171,14 +208,14 @@ export const DailySchedulesPage: React.FC<{
 
   useEffect(() => {
     fetchSchedules();
-  }, [displayMode, weekStartDate, dateMode, date, startDate, endDate, directionTab, selectedVehicle]);
+  }, [subTab, displayMode, weekStartDate, dateMode, date, startDate, endDate, directionTab, selectedVehicle]);
 
   // Real-time synchronization across pages and tabs
   useDataSync(
     useCallback(() => {
       fetchSchedules();
       fetchPrereqs();
-    }, [displayMode, weekStartDate, dateMode, date, startDate, endDate, directionTab, selectedVehicle, fetchPrereqs])
+    }, [subTab, displayMode, weekStartDate, dateMode, date, startDate, endDate, directionTab, selectedVehicle, fetchPrereqs])
   );
 
   // Quick / Drag-and-drop reassignment handler for Weekly Timeline
@@ -202,7 +239,7 @@ export const DailySchedulesPage: React.FC<{
       }
       await fetchSchedules();
     } catch (err: any) {
-      alert(err.message || 'ট্রিপ পুনর্বিন্যাস করতে সমস্যা হয়েছে।');
+      setActionErrorMsg(err.message || 'ট্রিপ পুনর্বিন্যাস করতে সমস্যা হয়েছে।');
     }
   };
 
@@ -252,7 +289,7 @@ export const DailySchedulesPage: React.FC<{
       const res = await api.createSchedule({
         date: returnDate,
         departureTime: returnTime,
-        vehicleId: returnModalTrip.vehicleId,
+        vehicleId: returnModalTrip.vehicleId || '',
         routeId: returnRouteId || undefined,
         direction: 'DOWN',
         supervisor: returnSupervisor || returnModalTrip.supervisor,
@@ -270,7 +307,7 @@ export const DailySchedulesPage: React.FC<{
         onSelectTripForBooking(res.schedule.id, 'DOWN');
       }
     } catch (err: any) {
-      alert(err.message || 'ফিরতি ট্রিপ তৈরিতে সমস্যা হয়েছে।');
+      setActionErrorMsg(err.message || 'ফিরতি ট্রিপ তৈরিতে সমস্যা হয়েছে।');
     } finally {
       setCreatingReturn(false);
     }
@@ -279,21 +316,27 @@ export const DailySchedulesPage: React.FC<{
   // Open Edit Modal
   const handleOpenEdit = (sch: Schedule) => {
     setEditingSchedule(sch);
+    setEditVehicleId(sch.vehicleId || '');
+    setEditDriver(sch.driver || '');
     setEditTime(sch.departureTime || '07:00 AM');
     setEditRouteId(sch.routeId || '');
     setEditSupervisor(sch.supervisor || '');
     setEditSupervisorPhone(sch.supervisorPhone || '');
     setEditFare(sch.fare || 0);
     setEditReason(sch.lastTripUpdateReason || '');
+    setEditError('');
   };
 
   // Save Edit
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSchedule) return;
+    setEditError('');
 
     try {
-      await api.updateSchedule(editingSchedule.id, {
+      const res = await api.updateSchedule(editingSchedule.id, {
+        vehicleId: editVehicleId,
+        driver: editDriver,
         departureTime: editTime,
         routeId: editRouteId || undefined,
         supervisor: editSupervisor,
@@ -301,40 +344,105 @@ export const DailySchedulesPage: React.FC<{
         fare: editFare,
         updateReason: editReason || 'সময়ানুবর্তিতা বা অপারেশনাল কারণে পরিবর্তন',
       });
+      if (res?.schedule) {
+        setActionSuccessMsg(
+          `সফল! ট্রিপ ${res.schedule.tripNo} (${res.schedule.vehicleRegNo}) এর তথ্য আপডেট করা হয়েছে।`
+        );
+      }
       setEditingSchedule(null);
       await fetchSchedules();
     } catch (err: any) {
-      alert(err.message || 'আপডেট ব্যর্থ হয়েছে');
+      setEditError(err.message || 'আপডেট ব্যর্থ হয়েছে');
     }
   };
 
-  // Delete Trip
-  const handleDeleteTrip = async (sch: Schedule) => {
-    if (!window.confirm(`আপনি কি নিশ্চিতভাবে "${sch.tripNo}" (${sch.vehicleRegNo}) ট্রিপটি মুছে ফেলতে চান?`)) {
-      return;
-    }
+  // Open In-App Delete Confirmation Modal
+  const handleDeleteTrip = (sch: Schedule) => {
+    setDeleteTargetSchedule(sch);
+    setDeleteWithBookings((sch.totalBookedSeats || 0) > 0);
+    setDeleteModalError('');
+  };
+
+  const handleConfirmDeleteTrip = async () => {
+    if (!deleteTargetSchedule) return;
+    setDeletingTrip(true);
+    setDeleteModalError('');
+    setActionErrorMsg('');
     try {
-      await api.deleteSchedule(sch.id);
+      const res = await api.deleteSchedule(deleteTargetSchedule.id, deleteWithBookings);
+      setActionSuccessMsg(
+        `ট্রিপ "${deleteTargetSchedule.tripNo}" (${deleteTargetSchedule.vehicleRegNo}) সফলভাবে মুছে ফেলা হয়েছে${res.removedBookingsCount ? ` (সংযুক্ত ${toBengaliDigits(res.removedBookingsCount)}টি বুকিংসহ)` : ''}।`
+      );
+      setDeleteTargetSchedule(null);
       await fetchSchedules();
     } catch (err: any) {
-      alert(err.message || 'ট্রিপ মোছা যায়নি।');
+      setDeleteModalError(err.message || 'ট্রিপ মোছা যায়নি।');
+    } finally {
+      setDeletingTrip(false);
     }
   };
 
-  // Pending Return Trips: All active UP trips where returnTripCreated is not true and not reconciled
-  const pendingReturnTrips = schedules.filter(
-    (s) => s.direction === 'UP' && !s.returnTripCreated && !s.reconciled && s.status !== 'cancelled'
+  // Pending Return Trips: Strictly sorted by Date ASC (yesterday's night-hold first) -> Departure Time ASC (AM to PM)
+  const allPendingReturnTrips = useMemo(
+    () =>
+      schedules
+        .filter(
+          (s) =>
+            s.direction === 'UP' &&
+            !s.returnTripCreated &&
+            !s.reconciled &&
+            s.status !== 'cancelled'
+        )
+        .sort(compareSchedulesChronological),
+    [schedules]
   );
 
-  // Client-side search filtering + route number & time sorting
+  const pendingReturnTrips = useMemo(
+    () =>
+      allPendingReturnTrips.filter((s) => {
+        if (selectedVehicle !== 'ALL' && s.vehicleRegNo !== selectedVehicle) return false;
+        if (!searchTerm.trim()) return true;
+        const term = searchTerm.toLowerCase();
+        return (
+          s.tripNo.toLowerCase().includes(term) ||
+          s.vehicleRegNo.toLowerCase().includes(term) ||
+          (s.supervisor || '').toLowerCase().includes(term) ||
+          (s.routeName || '').toLowerCase().includes(term) ||
+          (s.vehicleOwnerName && s.vehicleOwnerName.toLowerCase().includes(term))
+        );
+      }),
+    [allPendingReturnTrips, selectedVehicle, searchTerm]
+  );
+
+  const activeReferenceDate = useMemo(
+    () => normalizeSortableDate(dateMode === 'single' ? date : endDate || startDate),
+    [dateMode, date, startDate, endDate]
+  );
+
+  const isChronologicalActiveView =
+    subTab === 'down' || directionTab === 'DOWN' || directionTab === 'PENDING_RETURN';
+
+  // Client-side search filtering + view-appropriate sorting
   const filtered = schedules
     .filter((s) => {
       if (selectedVehicle !== 'ALL' && s.vehicleRegNo !== selectedVehicle) {
         return false;
       }
-      if (directionTab === 'UP' && s.direction !== 'UP') return false;
-      if (directionTab === 'DOWN' && s.direction !== 'DOWN') return false;
-      if (directionTab === 'PENDING_RETURN' && !(s.direction === 'UP' && !s.returnTripCreated && !s.reconciled)) return false;
+      if (subTab === 'up') {
+        if (s.direction !== 'UP') return false;
+      } else if (subTab === 'down') {
+        if (downViewFilter === 'PENDING_ONLY') {
+          if (!(s.direction === 'UP' && !s.returnTripCreated && !s.reconciled && s.status !== 'cancelled')) {
+            return false;
+          }
+        } else {
+          if (s.direction !== 'DOWN') return false;
+        }
+      } else {
+        if (directionTab === 'UP' && s.direction !== 'UP') return false;
+        if (directionTab === 'DOWN' && s.direction !== 'DOWN') return false;
+        if (directionTab === 'PENDING_RETURN' && !(s.direction === 'UP' && !s.returnTripCreated && !s.reconciled)) return false;
+      }
 
       if (!searchTerm.trim()) return true;
       const term = searchTerm.toLowerCase();
@@ -347,11 +455,13 @@ export const DailySchedulesPage: React.FC<{
       );
     })
     .sort((a, b) => {
+      if (isChronologicalActiveView) {
+        return compareSchedulesChronological(a, b);
+      }
       const rA = resolveRouteNumber(a.routeNumber, a.routeName);
       const rB = resolveRouteNumber(b.routeNumber, b.routeName);
       if (rA !== rB) return rA - rB;
-      if (a.date !== b.date) return a.date.localeCompare(b.date);
-      return parseDepartureTimeToMinutes(a.departureTime) - parseDepartureTimeToMinutes(b.departureTime);
+      return compareSchedulesChronological(a, b);
     });
 
   // Backward-compatible schedule fare breakdown helper (Seat Fare + Cargo Fare = Total)
@@ -427,21 +537,33 @@ export const DailySchedulesPage: React.FC<{
 
   const vehicleStatsList = Object.values(vehicleStatsMap);
 
-  // Group UP trips by Route Number (1, 2, 3...) and sort DOWN trips strictly chronologically (NO route grouping)
+  // Group UP trips by Route Number (1, 2, 3...) and sort DOWN trips strictly chronologically (Date ASC -> AM to PM)
   type RouteTripGroup = ReturnType<typeof groupSchedulesByRouteNumber>[number];
   const upRouteGroups = groupSchedulesByRouteNumber(upTrips);
   const sortedDownTrips = useMemo(
-    () =>
-      [...downTrips].sort((a, b) => {
-        if (a.date !== b.date) return a.date.localeCompare(b.date);
-        return (
-          parseDepartureTimeToMinutes(a.departureTime) -
-          parseDepartureTimeToMinutes(b.departureTime)
-        );
-      }),
+    () => [...downTrips].sort(compareSchedulesChronological),
     [downTrips]
   );
   const downProximityMap = useMemo(() => getDownTripProximityRankMap(downTrips), [downTrips]);
+
+  const toggleUpRouteDrawer = (drawerKey: string) => {
+    setExpandedUpRoutes((prev) => ({
+      ...prev,
+      [drawerKey]: !prev[drawerKey],
+    }));
+  };
+
+  const setAllUpRoutesDrawer = (open: boolean) => {
+    if (!open) {
+      setExpandedUpRoutes({});
+      return;
+    }
+    const next: Record<string, boolean> = {};
+    upRouteGroups.forEach((g) => {
+      next[`${g.routeNumber}__${g.routeName}`] = true;
+    });
+    setExpandedUpRoutes(next);
+  };
 
   // Export CSV (Excel)
   const handleExportCSV = () => {
@@ -855,7 +977,12 @@ export const DailySchedulesPage: React.FC<{
               lineHeight: 1.4,
             }}
           >
-            দৈনিক ট্রিপ ও ফিরতি লগ ডাটা টেবিল • {dateRangeTitle} • মোট ট্রিপ: {toBengaliDigits(countTransportTrips(filtered).trips)} টি ({toBengaliDigits(filtered.length)} সিঙ্গেল) • মোট আদায়: {formatTaka(totalRevenue)}
+            {subTab === 'up'
+              ? 'আপ ট্রিপ শিডিউল'
+              : subTab === 'down'
+              ? 'ডাউন ট্রিপ শিডিউল ও ফিরতি লগ'
+              : 'দৈনিক ট্রিপ ও ফিরতি লগ ডাটা টেবিল'}{' '}
+            • {dateRangeTitle} • মোট ট্রিপ: {toBengaliDigits(countTransportTrips(filtered).trips)} টি ({toBengaliDigits(filtered.length)} সিঙ্গেল) • মোট আদায়: {formatTaka(totalRevenue)}
           </div>
         </div>
 
@@ -911,8 +1038,9 @@ export const DailySchedulesPage: React.FC<{
           </div>
         )}
 
-        {renderDirectionRouteTable('২.১ আপ ট্রিপ রুটভিত্তিক তালিকা (সময় অনুযায়ী):', '#0f172a', upRouteGroups, 'print-up')}
-        {renderFlatDownTable()}
+        {(subTab === 'all' || subTab === 'up') &&
+          renderDirectionRouteTable('২.১ আপ ট্রিপ রুটভিত্তিক তালিকা (সময় অনুযায়ী):', '#0f172a', upRouteGroups, 'print-up')}
+        {(subTab === 'all' || subTab === 'down') && renderFlatDownTable()}
 
         {filtered.length === 0 && (
           <div style={{ padding: '18px', textAlign: 'center', color: '#64748b', border: '1px solid #475569', fontWeight: 600 }}>
@@ -933,10 +1061,18 @@ export const DailySchedulesPage: React.FC<{
             <CalendarDays className="w-4 h-4 shrink-0 text-[#93c5fd]" />
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
-                দৈনিক ট্রিপ শিডিউল ও গাড়ি পর্যবেক্ষণ শীট
+                {subTab === 'up'
+                  ? 'আপ ট্রিপ শিডিউল (রুট অনুযায়ী ড্রয়ার ভিউ)'
+                  : subTab === 'down'
+                  ? 'ডাউন ট্রিপ শিডিউল ও ফিরতি লগ'
+                  : 'দৈনিক ট্রিপ শিডিউল ও ফিরতি লগ (একত্রে)'}
               </h2>
               <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight">
-                আপ ও ডাউন ট্রিপ হিসাব, মাল্টি-ট্রিপ ট্র্যাকিং, প্রিন্ট ও এক্সেল রিপোর্ট
+                {subTab === 'up'
+                  ? 'রুটের নামে ক্লিক বা টার্চ করলে ওই রুটের আপ ট্রিপ টেবিল খুলে যাবে'
+                  : subTab === 'down'
+                  ? 'গতকালের নাইটহোল্ড শুরুতে রেখে তারিখ ও এ.এম–পি.এম সময় অনুযায়ী ফিরতি লগ এবং ডাউন ট্রিপ'
+                  : 'আপ, ডাউন ও ফিরতি লগ একসাথে দেখুন অথবা আলাদা আপ/ডাউন পেইজে যান'}
               </p>
             </div>
           </div>
@@ -944,15 +1080,26 @@ export const DailySchedulesPage: React.FC<{
           {/* Global Action Buttons */}
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {canManageTrips && (
-              <button
-                type="button"
-                onClick={() => setShowForwardModal(true)}
-                className="px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white border border-[#0ea5e9]/40 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
-                title="গতকালের আপ ট্রিপ আজকের বা নির্ধারিত তারিখে ফরোয়ার্ড করুন"
-              >
-                <Forward className="w-3.5 h-3.5" />
-                <span>আপ ট্রিপ ফরোয়ার্ড</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowForwardModal(true)}
+                  className="px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white border border-[#0ea5e9]/40 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                  title="গতকালের আপ ট্রিপ আজকের বা নির্ধারিত তারিখে ফরোয়ার্ড করুন"
+                >
+                  <Forward className="w-3.5 h-3.5" />
+                  <span>আপ ট্রিপ ফরোয়ার্ড</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPurgeModal(true)}
+                  className="px-2.5 py-1 bg-[#be123c] hover:bg-[#9f1239] text-white border border-rose-400/40 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                  title="নির্দিষ্ট তারিখ পর্যন্ত পুরনো সকল আপ ও ডাউন ট্রিপ মুছে ফেলুন"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>পুরনো ট্রিপ ডিলিট</span>
+                </button>
+              </>
             )}
 
             <button
@@ -1013,6 +1160,56 @@ export const DailySchedulesPage: React.FC<{
             </button>
           </div>
         </div>
+
+        {/* Sub-page Quick Switch Strip (একত্রে / আপ ট্রিপ শিডিউল / ডাউন ট্রিপ শিডিউল) */}
+        {onSubTabChange && (
+          <div className="px-3 py-2 bg-[#f8fafc] border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 vms-tab-group p-1 rounded-xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => onSubTabChange('all')}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                  subTab === 'all' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>দৈনিক শিডিউল (একত্রে)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSubTabChange('up')}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                  subTab === 'up' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <ArrowUpCircle className="w-3.5 h-3.5" />
+                <span>আপ ট্রিপ শিডিউল</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSubTabChange('down')}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+                  subTab === 'down' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <ArrowDownCircle className="w-3.5 h-3.5" />
+                <span>ডাউন ট্রিপ ও ফিরতি লগ</span>
+                {allPendingReturnTrips.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white">
+                    {toBengaliDigits(allPendingReturnTrips.length)}
+                  </span>
+                )}
+              </button>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500 hidden md:inline">
+              {subTab === 'up'
+                ? 'রুটের নামে ক্লিক করে টেবিল খুলুন / বন্ধ করুন'
+                : subTab === 'down'
+                ? 'ফিরতি লগ (তারিখ ও এ.এম–পি.এম অনুযায়ী) + ডাউন ট্রিপ তালিকা'
+                : 'দৈনিক ট্রিপের আপ, ডাউন ও ফিরতি লগ একত্রে'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Advanced Filter Bar (Single Date vs Date Range, Direction, Vehicle, Search) */}
@@ -1046,50 +1243,92 @@ export const DailySchedulesPage: React.FC<{
             </div>
           </div>
 
-          {/* Direction Filter Tabs */}
-          <div className="flex flex-wrap vms-tab-group p-1 rounded-xl text-xs font-bold gap-1">
-            <button
-              type="button"
-              onClick={() => setDirectionTab('ALL')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                directionTab === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              উভয় দিক (ALL)
-            </button>
-            <button
-              type="button"
-              onClick={() => setDirectionTab('UP')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                directionTab === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              আপ ট্রিপ
-            </button>
-            <button
-              type="button"
-              onClick={() => setDirectionTab('DOWN')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                directionTab === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              ডাউন ট্রিপ
-            </button>
-            <button
-              type="button"
-              onClick={() => setDirectionTab('PENDING_RETURN')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                directionTab === 'PENDING_RETURN' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              <span>ফিরতি বাকি</span>
-              {pendingReturnTrips.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white">
-                  {toBengaliDigits(pendingReturnTrips.length)}
-                </span>
-              )}
-            </button>
-          </div>
+          {/* Direction / Sub-view Filter Tabs */}
+          {subTab === 'all' ? (
+            <div className="flex flex-wrap vms-tab-group p-1 rounded-xl text-xs font-bold gap-1">
+              <button
+                type="button"
+                onClick={() => setDirectionTab('ALL')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  directionTab === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                উভয় দিক (ALL)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionTab('UP')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  directionTab === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                আপ ট্রিপ
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionTab('DOWN')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  directionTab === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                ডাউন ট্রিপ
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionTab('PENDING_RETURN')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  directionTab === 'PENDING_RETURN' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <span>ফিরতি বাকি</span>
+                {allPendingReturnTrips.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white">
+                    {toBengaliDigits(allPendingReturnTrips.length)}
+                  </span>
+                )}
+              </button>
+            </div>
+          ) : subTab === 'down' ? (
+            <div className="flex flex-wrap vms-tab-group p-1 rounded-xl text-xs font-bold gap-1">
+              <button
+                type="button"
+                onClick={() => setDownViewFilter('BOTH')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  downViewFilter === 'BOTH' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                ফিরতি লগ + ডাউন ট্রিপ
+              </button>
+              <button
+                type="button"
+                onClick={() => setDownViewFilter('PENDING_ONLY')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  downViewFilter === 'PENDING_ONLY' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <span>শুধু ফিরতি বাকি</span>
+                {allPendingReturnTrips.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white">
+                    {toBengaliDigits(allPendingReturnTrips.length)}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDownViewFilter('DOWN_ONLY')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  downViewFilter === 'DOWN_ONLY' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                শুধু ডাউন ট্রিপ
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1e3a8a] bg-[#eff6ff] px-3 py-1.5 rounded-xl border border-[#bfdbfe]">
+              <ArrowUpCircle className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <span>রুট ড্রয়ার মোড — রুটের নামে ক্লিক করে টেবিল খুলুন</span>
+            </div>
+          )}
         </div>
 
         {/* Inputs row: Dates & Vehicle Select & Search */}
@@ -1162,45 +1401,100 @@ export const DailySchedulesPage: React.FC<{
 
       {/* Up & Down Trip Analytics / KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* UP Trip KPI */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#1e3a8a] uppercase tracking-wide">
-              আপ ট্রিপ (UP Trips)
-            </span>
-            <span className="w-7 h-7 rounded-lg bg-[#1e3a8a] text-white flex items-center justify-center font-bold text-xs">
-              UP
-            </span>
+        {/* Card 1: UP Trip KPI (or Pending Return KPI on 'down' page) */}
+        {subTab === 'down' ? (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1e3a8a] uppercase tracking-wide">
+                ফিরতি বাকি (ফিরতি লগ)
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center font-bold text-xs">
+                RT
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-slate-900">
+                {toBengaliDigits(pendingReturnTrips.length)}
+              </span>
+              <span className="text-xs text-slate-500 font-semibold">টি গাড়ি ঢাকায় অপেক্ষমাণ</span>
+            </div>
+            <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+              <span>নাইটহোল্ড (পূর্ববর্তী):</span>
+              <strong className="text-[#1e3a8a] font-bold">
+                {toBengaliDigits(
+                  pendingReturnTrips.filter(
+                    (t) => Boolean(t.isNightHold) || normalizeSortableDate(t.date) < activeReferenceDate
+                  ).length
+                )}{' '}
+                টি
+              </strong>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{toBengaliDigits(countTransportTrips(upTrips).trips)}</span>
-            <span className="text-xs text-slate-500 font-semibold">ট্রিপ ({toBengaliDigits(upTrips.length)} সিঙ্গেল)</span>
+        ) : (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1e3a8a] uppercase tracking-wide">
+                আপ ট্রিপ (UP Trips)
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-[#1e3a8a] text-white flex items-center justify-center font-bold text-xs">
+                UP
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-slate-900">{toBengaliDigits(countTransportTrips(upTrips).trips)}</span>
+              <span className="text-xs text-slate-500 font-semibold">ট্রিপ ({toBengaliDigits(upTrips.length)} সিঙ্গেল)</span>
+            </div>
+            <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+              <span>অংশগ্রহণকারী গাড়ি:</span>
+              <strong className="text-[#1e3a8a] font-bold">{toBengaliDigits(uniqueUpVehicles)} টি অনন্য বাস</strong>
+            </div>
           </div>
-          <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between">
-            <span>অংশগ্রহণকারী গাড়ি:</span>
-            <strong className="text-[#1e3a8a] font-bold">{toBengaliDigits(uniqueUpVehicles)} টি অনন্য বাস</strong>
-          </div>
-        </div>
+        )}
 
-        {/* DOWN Trip KPI */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#1d4ed8] uppercase tracking-wide">
-              ডাউন ট্রিপ (DOWN Trips)
-            </span>
-            <span className="w-7 h-7 rounded-lg bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-xs">
-              DN
-            </span>
+        {/* Card 2: DOWN Trip KPI (or UP Routes count on 'up' page) */}
+        {subTab === 'up' ? (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1d4ed8] uppercase tracking-wide">
+                সক্রিয় রুট (ড্রয়ার)
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-xs">
+                RT
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-slate-900">
+                {toBengaliDigits(upRouteGroups.length)}
+              </span>
+              <span className="text-xs text-slate-500 font-semibold">টি রুটে আপ ট্রিপ</span>
+            </div>
+            <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+              <span>খোলা টেবিল:</span>
+              <strong className="text-[#1d4ed8] font-bold">
+                {toBengaliDigits(Object.values(expandedUpRoutes).filter(Boolean).length)} টি রুট
+              </strong>
+            </div>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-slate-900">{toBengaliDigits(countTransportTrips(downTrips).trips)}</span>
-            <span className="text-xs text-slate-500 font-semibold">ট্রিপ ({toBengaliDigits(downTrips.length)} সিঙ্গেল)</span>
+        ) : (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1d4ed8] uppercase tracking-wide">
+                ডাউন ট্রিপ (DOWN Trips)
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-xs">
+                DN
+              </span>
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-slate-900">{toBengaliDigits(countTransportTrips(downTrips).trips)}</span>
+              <span className="text-xs text-slate-500 font-semibold">ট্রিপ ({toBengaliDigits(downTrips.length)} সিঙ্গেল)</span>
+            </div>
+            <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+              <span>অংশগ্রহণকারী গাড়ি:</span>
+              <strong className="text-[#1d4ed8] font-bold">{toBengaliDigits(uniqueDownVehicles)} টি অনন্য বাস</strong>
+            </div>
           </div>
-          <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-slate-600 flex items-center justify-between">
-            <span>অংশগ্রহণকারী গাড়ি:</span>
-            <strong className="text-[#1d4ed8] font-bold">{toBengaliDigits(uniqueDownVehicles)} টি অনন্য বাস</strong>
-          </div>
-        </div>
+        )}
 
         {/* Overall Fleet Activity */}
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
@@ -1249,7 +1543,7 @@ export const DailySchedulesPage: React.FC<{
         </div>
       </div>
 
-      {/* Action Success Alert */}
+      {/* Action Success / Error Alerts */}
       {actionSuccessMsg && (
         <div className="p-4 bg-[#eff6ff] border border-[#bfdbfe] rounded-2xl text-xs font-bold text-[#1e3a8a] flex items-center justify-between shadow-xs">
           <div className="flex items-center gap-2">
@@ -1265,94 +1559,153 @@ export const DailySchedulesPage: React.FC<{
           </button>
         </div>
       )}
+      {actionErrorMsg && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs font-bold text-red-700 flex items-center justify-between shadow-xs">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+            <span>{actionErrorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionErrorMsg('')}
+            className="text-red-700 hover:text-red-900 font-black px-2 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
-      {/* Arrived Vehicles with Pending Return Legs (ফিরতি বাকি — ঢাকায় আসা গাড়ি) */}
-      {pendingReturnTrips.length > 0 && (
+      {/* Arrived Vehicles with Pending Return Legs (ফিরতি বাকি — ঢাকায় আসা গাড়ি / ফিরতি লগ) */}
+      {((subTab === 'all' && directionTab !== 'UP' && directionTab !== 'DOWN' && pendingReturnTrips.length > 0) ||
+        (subTab === 'down' && downViewFilter !== 'DOWN_ONLY')) && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="bg-[#1e3a8a] px-5 py-3 border-b border-[#1e40af] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-white">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-sm font-black text-white flex items-center gap-2">
-                  <span>ফিরতি বাকি — ঢাকায় আসা গাড়ি</span>
+                  <span>ফিরতি লগ — ঢাকায় আসা গাড়ি (ফিরতি বাকি)</span>
                   <span className="text-xs font-bold text-white bg-white/15 px-2 py-0.5 rounded-full">
                     {toBengaliDigits(pendingReturnTrips.length)} টি বাকি
                   </span>
                 </h3>
               </div>
               <p className="text-[11px] text-[#dbeafe] mt-0.5">
-                &quot;ফিরতি ট্রিপ&quot; চেপে ডাউন রুট, তারিখ ও সময় দিন। আপ ও ডাউন মিলে ওই গাড়ির ১টি পূর্ণাঙ্গ ট্রিপ কাউন্ট হবে।
+                সব রুটের গাড়ি তারিখ (গতকালের নাইটহোল্ড শুরুতে) ও সময় (AM থেকে PM) অনুযায়ী সিরিয়াল করা হয়েছে। &quot;ফিরতি ট্রিপ&quot; চেপে ডাউন ট্রিপ তৈরি করুন।
               </p>
             </div>
             <div className="text-[11px] text-[#dbeafe] font-semibold bg-white/15 px-3 py-1 rounded-xl border border-white/20 shrink-0">
-              ১টি আপ + ১টি ডাউন = ১টি পূর্ণাঙ্গ ট্রিপ
+              তারিখ ও এ.এম–পি.এম অনুযায়ী ক্রমিক
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af]">
-                  <th className="px-4 py-2.5 text-left border-r border-blue-600/60">গাড়ি নম্বর ও মালিক</th>
-                  <th className="px-4 py-2.5 text-left border-r border-blue-600/60">আপ রুট ও ট্রিপ নং</th>
-                  <th className="px-4 py-2.5 text-left border-r border-blue-600/60">সুপারভাইজার</th>
-                  <th className="px-4 py-2.5 text-center border-r border-blue-600/60">আগমনের সময়</th>
-                  <th className="px-4 py-2.5 text-center border-r border-blue-600/60">স্ট্যাটাস</th>
-                  <th className="px-4 py-2.5 text-right">পদক্ষেপ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {pendingReturnTrips.map((trip) => (
-                  <tr key={trip.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                    <td className="px-4 py-3 font-mono font-black text-slate-900 border-r border-slate-200">
-                      <div>{trip.vehicleRegNo}</div>
-                      {trip.vehicleOwnerName && (
-                        <span className="text-[10px] text-slate-500 font-sans font-normal">
-                          {trip.vehicleOwnerName}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-slate-700 border-r border-slate-200">
-                      <div className="font-semibold text-slate-800">{stripRouteNumberPrefix(trip.routeName)}</div>
-                      <div className="text-[10px] text-[#1d4ed8] font-mono font-bold">{trip.tripNo}</div>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-slate-700 border-r border-slate-200">
-                      {trip.supervisor}
-                    </td>
-                    <td className="px-4 py-3 text-center text-slate-600 font-mono border-r border-slate-200">
-                      {formatTime12Hour(trip.departureTime)}
-                    </td>
-                    <td className="px-4 py-3 text-center border-r border-slate-200">
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#1e40af] text-white inline-flex items-center gap-1">
-                        <span>ফিরতি বাকি</span>
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {canManageTrips ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReturnModal(trip)}
-                          className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none px-1 py-0.5 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer underline-offset-2 hover:underline"
-                        >
-                          <span>➔ ফিরতি ট্রিপ</span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-slate-500">
-                          সমন্বয়ক/ম্যানেজার
-                        </span>
-                      )}
-                    </td>
+          {pendingReturnTrips.length === 0 ? (
+            <div className="py-8 text-center text-xs font-semibold text-slate-500">
+              বর্তমানে ফিরতি বাকি থাকা কোনো গাড়ি পাওয়া যায়নি।
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af]">
+                    <th className="px-3 py-2.5 text-center border-r border-blue-600/60 w-12">সিরিয়াল</th>
+                    <th className="px-4 py-2.5 text-left border-r border-blue-600/60">গাড়ি নম্বর ও মালিক</th>
+                    <th className="px-4 py-2.5 text-left border-r border-blue-600/60">আপ রুট ও ট্রিপ নং</th>
+                    <th className="px-4 py-2.5 text-left border-r border-blue-600/60">সুপারভাইজার</th>
+                    <th className="px-4 py-2.5 text-center border-r border-blue-600/60">তারিখ ও ছাড়ার সময়</th>
+                    <th className="px-4 py-2.5 text-center border-r border-blue-600/60">স্ট্যাটাস</th>
+                    <th className="px-4 py-2.5 text-right">পদক্ষেপ</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {pendingReturnTrips.map((trip, idx) => {
+                    const tripDateNorm = normalizeSortableDate(trip.date);
+                    const isPrevDayHold =
+                      Boolean(trip.isNightHold) || tripDateNorm < activeReferenceDate;
+                    const shade = getRouteShadeStyle(trip.routeNumber, trip.routeName);
+                    return (
+                      <tr key={trip.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
+                        <td className="px-3 py-3 text-center font-mono font-black text-slate-900 border-r border-slate-200">
+                          {toBengaliDigits(idx + 1)}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-black text-slate-900 border-r border-slate-200">
+                          <div>{trip.vehicleRegNo}</div>
+                          {trip.vehicleOwnerName && (
+                            <span className="text-[10px] text-slate-500 font-sans font-normal">
+                              {trip.vehicleOwnerName}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-700 border-r border-slate-200">
+                          <span
+                            className="inline-block px-2 py-0.5 rounded-md border text-[11px] font-bold"
+                            style={{
+                              background: shade.background,
+                              borderColor: shade.borderColor,
+                              color: shade.textColor,
+                            }}
+                          >
+                            {formatCompactRouteDisplay(trip.routeNumber, trip.routeName)}
+                          </span>
+                          <div className="text-[10px] text-[#1d4ed8] font-mono font-bold mt-0.5">{trip.tripNo}</div>
+                        </td>
+                        <td className="px-4 py-3 font-medium text-slate-700 border-r border-slate-200">
+                          {trip.supervisor}
+                        </td>
+                        <td className="px-4 py-3 text-center border-r border-slate-200">
+                          <div className="font-mono font-black text-slate-900">
+                            {formatTime12Hour(trip.departureTime)}
+                          </div>
+                          <div className="text-[10px] text-slate-600 mt-0.5">
+                            {formatBengaliDate(trip.date)}
+                          </div>
+                          {isPrevDayHold && (
+                            <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-[#1e3a8a] text-white text-[9.5px] font-bold">
+                              <Moon className="w-2.5 h-2.5 text-[#93c5fd]" />
+                              <span>নাইটহোল্ড</span>
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center border-r border-slate-200">
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#1e40af] text-white inline-flex items-center gap-1">
+                            <span>ফিরতি বাকি</span>
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {canManageTrips ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReturnModal(trip)}
+                              className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none px-1 py-0.5 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer underline-offset-2 hover:underline"
+                            >
+                              <span>➔ ফিরতি ট্রিপ</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              সমন্বয়ক/ম্যানেজার
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
       {/* Schedules Cards / Excel Table View */}
+      {!(subTab === 'down' && downViewFilter === 'PENDING_ONLY') && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
         <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-          <span>ট্রিপের পূর্ণাঙ্গ তালিকা</span>
+          <span>
+            {subTab === 'up'
+              ? 'আপ ট্রিপ রুট তালিকা'
+              : subTab === 'down'
+              ? 'ডাউন ট্রিপের তালিকা'
+              : 'ট্রিপের পূর্ণাঙ্গ তালিকা'}
+          </span>
           <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#eff6ff] text-[#1e3a8a] border border-[#bfdbfe]">
             {toBengaliDigits(countTransportTrips(filtered).trips)} ট্রিপ ({toBengaliDigits(filtered.length)} সিঙ্গেল)
           </span>
@@ -1392,9 +1745,10 @@ export const DailySchedulesPage: React.FC<{
           </button>
         </div>
       </div>
+      )}
 
       {/* WEEKLY CALENDAR TIMELINE VIEW */}
-      {displayMode === 'weekly' ? (
+      {subTab === 'down' && downViewFilter === 'PENDING_ONLY' ? null : displayMode === 'weekly' ? (
         <WeeklyScheduleTimeline
           schedules={filtered}
           vehicles={vehicles}
@@ -1425,46 +1779,94 @@ export const DailySchedulesPage: React.FC<{
 
               const routeShade = getRouteShadeStyle(group.routeNumber, group.routeName);
               const groupTripCount = countTransportTrips(group.trips).trips;
+              const drawerKey = `${group.routeNumber}__${group.routeName}`;
+              const isDrawerMode = subTab === 'up' && direction === 'UP';
+              const isDrawerOpen = isDrawerMode ? Boolean(expandedUpRoutes[drawerKey]) : true;
+
+              const headerInner = (
+                <>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {isDrawerMode && (
+                      <span className="w-7 h-7 rounded-lg bg-white/85 border border-slate-300 flex items-center justify-center shrink-0 text-slate-800 shadow-2xs">
+                        {isDrawerOpen ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
+                      </span>
+                    )}
+                    <span
+                      className="px-2.5 py-0.5 rounded text-xs font-black border shadow-2xs shrink-0"
+                      style={{
+                        background: routeShade.badgeBackground,
+                        color: routeShade.badgeTextColor,
+                        borderColor: routeShade.borderColor,
+                      }}
+                    >
+                      {toBengaliDigits(group.routeNumber)} নং রুট
+                    </span>
+                    <h4 className="font-bold text-sm tracking-wide truncate text-left">
+                      {stripRouteNumberPrefix(group.routeName)}
+                    </h4>
+                  </div>
+                  <div className="text-xs font-semibold flex flex-wrap items-center gap-2 shrink-0">
+                    <strong className="px-2 py-0.5 bg-white/85 rounded-md border border-slate-200 shadow-2xs">
+                      {toBengaliDigits(groupTripCount)} ট্রিপ ({toBengaliDigits(group.trips.length)} সিঙ্গেল)
+                    </strong>
+                    {isDrawerMode && (
+                      <>
+                        <span className="px-2 py-0.5 bg-white/80 rounded-md border border-slate-200 text-[11px] font-bold">
+                          {toBengaliDigits(groupTotals.seats)} সিট · {formatTaka(groupTotals.totalCol)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-[#1d4ed8] text-white text-[10.5px] font-extrabold">
+                          {isDrawerOpen ? 'বন্ধ করুন' : 'টেবিল খুলুন'}
+                        </span>
+                      </>
+                    )}
+                    {!isDrawerMode && (
+                      <span className="text-[11px] opacity-80 hidden sm:inline">(সময় অনুযায়ী ১, ২, ৩ ক্রমিক)</span>
+                    )}
+                  </div>
+                </>
+              );
 
               return (
                 <div
-                  key={`${direction}-${group.routeNumber}`}
-                  className="mb-6 bg-white rounded-2xl border shadow-xs overflow-hidden"
+                  key={`${direction}-${group.routeNumber}-${group.routeName}`}
+                  className={`${isDrawerMode ? 'mb-3' : 'mb-6'} bg-white rounded-2xl border shadow-xs overflow-hidden`}
                   style={{ borderColor: routeShade.borderColor }}
                 >
-                  {/* Light Two-Tone Route Header Banner */}
-                  <div
-                    className="px-4 py-2.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                    style={{
-                      background: routeShade.background,
-                      color: routeShade.textColor,
-                      borderBottomColor: routeShade.borderColor,
-                    }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="px-2.5 py-0.5 rounded text-xs font-black border shadow-2xs"
-                        style={{
-                          background: routeShade.badgeBackground,
-                          color: routeShade.badgeTextColor,
-                          borderColor: routeShade.borderColor,
-                        }}
-                      >
-                        {toBengaliDigits(group.routeNumber)} নং রুট
-                      </span>
-                      <h4 className="font-bold text-sm tracking-wide">
-                        {stripRouteNumberPrefix(group.routeName)}
-                      </h4>
+                  {/* Route Header Banner (Clickable Drawer Toggle in 'আপ ট্রিপ শিডিউল') */}
+                  {isDrawerMode ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleUpRouteDrawer(drawerKey)}
+                      aria-expanded={isDrawerOpen}
+                      className={`w-full px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-opacity hover:opacity-95 ${
+                        isDrawerOpen ? 'border-b' : ''
+                      }`}
+                      style={{
+                        background: routeShade.background,
+                        color: routeShade.textColor,
+                        borderBottomColor: routeShade.borderColor,
+                      }}
+                    >
+                      {headerInner}
+                    </button>
+                  ) : (
+                    <div
+                      className="px-4 py-2.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      style={{
+                        background: routeShade.background,
+                        color: routeShade.textColor,
+                        borderBottomColor: routeShade.borderColor,
+                      }}
+                    >
+                      {headerInner}
                     </div>
-                    <div className="text-xs font-semibold flex items-center gap-2">
-                      <span className="opacity-80 font-normal">রুট ট্রিপ:</span>
-                      <strong className="px-2 py-0.5 bg-white/85 rounded-md border border-slate-200 shadow-2xs">
-                        {toBengaliDigits(groupTripCount)} ট্রিপ ({toBengaliDigits(group.trips.length)} সিঙ্গেল)
-                      </strong>
-                      <span className="text-[11px] opacity-80 hidden sm:inline">(সময় অনুযায়ী ১, ২, ৩ ক্রমিক)</span>
-                    </div>
-                  </div>
+                  )}
 
+                  {isDrawerOpen && (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
@@ -1508,10 +1910,27 @@ export const DailySchedulesPage: React.FC<{
                                 </span>
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold text-slate-950">
-                                <div>{sch.vehicleRegNo}</div>
-                                <span className="text-[10px] text-slate-600 font-normal">
-                                  {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
-                                </span>
+                                {!sch.vehicleId || sch.vehicleRegNo === 'অনির্ধারিত' ? (
+                                  <div className="space-y-0.5">
+                                    <div className="text-amber-700 font-extrabold">অনির্ধারিত</div>
+                                    {canManageTrips && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEdit(sch)}
+                                        className="text-[10px] font-bold text-[#1d4ed8] hover:underline cursor-pointer"
+                                      >
+                                        + গাড়ি যুক্ত করুন
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div>{sch.vehicleRegNo}</div>
+                                    <span className="text-[10px] text-slate-600 font-normal">
+                                      {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
+                                    </span>
+                                  </>
+                                )}
                               </td>
                               <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
                                 {sch.vehicleOwnerName || 'সাধারণ'}
@@ -1640,6 +2059,7 @@ export const DailySchedulesPage: React.FC<{
                       </tfoot>
                     </table>
                   </div>
+                  )}
                 </div>
               );
             };
@@ -1658,22 +2078,41 @@ export const DailySchedulesPage: React.FC<{
 
             return (
               <>
-                {/* 1. UP Trips List (Grouped by Route, crisp Black text) */}
-                {(directionTab === 'ALL' || directionTab === 'UP') && (
+                {/* 1. UP Trips List (Grouped by Route, Drawer-collapsible in 'আপ ট্রিপ শিডিউল') */}
+                {(subTab === 'up' || (subTab === 'all' && (directionTab === 'ALL' || directionTab === 'UP'))) && (
                   <div>
-                    <div className="flex items-center justify-between pb-2.5 mb-4 border-b-2 border-[#1e3a8a]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-4 border-b-2 border-[#1e3a8a]">
                       <div className="flex items-center gap-2.5">
                         <span className="w-3.5 h-3.5 rounded-full bg-[#1e3a8a] shadow-xs" />
                         <h3 className="text-base sm:text-lg font-black text-slate-950 tracking-tight">
-                          ১. আপ ট্রিপ পূর্ণাঙ্গ তালিকা
+                          {subTab === 'up' ? 'আপ ট্রিপ রুট সমূহ (ক্লিক করে টেবিল খুলুন)' : '১. আপ ট্রিপ পূর্ণাঙ্গ তালিকা'}
                         </h3>
                         <span className="px-3 py-0.5 rounded-full text-xs font-black bg-[#1e3a8a] text-white">
                           {toBengaliDigits(countTransportTrips(upTrips).trips)} ট্রিপ ({toBengaliDigits(upTrips.length)} সিঙ্গেল)
                         </span>
                       </div>
-                      <span className="text-xs text-slate-500 font-semibold hidden sm:inline">
-                        রুট অনুযায়ী ১ নং, ২ নং ও ছাড়ার সময় অনুযায়ী ক্রমানুসারে (১, ২, ৩...)
-                      </span>
+                      {subTab === 'up' && upRouteGroups.length > 0 ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setAllUpRoutesDrawer(true)}
+                            className="px-2.5 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1e3a8a] border border-[#bfdbfe] rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            সব রুট খুলুন
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAllUpRoutesDrawer(false)}
+                            className="px-2.5 py-1 bg-[#f8fafc] hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            সব বন্ধ করুন
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500 font-semibold hidden sm:inline">
+                          রুট অনুযায়ী ১ নং, ২ নং ও ছাড়ার সময় অনুযায়ী ক্রমানুসারে (১, ২, ৩...)
+                        </span>
+                      )}
                     </div>
 
                     {upRouteGroups.length === 0 ? (
@@ -1686,14 +2125,16 @@ export const DailySchedulesPage: React.FC<{
                   </div>
                 )}
 
-                {/* 2. DOWN Trips List (Single flat chronological table, NO route grouping, Top 1/2/3 proximity colors) */}
-                {(directionTab === 'ALL' || directionTab === 'DOWN') && (
+                {/* 2. DOWN Trips List (Single flat chronological table, Date ASC -> AM to PM, Top 1/2/3 proximity colors) */}
+                {(subTab === 'down' || (subTab === 'all' && (directionTab === 'ALL' || directionTab === 'DOWN'))) && (
                   <div className="pt-2">
                     <div className="flex items-center justify-between pb-2.5 mb-4 border-b-2 border-[#16a34a]">
                       <div className="flex items-center gap-2.5">
                         <span className="w-3.5 h-3.5 rounded-full bg-[#16a34a] shadow-xs" />
                         <h3 className="text-base sm:text-lg font-black text-[#15803d] tracking-tight">
-                          ২. ডাউন ট্রিপ পূর্ণাঙ্গ তালিকা (সময়ানুক্রমিক সিরিয়াল)
+                          {subTab === 'down'
+                            ? 'ডাউন ট্রিপ তালিকা (তারিখ ও এ.এম–পি.এম সিরিয়াল)'
+                            : '২. ডাউন ট্রিপ পূর্ণাঙ্গ তালিকা (সময়ানুক্রমিক সিরিয়াল)'}
                         </h3>
                         <span className="px-3 py-0.5 rounded-full text-xs font-black bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0]">
                           {toBengaliDigits(countTransportTrips(sortedDownTrips).trips)} ট্রিপ ({toBengaliDigits(sortedDownTrips.length)} সিঙ্গেল)
@@ -1790,10 +2231,27 @@ export const DailySchedulesPage: React.FC<{
                                       </span>
                                     </td>
                                     <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold">
-                                      <div>{sch.vehicleRegNo}</div>
-                                      <span className="text-[10px] opacity-80 font-normal">
-                                        {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
-                                      </span>
+                                      {!sch.vehicleId || sch.vehicleRegNo === 'অনির্ধারিত' ? (
+                                        <div className="space-y-0.5">
+                                          <div className="text-amber-700 font-extrabold">অনির্ধারিত</div>
+                                          {canManageTrips && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleOpenEdit(sch)}
+                                              className="text-[10px] font-bold text-[#1d4ed8] hover:underline cursor-pointer"
+                                            >
+                                              + গাড়ি যুক্ত করুন
+                                            </button>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <>
+                                          <div>{sch.vehicleRegNo}</div>
+                                          <span className="text-[10px] opacity-80 font-normal">
+                                            {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
+                                          </span>
+                                        </>
+                                      )}
                                     </td>
                                     <td className="py-2.5 px-2.5 border-r border-slate-200">
                                       {sch.vehicleOwnerName || 'সাধারণ'}
@@ -1962,7 +2420,22 @@ export const DailySchedulesPage: React.FC<{
                     <div className="py-3 space-y-2 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500">গাড়ি নম্বর:</span>
-                        <span className="font-black text-slate-900">{sch.vehicleRegNo}</span>
+                        {!sch.vehicleId || sch.vehicleRegNo === 'অনির্ধারিত' ? (
+                          <div className="flex items-center gap-2">
+                            <span className="font-black text-amber-700">অনির্ধারিত</span>
+                            {canManageTrips && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(sch)}
+                                className="text-[11px] font-bold text-[#1d4ed8] hover:underline cursor-pointer"
+                              >
+                                + যুক্ত করুন
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="font-black text-slate-900">{sch.vehicleRegNo}</span>
+                        )}
                       </div>
 
                       {sch.vehicleOwnerName && (
@@ -2363,12 +2836,53 @@ export const DailySchedulesPage: React.FC<{
 
             <form onSubmit={handleSaveEdit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3.5 text-slate-900">
+                {editError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-bold text-red-700">
+                    {editError}
+                  </div>
+                )}
+
+                {!editingSchedule.vehicleId && (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-900">
+                    এই ট্রিপে এখনো গাড়ি নম্বর যুক্ত হয়নি। নিচ থেকে গাড়ি নম্বর নির্বাচন করে সংরক্ষণ করুন।
+                  </div>
+                )}
+
                 {/* Auto Digital Clock Picker Component */}
                 <DigitalClockPicker
                   value={editTime}
                   onChange={setEditTime}
                   label="ছাড়ার সময় নির্ধারণ (অটো ডিজিটাল ঘড়ি)"
                 />
+
+                {/* Vehicle Selector */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                    <Bus className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                    <span>গাড়ি নাম্বার</span>
+                  </label>
+                  <select
+                    value={editVehicleId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setEditVehicleId(nextId);
+                      const veh = vehicles.find((v) => v.id === nextId);
+                      if (veh?.driverName) {
+                        setEditDriver(veh.driverName);
+                      }
+                    }}
+                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8]"
+                  >
+                    <option value="">-- গাড়ি অনির্ধারিত (পরে যুক্ত হবে) --</option>
+                    {vehicles
+                      .filter((v) => v.status === 'active' || v.id === editVehicleId)
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.regNo} ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} সিট)
+                        </option>
+                      ))}
+                  </select>
+                </div>
 
                 {routesList.filter((r) => r.status === 'active').length > 0 && (
                   <div>
@@ -2390,31 +2904,67 @@ export const DailySchedulesPage: React.FC<{
                   </div>
                 )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">সুপারভাইজার</label>
-                  {supervisorsList.length > 0 ? (
-                    <select
-                      value={editSupervisor ?? ''}
-                      onChange={(e) => setEditSupervisor(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8]"
-                      required
-                    >
-                      <option value="">সুপারভাইজার নির্বাচন করুন</option>
-                      {supervisorsList.map((sup) => (
-                        <option key={sup.id} value={sup.name}>
-                          {sup.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={editSupervisor ?? ''}
-                      onChange={(e) => setEditSupervisor(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white"
-                      required
-                    />
-                  )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">সুপারভাইজার</label>
+                    {supervisorsList.length > 0 ? (
+                      <select
+                        value={editSupervisor ?? ''}
+                        onChange={(e) => setEditSupervisor(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8]"
+                        required
+                      >
+                        <option value="">সুপারভাইজার নির্বাচন করুন</option>
+                        {editSupervisor &&
+                          !supervisorsList.some((sup) => sup.name === editSupervisor) && (
+                            <option value={editSupervisor}>{editSupervisor}</option>
+                          )}
+                        {supervisorsList.map((sup) => (
+                          <option key={sup.id} value={sup.name}>
+                            {sup.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={editSupervisor ?? ''}
+                        onChange={(e) => setEditSupervisor(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white"
+                        required
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">ড্রাইভার</label>
+                    {driversList.length > 0 ? (
+                      <select
+                        value={editDriver ?? ''}
+                        onChange={(e) => setEditDriver(e.target.value)}
+                        className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8]"
+                      >
+                        <option value="">-- ড্রাইভার (ঐচ্ছিক) --</option>
+                        {editDriver &&
+                          !driversList.some((drv) => drv.name === editDriver) && (
+                            <option value={editDriver}>{editDriver}</option>
+                          )}
+                        {driversList.map((drv) => (
+                          <option key={drv.id} value={drv.name}>
+                            {drv.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={editDriver ?? ''}
+                        onChange={(e) => setEditDriver(e.target.value)}
+                        placeholder="ড্রাইভারের নাম"
+                        className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white"
+                      />
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -2546,6 +3096,95 @@ export const DailySchedulesPage: React.FC<{
             : `${formatBengaliDate(startDate)} হতে ${formatBengaliDate(endDate)}`
         }
         items={whatsappOwnerItems}
+      />
+
+      {/* Single Trip Delete Confirmation Modal */}
+      {deleteTargetSchedule && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 bg-[#be123c] text-white flex items-center justify-between gap-2">
+              <h3 className="text-sm font-black flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-200" />
+                <span>ট্রিপ শিডিউল মুছে ফেলা নিশ্চিত করুন</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => !deletingTrip && setDeleteTargetSchedule(null)}
+                className="p-1 text-rose-100 hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs text-slate-800">
+              <div className="p-3 bg-[#f8fafc] border border-slate-200 rounded-xl space-y-1">
+                <div className="font-black text-slate-900 text-sm">
+                  {deleteTargetSchedule.tripNo} ({deleteTargetSchedule.direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'})
+                </div>
+                <div>তারিখ: <strong>{formatBengaliDate(deleteTargetSchedule.date)}</strong> · সময়: <strong>{formatTime12Hour(deleteTargetSchedule.departureTime)}</strong></div>
+                <div>গাড়ি: <strong>{deleteTargetSchedule.vehicleRegNo}</strong> · রুট: <strong>{stripRouteNumberPrefix(deleteTargetSchedule.routeName)}</strong></div>
+              </div>
+
+              {(deleteTargetSchedule.totalBookedSeats || 0) > 0 && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 font-bold text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    এই ট্রিপে ইতিমধ্যে {toBengaliDigits(deleteTargetSchedule.totalBookedSeats)}টি সিট বুকিং রয়েছে।
+                  </span>
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 p-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl font-bold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deleteWithBookings}
+                  onChange={(e) => setDeleteWithBookings(e.target.checked)}
+                  className="w-4 h-4 accent-[#be123c] rounded"
+                />
+                <span>বুকিং থাকলেও ট্রিপ ও সংযুক্ত বুকিং একসাথে মুছুন (ফোর্স ডিলিট)</span>
+              </label>
+
+              {deleteModalError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-700 font-bold">
+                  {deleteModalError}
+                </div>
+              )}
+            </div>
+
+            <div className="px-4 py-3 bg-[#f8fafc] border-t border-slate-200 flex items-center justify-end gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetSchedule(null)}
+                disabled={deletingTrip}
+                className="px-4 py-2 min-h-[42px] bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteTrip}
+                disabled={deletingTrip}
+                className="px-4 py-2 min-h-[42px] bg-[#be123c] hover:bg-[#9f1239] text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingTrip ? 'মুছে ফেলা হচ্ছে...' : 'স্থায়ীভাবে মুছুন'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Date-Cutoff Trip Purge Modal */}
+      <PurgeTripsModal
+        isOpen={showPurgeModal}
+        initialCutoffDate="2026-12-03"
+        onClose={() => setShowPurgeModal(false)}
+        onPurged={async (summary) => {
+          setActionSuccessMsg(
+            `সফল! ${formatBengaliDate(summary.cutoffDate)} তারিখ পর্যন্ত মোট ${toBengaliDigits(summary.deletedSchedules)}টি ট্রিপ (আপ: ${toBengaliDigits(summary.upTrips)}, ডাউন: ${toBengaliDigits(summary.downTrips)}) ও ${toBengaliDigits(summary.bookings)}টি বুকিং মুছে ফেলা হয়েছে। পরবর্তী তারিখের ${toBengaliDigits(summary.preservedAfterCount)}টি ট্রিপ সম্পূর্ণ অক্ষত রয়েছে।`
+          );
+          await fetchSchedules();
+        }}
       />
     </div>
   );

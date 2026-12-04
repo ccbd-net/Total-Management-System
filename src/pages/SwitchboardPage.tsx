@@ -13,6 +13,7 @@ import {
   Layers,
   MapPin,
   Printer,
+  Receipt,
   Scale,
   Settings,
   TableProperties,
@@ -22,11 +23,13 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavTab } from '../components/Sidebar.tsx';
 import type { VehiclesSubTab } from './VehiclesPage.tsx';
+import type { DailySchedulesSubTab } from './DailySchedulesPage.tsx';
 
 interface SwitchboardPageProps {
   onNavigateTo: (tab: NavTab) => void;
   onOpenBookingDirection?: (direction: 'UP' | 'DOWN') => void;
   onOpenVehiclesSubTab?: (subTab: VehiclesSubTab) => void;
+  onOpenDailySchedulesSubTab?: (subTab: DailySchedulesSubTab) => void;
 }
 
 interface SwitchItem {
@@ -43,6 +46,7 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
   onNavigateTo,
   onOpenBookingDirection,
   onOpenVehiclesSubTab,
+  onOpenDailySchedulesSubTab,
 }) => {
   const {
     isSystemDeveloper,
@@ -171,26 +175,66 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
       );
     }
 
-    tripSwitches.push({
-      id: 'daily_schedules',
-      label: 'দৈনিক ট্রিপ ও ফিরতি লগ',
-      subtitle: 'আপ ও ডাউন ট্রিপ শিডিউল',
-      icon: CalendarDays,
-      iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
-      iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
-      onClick: () => onNavigateTo('daily_schedules'),
-    });
+    tripSwitches.push(
+      {
+        id: 'daily_schedules',
+        label: 'দৈনিক ট্রিপ শিডিউল (একত্রে)',
+        subtitle: 'আপ, ডাউন ও ফিরতি লগ একত্রে',
+        icon: CalendarDays,
+        iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+        iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
+        onClick: () => {
+          onOpenDailySchedulesSubTab?.('all');
+          onNavigateTo('daily_schedules');
+        },
+      },
+      {
+        id: 'daily_schedules_up',
+        label: 'আপ ট্রিপ শিডিউল',
+        subtitle: 'রুট ভিত্তিক ড্রয়ার ভিউ',
+        icon: ArrowUpCircle,
+        iconBg: 'bg-indigo-50 dark:bg-[#38bdf8]/12 border-indigo-200 dark:border-[#38bdf8]/40',
+        iconColor: 'text-indigo-600 dark:text-[#38bdf8]',
+        onClick: () => {
+          onOpenDailySchedulesSubTab?.('up');
+          onNavigateTo('daily_schedules');
+        },
+      },
+      {
+        id: 'daily_schedules_down',
+        label: 'ডাউন ট্রিপ শিডিউল',
+        subtitle: 'ফিরতি লগ ও সময়ানুক্রমিক তালিকা',
+        icon: ArrowDownCircle,
+        iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
+        iconColor: 'text-emerald-600 dark:text-[#00ff88]',
+        onClick: () => {
+          onOpenDailySchedulesSubTab?.('down');
+          onNavigateTo('daily_schedules');
+        },
+      }
+    );
 
     if (isModerator || isAdvisor) {
-      tripSwitches.push({
-        id: 'reconciliation',
-        label: 'ট্রিপ হিসাব সমন্বয়',
-        subtitle: 'হিসাব ও খরচ সমন্বয় শীট',
-        icon: Scale,
-        iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
-        iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
-        onClick: () => onNavigateTo('reconciliation'),
-      });
+      tripSwitches.push(
+        {
+          id: 'reconciliation',
+          label: 'ট্রিপ হিসাব সমন্বয়',
+          subtitle: 'হিসাব ও খরচ সমন্বয় শীট',
+          icon: Scale,
+          iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
+          iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
+          onClick: () => onNavigateTo('reconciliation'),
+        },
+        {
+          id: 'trip_expenses',
+          label: 'ট্রিপ খরচ এন্ট্রি',
+          subtitle: 'আপ/ডাউন ট্রিপ খরচ ও খাত এডিট',
+          icon: Receipt,
+          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+          iconColor: 'text-rose-600 dark:text-[#ff3b5c]',
+          onClick: () => onNavigateTo('trip_expenses'),
+        }
+      );
     }
 
     if (canManageFuel || isAdvisor) {

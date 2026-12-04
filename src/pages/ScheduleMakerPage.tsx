@@ -5,6 +5,7 @@ import type { Vehicle, RouteItem, Schedule, Driver } from '../types/index.ts';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { getTodayDhakaDate, toBengaliDigits, formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
 import { sortRoutesByNumber, stripRouteNumberPrefix } from '../utils/routeSort.ts';
+import { sortVehiclesAscending, sortSupervisorsBengali } from '../utils/sortUtils.ts';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import { DigitalClockPicker } from '../components/DigitalClockPicker.tsx';
 import { ForwardUpTripsModal } from '../components/ForwardUpTripsModal.tsx';
@@ -68,13 +69,13 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
           api.getDrivers(),
           api.getRoutes(),
         ]);
-        const activeVehicles = vRes.vehicles.filter((v) => v.status === 'active');
+        const activeVehicles = sortVehiclesAscending(vRes.vehicles.filter((v) => v.status === 'active'));
         setVehicles(activeVehicles);
         if (activeVehicles.length > 0) {
           setVehicleId(activeVehicles[0].id);
         }
 
-        const activeSupervisors = sRes.supervisors || [];
+        const activeSupervisors = sortSupervisorsBengali(sRes.supervisors || []);
         setSupervisorsList(activeSupervisors);
         if (activeSupervisors.length > 0) {
           setSupervisor(activeSupervisors[0].name);
@@ -126,9 +127,11 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
   useDataSync(loadDaySchedules);
 
   // Calculate this vehicle's UP trip count for selected date (২য়/৩য় ট্রিপ শুধুমাত্র আপ ট্রিপে প্রযোজ্য)
-  const vehicleUpTripsToday = existingDateSchedules.filter(
-    (s) => s.vehicleId === vehicleId && s.direction === 'UP' && s.status !== 'cancelled'
-  );
+  const vehicleUpTripsToday = vehicleId
+    ? existingDateSchedules.filter(
+        (s) => s.vehicleId === vehicleId && s.direction === 'UP' && s.status !== 'cancelled'
+      )
+    : [];
   const nextTripSeqNumber = direction === 'UP' ? vehicleUpTripsToday.length + 1 : 1;
   const nextTripSeqLabel =
     direction === 'UP' && nextTripSeqNumber > 1
@@ -170,7 +173,7 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
       const res = await api.createSchedule({
         date,
         departureTime,
-        vehicleId,
+        vehicleId: vehicleId || '',
         direction,
         routeId: routeId || undefined,
         supervisor,
@@ -192,13 +195,13 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date || !departureTime || !vehicleId || !supervisor || !direction) {
-      setErrorMsg('অনুগ্রহ করে তারিখ, সময়, গাড়ী নম্বর, দিক ও সুপারভাইজার নির্বাচন করুন।');
+    if (!date || !departureTime || !supervisor || !direction) {
+      setErrorMsg('অনুগ্রহ করে তারিখ, সময়, দিক ও সুপারভাইজার নির্বাচন করুন।');
       return;
     }
 
-    // If creating an UP trip and vehicle already has an UP trip today, show confirmation dialog first
-    if (direction === 'UP' && vehicleUpTripsToday.length > 0) {
+    // If creating an UP trip and selected vehicle already has an UP trip today, show confirmation dialog first
+    if (vehicleId && direction === 'UP' && vehicleUpTripsToday.length > 0) {
       setShowConfirmDoubleTrip(true);
       return;
     }
@@ -344,14 +347,14 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
           />
         </div>
 
-        {/* 4. Vehicle Selection */}
+        {/* 4. Vehicle Selection (Optional) */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
               <Bus className="w-4 h-4 text-[#1d4ed8]" />
-              <span>৪. গাড়ী নাম্বার (Vehicle Number) *</span>
+              <span>৪. গাড়ী নাম্বার (ঐচ্ছিক — গাড়ি ছাড়াও ট্রিপ তৈরি করা যাবে)</span>
             </label>
-            {direction === 'UP' && vehicleUpTripsToday.length > 0 && nextTripSeqLabel && (
+            {vehicleId && direction === 'UP' && vehicleUpTripsToday.length > 0 && nextTripSeqLabel && (
               <span className="text-[10px] font-bold px-2 py-0.5 bg-[#eff6ff] text-[#1e3a8a] rounded-md border border-[#bfdbfe]">
                 আজকের {nextTripSeqLabel}
               </span>
@@ -361,8 +364,8 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
             value={vehicleId ?? ''}
             onChange={(e) => setVehicleId(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] outline-none"
-            required
           >
+            <option value="">-- গাড়ি ছাড়া ট্রিপ (পরে দৈনিক ট্রিপ থেকে যুক্ত হবে) --</option>
             {vehicles.map((v) => (
               <option key={v.id} value={v.id}>
                 গাড়ি: {v.regNo} ({toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, v.hasEngineCoverSeats))} আসন)
@@ -370,7 +373,13 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
             ))}
           </select>
 
-          {direction === 'UP' && vehicleUpTripsToday.length > 0 && nextTripSeqLabel && (
+          {!vehicleId && (
+            <div className="mt-2 p-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-[11px] font-semibold text-slate-700">
+              গাড়ি নম্বর ছাড়াই সুপারভাইজার দিয়ে ট্রিপ তৈরি হবে; পরে <strong>দৈনিক ট্রিপ</strong> থেকে এডিট করে গাড়ি নম্বর যুক্ত করতে পারবেন।
+            </div>
+          )}
+
+          {vehicleId && direction === 'UP' && vehicleUpTripsToday.length > 0 && nextTripSeqLabel && (
             <div className="mt-2 p-2.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-xs text-[#1e3a8a] flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
               <span>

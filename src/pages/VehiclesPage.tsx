@@ -9,6 +9,7 @@ import {
   buildOwnerWhatsAppMessage,
 } from '../utils/whatsapp.ts';
 import { countTransportTrips } from '../utils/routeSort.ts';
+import { sortVehiclesAscending } from '../utils/sortUtils.ts';
 import { SeatMap } from '../components/SeatMap.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import {
@@ -99,7 +100,7 @@ export const VehiclesPage: React.FC<{
         api.getDrivers().catch(() => ({ drivers: [] as Driver[] })),
         api.getRoutes().catch(() => ({ routes: [] as RouteItem[] })),
       ]);
-      setVehicles(vRes.vehicles);
+      setVehicles(sortVehiclesAscending(vRes.vehicles || []));
       setSchedules(sRes.schedules);
       setDrivers(dRes.drivers || []);
       setRoutes(rRes.routes || []);

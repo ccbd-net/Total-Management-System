@@ -1,5 +1,152 @@
-import type { Schedule, TripExpenseRecord, Reconciliation } from '../types/index.ts';
+import type {
+  Schedule,
+  TripExpenseRecord,
+  TripExpenseCategoryConfig,
+  TripExpenseSplitValues,
+  TripCustomExpenseItem,
+  Reconciliation,
+} from '../types/index.ts';
 import { normalizeRegNo } from './whatsapp.ts';
+
+export const DEFAULT_TRIP_EXPENSE_CATEGORIES: TripExpenseCategoryConfig[] = [
+  {
+    id: 'tollExpense',
+    label: 'টোল ও ফেরি খরচ',
+    legacyKey: 'tollExpense',
+    enabled: true,
+    order: 1,
+  },
+  {
+    id: 'driverAllowance',
+    label: 'ড্রাইভার খোরাকি / ভাতা',
+    legacyKey: 'driverAllowance',
+    enabled: true,
+    order: 2,
+  },
+  {
+    id: 'supervisorAllowance',
+    label: 'সুপারভাইজার খোরাকি',
+    legacyKey: 'supervisorAllowance',
+    enabled: true,
+    order: 3,
+  },
+  {
+    id: 'helperAllowance',
+    label: 'হেল্পার ভাতা',
+    legacyKey: 'helperAllowance',
+    enabled: true,
+    order: 4,
+  },
+  {
+    id: 'maintenanceExpense',
+    label: 'মেরামত / ঘাট / রাস্তা',
+    legacyKey: 'maintenanceExpense',
+    enabled: true,
+    order: 5,
+  },
+];
+
+export function normalizeTripExpenseCategories(
+  raw?: TripExpenseCategoryConfig[] | null
+): TripExpenseCategoryConfig[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_TRIP_EXPENSE_CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  const seenIds = new Set<string>();
+  const cleaned: TripExpenseCategoryConfig[] = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || `expcat-${i + 1}`).trim();
+    const label = String(item.label || '').trim();
+    if (!id || !label || seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const legacyKey =
+      item.legacyKey === 'tollExpense' ||
+      item.legacyKey === 'driverAllowance' ||
+      item.legacyKey === 'supervisorAllowance' ||
+      item.legacyKey === 'helperAllowance' ||
+      item.legacyKey === 'maintenanceExpense'
+        ? item.legacyKey
+        : id === 'tollExpense' ||
+          id === 'driverAllowance' ||
+          id === 'supervisorAllowance' ||
+          id === 'helperAllowance' ||
+          id === 'maintenanceExpense'
+        ? id
+        : undefined;
+
+    cleaned.push({
+      id,
+      label,
+      legacyKey,
+      enabled: item.enabled !== false,
+      order: Number.isFinite(Number(item.order)) ? Number(item.order) : i + 1,
+    });
+  }
+
+  if (cleaned.length === 0) {
+    return DEFAULT_TRIP_EXPENSE_CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  return cleaned.sort((a, b) => a.order - b.order).map((c, idx) => ({ ...c, order: idx + 1 }));
+}
+
+export function hasSplitExpenseData(expense?: Partial<TripExpenseRecord> | null): boolean {
+  if (!expense) return false;
+  return Boolean(
+    expense.upExpenses !== undefined ||
+      expense.downExpenses !== undefined ||
+      expense.upCustomExpenses !== undefined ||
+      expense.downCustomExpenses !== undefined
+  );
+}
+
+function sumSplitMap(map?: TripExpenseSplitValues | null): number {
+  if (!map || typeof map !== 'object') return 0;
+  return Object.values(map).reduce((sum, val) => sum + Math.max(0, Number(val) || 0), 0);
+}
+
+function sumCustomItems(items?: TripCustomExpenseItem[] | null): number {
+  if (!Array.isArray(items)) return 0;
+  return items.reduce((sum, item) => sum + Math.max(0, Number(item?.amount) || 0), 0);
+}
+
+export function computeTripExpenseUpTotal(expense?: Partial<TripExpenseRecord> | null): number {
+  if (!expense) return 0;
+  if (hasSplitExpenseData(expense)) {
+    const total = sumSplitMap(expense.upExpenses) + sumCustomItems(expense.upCustomExpenses);
+    return Math.round(total * 100) / 100;
+  }
+  return 0;
+}
+
+export function computeTripExpenseDownTotal(expense?: Partial<TripExpenseRecord> | null): number {
+  if (!expense) return 0;
+  if (hasSplitExpenseData(expense)) {
+    const total = sumSplitMap(expense.downExpenses) + sumCustomItems(expense.downCustomExpenses);
+    return Math.round(total * 100) / 100;
+  }
+  return 0;
+}
+
+export function computeTripExpenseTotal(expense?: Partial<TripExpenseRecord> | null): number {
+  if (!expense) return 0;
+  if (hasSplitExpenseData(expense)) {
+    return Math.round((computeTripExpenseUpTotal(expense) + computeTripExpenseDownTotal(expense)) * 100) / 100;
+  }
+  const fixed =
+    Math.max(0, Number(expense.tollExpense) || 0) +
+    Math.max(0, Number(expense.driverAllowance) || 0) +
+    Math.max(0, Number(expense.supervisorAllowance) || 0) +
+    Math.max(0, Number(expense.helperAllowance) || 0) +
+    Math.max(0, Number(expense.maintenanceExpense) || 0);
+  const custom = sumCustomItems(expense.customExpenses);
+  return Math.round((fixed + custom) * 100) / 100;
+}
 
 export interface TripCompletenessStep {
   key: 'up' | 'down' | 'checker' | 'fuel' | 'expense' | 'reconciled';
@@ -14,20 +161,6 @@ export interface TripCompletenessResult {
   isComplete: boolean;
   steps: TripCompletenessStep[];
   missingLabels: string[];
-}
-
-export function computeTripExpenseTotal(expense?: Partial<TripExpenseRecord> | null): number {
-  if (!expense) return 0;
-  const fixed =
-    Math.max(0, Number(expense.tollExpense) || 0) +
-    Math.max(0, Number(expense.driverAllowance) || 0) +
-    Math.max(0, Number(expense.supervisorAllowance) || 0) +
-    Math.max(0, Number(expense.helperAllowance) || 0) +
-    Math.max(0, Number(expense.maintenanceExpense) || 0);
-  const custom = Array.isArray(expense.customExpenses)
-    ? expense.customExpenses.reduce((sum, item) => sum + Math.max(0, Number(item?.amount) || 0), 0)
-    : 0;
-  return Math.round((fixed + custom) * 100) / 100;
 }
 
 export function findMatchingTripExpense(

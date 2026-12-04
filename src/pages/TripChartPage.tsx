@@ -7,6 +7,9 @@ import type {
   Driver,
   TripChartSection,
   TripChartRow,
+  SavedTripChart,
+  SavedTripChartDraft,
+  TripChartDateSummary,
   BulkChartTripEntry,
 } from '../types/index.ts';
 import type { NavTab } from '../components/Sidebar.tsx';
@@ -26,6 +29,10 @@ import {
   sortRoutesByNumber,
   stripRouteNumberPrefix,
 } from '../utils/routeSort.ts';
+import {
+  sortVehiclesAscending,
+  sortSupervisorsBengali,
+} from '../utils/sortUtils.ts';
 import { DigitalClockPicker } from '../components/DigitalClockPicker.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import {
@@ -52,12 +59,16 @@ import {
   Download,
   Share2,
   MessageCircle,
+  FolderOpen,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
-interface RowDraft {
+interface RowDraft extends SavedTripChartDraft {
   vehicleId: string;
   driver: string;
   supervisor: string;
+  scheduleId?: string;
 }
 
 interface SlotGeneratorState {
@@ -129,10 +140,38 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
 
   // Master data
+  const [masterTemplateSections, setMasterTemplateSections] = useState<TripChartSection[]>([]);
   const [sections, setSections] = useState<TripChartSection[]>([]);
   const [templateUpdatedAt, setTemplateUpdatedAt] = useState<string>('');
   const [templateDirty, setTemplateDirty] = useState<boolean>(false);
   const [editTemplateMode, setEditTemplateMode] = useState<boolean>(false);
+
+  // Date-wise saved charts state
+  const [savedChartSummaries, setSavedChartSummaries] = useState<TripChartDateSummary[]>([]);
+  const [activeSavedChart, setActiveSavedChart] = useState<SavedTripChart | null>(null);
+  const [chartTitle, setChartTitle] = useState<string>('');
+  const [chartDirty, setChartDirty] = useState<boolean>(false);
+  const [savingDatedChart, setSavingDatedChart] = useState<boolean>(false);
+  const [savedListExpanded, setSavedListExpanded] = useState<boolean>(true);
+  const [savedListQuery, setSavedListQuery] = useState<string>('');
+
+  // Inline edit / delete state for created trips & saved dated charts
+  const [editingRowIds, setEditingRowIds] = useState<Record<string, boolean>>({});
+  const [editingRowBackups, setEditingRowBackups] = useState<
+    Record<string, { row: TripChartRow; draft: RowDraft }>
+  >({});
+  const [savingRowId, setSavingRowId] = useState<string | null>(null);
+  const [deleteChartModal, setDeleteChartModal] = useState<{
+    summary: TripChartDateSummary;
+    deleteSchedules: boolean;
+  } | null>(null);
+  const [deletingChart, setDeletingChart] = useState<boolean>(false);
+  const [deleteCreatedRowModal, setDeleteCreatedRowModal] = useState<{
+    sectionId: string;
+    rowId: string;
+    schedule: Schedule;
+  } | null>(null);
+  const [deletingCreatedRow, setDeletingCreatedRow] = useState<boolean>(false);
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [routes, setRoutes] = useState<RouteItem[]>([]);
@@ -169,6 +208,12 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
 
   const [slotGenModal, setSlotGenModal] = useState<SlotGeneratorState | null>(null);
 
+  const companyScopeKey = user?.companyId || localStorage.getItem('zb_active_company_id') || 'default';
+  const getLocalDraftStorageKey = useCallback(
+    (dateStr: string) => `zb_trip_chart_draft_${companyScopeKey}_${dateStr}`,
+    [companyScopeKey]
+  );
+
   const upRoutes = useMemo(
     () => sortRoutesByNumber(routes.filter((r) => r.status === 'active' && r.direction === 'UP')),
     [routes]
@@ -177,25 +222,38 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   const routeMap = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
   const vehicleMap = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles]);
 
+  const loadSavedChartSummaries = useCallback(async () => {
+    try {
+      const res = await api.getSavedTripCharts();
+      setSavedChartSummaries(res.summaries || []);
+    } catch (err) {
+      console.error('Failed to load saved chart summaries:', err);
+    }
+  }, []);
+
   const loadPrerequisites = useCallback(async () => {
     setLoading(true);
     setErrorMsg('');
     try {
-      const [tmplRes, vRes, rRes, sRes, dRes] = await Promise.all([
+      const [tmplRes, vRes, rRes, sRes, dRes, savedListRes] = await Promise.all([
         api.getTripChartTemplate(),
         api.getVehicles(),
         api.getRoutes(),
         api.getSupervisors(),
         api.getDrivers(),
+        api.getSavedTripCharts().catch(() => ({ success: true, charts: [], summaries: [] })),
       ]);
 
-      setVehicles((vRes.vehicles || []).filter((v) => v.status === 'active'));
+      setVehicles(sortVehiclesAscending((vRes.vehicles || []).filter((v) => v.status === 'active')));
       setRoutes(rRes.routes || []);
-      setSupervisors((sRes.supervisors || []).filter((s) => s.status !== 'inactive'));
+      setSupervisors(sortSupervisorsBengali((sRes.supervisors || []).filter((s) => s.status !== 'inactive')));
       setDrivers((dRes.drivers || []).filter((d) => d.status !== 'inactive'));
+      setSavedChartSummaries(savedListRes?.summaries || []);
 
       if (tmplRes?.template) {
-        setSections(tmplRes.template.sections || []);
+        const tmplSecs = tmplRes.template.sections || [];
+        setMasterTemplateSections(tmplSecs);
+        setSections((prev) => (prev.length > 0 ? prev : tmplSecs));
         setTemplateUpdatedAt(tmplRes.template.updatedAt || '');
         setTemplateDirty(false);
       }
@@ -206,49 +264,116 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     }
   }, []);
 
-  const loadDaySchedules = useCallback(async () => {
-    setLoadingDaySchedules(true);
-    try {
-      const res = await api.getSchedules({
-        date: targetDate,
-      });
-      const activeList = (res.schedules || []).filter((s) => s.status !== 'cancelled');
-      setAllDayRelatedSchedules(activeList);
-      setExistingSchedules(
-        activeList.filter((s) => s.date === targetDate && s.direction === 'UP')
-      );
-    } catch (err) {
-      console.error('Failed to load day schedules:', err);
-    } finally {
-      setLoadingDaySchedules(false);
-    }
-  }, [targetDate]);
+  const loadDayData = useCallback(
+    async (options?: { preserveEdits?: boolean }) => {
+      setLoadingDaySchedules(true);
+      try {
+        const [schedRes, chartRes] = await Promise.all([
+          api.getSchedules({ date: targetDate }),
+          api.getSavedTripChartByDate(targetDate).catch(() => ({ success: true, chart: null })),
+        ]);
+        const activeList = (schedRes.schedules || []).filter((s) => s.status !== 'cancelled');
+        setAllDayRelatedSchedules(activeList);
+        setExistingSchedules(
+          activeList.filter((s) => s.date === targetDate && s.direction === 'UP')
+        );
+
+        if (!options?.preserveEdits) {
+          const saved = chartRes?.chart || null;
+          setActiveSavedChart(saved);
+          if (saved) {
+            setSections(saved.sections || []);
+            setRowDrafts(saved.drafts || {});
+            setChartTitle(saved.title || '');
+            setChartDirty(false);
+          } else {
+            if (masterTemplateSections.length > 0) {
+              setSections(masterTemplateSections);
+            }
+            let localDrafts: Record<string, RowDraft> = {};
+            let hasLocal = false;
+            try {
+              const raw = localStorage.getItem(getLocalDraftStorageKey(targetDate));
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed?.drafts && typeof parsed.drafts === 'object') {
+                  localDrafts = parsed.drafts;
+                  hasLocal = Object.keys(localDrafts).length > 0;
+                }
+                if (typeof parsed?.title === 'string') {
+                  setChartTitle(parsed.title);
+                } else {
+                  setChartTitle('');
+                }
+              } else {
+                setChartTitle('');
+              }
+            } catch {
+              setChartTitle('');
+            }
+            setRowDrafts(localDrafts);
+            setChartDirty(hasLocal);
+          }
+          setEditingRowIds({});
+          setEditingRowBackups({});
+        }
+      } catch (err) {
+        console.error('Failed to load day schedules/chart:', err);
+      } finally {
+        setLoadingDaySchedules(false);
+      }
+    },
+    [targetDate, masterTemplateSections, getLocalDraftStorageKey]
+  );
 
   useEffect(() => {
     loadPrerequisites();
   }, [loadPrerequisites]);
 
   useEffect(() => {
-    loadDaySchedules();
-  }, [loadDaySchedules]);
+    loadDayData();
+  }, [loadDayData]);
 
-  useDataSync(loadDaySchedules);
+  const handleSyncRefresh = useCallback(() => {
+    loadDayData({ preserveEdits: true });
+    loadSavedChartSummaries();
+  }, [loadDayData, loadSavedChartSummaries]);
 
-  // When targetDate changes, reset any stale incomplete alert
+  useDataSync(handleSyncRefresh);
+
+  // When targetDate changes, reset any stale incomplete alert & section filter if invalid
   useEffect(() => {
     setShowIncompleteAlert(false);
     setSuccessMsg('');
     setErrorMsg('');
+    setSelectedSectionFilter('ALL');
   }, [targetDate]);
 
   // Match template rows to existing UP schedules on targetDate
-  // Strategy: match by (routeId === s.routeId || !row.routeId) AND departureTime === s.departureTime (1-to-1 greedy consume)
+  // Strategy: match by saved scheduleId first, then greedy 1-to-1 by (routeId + departureTime)
   const matchedScheduleByRowId = useMemo(() => {
     const map = new Map<string, Schedule>();
     const consumedScheduleIds = new Set<string>();
 
+    // Pass 1: Explicit scheduleId links stored on rowDrafts
     for (const sec of sections) {
       for (const row of sec.rows || []) {
+        const linkedId = rowDrafts[row.id]?.scheduleId;
+        if (!linkedId) continue;
+        const exact = existingSchedules.find(
+          (s) => s.id === linkedId && !consumedScheduleIds.has(s.id)
+        );
+        if (exact) {
+          consumedScheduleIds.add(exact.id);
+          map.set(row.id, exact);
+        }
+      }
+    }
+
+    // Pass 2: Fallback by (departureTime + routeId)
+    for (const sec of sections) {
+      for (const row of sec.rows || []) {
+        if (map.has(row.id)) continue;
         const effRouteId = row.routeId || sec.defaultRouteId || upRoutes[0]?.id || '';
         const match = existingSchedules.find((s) => {
           if (consumedScheduleIds.has(s.id)) return false;
@@ -263,7 +388,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       }
     }
     return map;
-  }, [sections, existingSchedules, upRoutes]);
+  }, [sections, existingSchedules, rowDrafts, upRoutes]);
 
   // Identify vehicles currently in Night Hold so they show "নাইট হোল্ড" & cannot be double-booked
   const nightHoldVehicleIds = useMemo(() => {
@@ -276,7 +401,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         !s.returnTripCreated &&
         !s.reconciled &&
         s.date !== targetDate;
-      if (isHoldOnTarget || isPrevDayUnreturnedHold) {
+      if ((isHoldOnTarget || isPrevDayUnreturnedHold) && s.vehicleId) {
         holdSet.add(s.vehicleId);
       }
     }
@@ -284,8 +409,8 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   }, [allDayRelatedSchedules, targetDate]);
 
   const orderedVehiclesForSelect = useMemo(() => {
-    const avail = vehicles.filter((v) => !nightHoldVehicleIds.has(v.id));
-    const held = vehicles.filter((v) => nightHoldVehicleIds.has(v.id));
+    const avail = sortVehiclesAscending(vehicles.filter((v) => !nightHoldVehicleIds.has(v.id)));
+    const held = sortVehiclesAscending(vehicles.filter((v) => nightHoldVehicleIds.has(v.id)));
     return [...avail, ...held];
   }, [vehicles, nightHoldVehicleIds]);
 
@@ -310,6 +435,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     const vehicleDayCounts = new Map<string, number>();
 
     for (const s of existingSchedules) {
+      if (!s.vehicleId) continue;
       const vtKey = `${s.vehicleId}::${s.departureTime.trim()}`;
       if (!seenVehicleTime.has(vtKey)) {
         seenVehicleTime.set(vtKey, s.tripNo);
@@ -325,13 +451,19 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         const createdSchedule = matchedScheduleByRowId.get(row.id);
 
         if (createdSchedule) {
+          const isEditingThisRow = Boolean(editingRowIds[row.id]);
+          const createdVeh = createdSchedule.vehicleId ? vehicleMap.get(createdSchedule.vehicleId) : undefined;
+          const activeDraft: RowDraft = isEditingThisRow && rowDrafts[row.id]
+            ? rowDrafts[row.id]
+            : {
+                vehicleId: createdSchedule.vehicleId || '',
+                driver: createdSchedule.driver?.trim() || createdVeh?.driverName?.trim() || '',
+                supervisor: createdSchedule.supervisor,
+                scheduleId: createdSchedule.id,
+              };
           perRowStatus.set(row.id, {
             createdSchedule,
-            draft: {
-              vehicleId: createdSchedule.vehicleId,
-              driver: createdSchedule.driver || '',
-              supervisor: createdSchedule.supervisor,
-            },
+            draft: activeDraft,
             state: 'created',
             tripSeqLabel: createdSchedule.tripSequenceLabel,
             effRouteId,
@@ -354,11 +486,21 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
           continue;
         }
 
-        if (!hasVeh || !hasSup) {
+        if (!hasSup) {
           perRowStatus.set(row.id, {
             draft,
             state: 'incomplete',
-            errorText: !hasVeh ? 'গাড়ি নং দিন' : 'সুপারভাইজার দিন',
+            errorText: 'সুপারভাইজার দিন',
+            effRouteId,
+            vehicleRent,
+          });
+          continue;
+        }
+
+        if (!hasVeh) {
+          perRowStatus.set(row.id, {
+            draft,
+            state: 'ready',
             effRouteId,
             vehicleRent,
           });
@@ -403,7 +545,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     }
 
     return perRowStatus;
-  }, [sections, existingSchedules, matchedScheduleByRowId, rowDrafts, upRoutes, routeMap]);
+  }, [sections, existingSchedules, matchedScheduleByRowId, rowDrafts, editingRowIds, upRoutes, routeMap, vehicleMap]);
 
   // Summary counts across entire chart
   const summaryCounts = useMemo(() => {
@@ -424,8 +566,27 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     return { total, created, ready, incomplete, duplicate, empty };
   }, [rowComputation]);
 
+  // Auto-backup drafts locally per date so unsubmitted entries survive accidental navigation
+  useEffect(() => {
+    if (loading || loadingDaySchedules) return;
+    try {
+      const hasAny = Object.values(rowDrafts).some(
+        (d) => d && (d.vehicleId || d.supervisor || d.driver || d.scheduleId)
+      );
+      if (hasAny) {
+        localStorage.setItem(
+          getLocalDraftStorageKey(targetDate),
+          JSON.stringify({ title: chartTitle, drafts: rowDrafts, savedAt: new Date().toISOString() })
+        );
+      } else {
+        localStorage.removeItem(getLocalDraftStorageKey(targetDate));
+      }
+    } catch {}
+  }, [rowDrafts, chartTitle, targetDate, loading, loadingDaySchedules, getLocalDraftStorageKey]);
+
   // Update draft for a row (auto-populates driver when vehicle changes!)
   const updateRowDraft = (rowId: string, patch: Partial<RowDraft>) => {
+    setChartDirty(true);
     setRowDrafts((prev) => {
       const current = prev[rowId] || { vehicleId: '', driver: '', supervisor: '' };
       const next: RowDraft = { ...current, ...patch };
@@ -441,10 +602,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     });
   };
 
-  // Template mutation helpers
+  // Template/chart section mutation helpers
   const mutateSections = (updater: (prev: TripChartSection[]) => TripChartSection[]) => {
     setSections((prev) => updater(prev));
     setTemplateDirty(true);
+    setChartDirty(true);
   };
 
   const handleUpdateSectionMeta = (sectionId: string, patch: Partial<TripChartSection>) => {
@@ -603,6 +765,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     setSuccessMsg('');
     try {
       const res = await api.saveTripChartTemplate(sections);
+      setMasterTemplateSections(res.template.sections || []);
       setSections(res.template.sections || []);
       setTemplateUpdatedAt(res.template.updatedAt || '');
       setTemplateDirty(false);
@@ -611,6 +774,257 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       setErrorMsg(err.message || 'টেমপ্লেট সংরক্ষণ করা যায়নি।');
     } finally {
       setSavingTemplate(false);
+    }
+  };
+
+  const buildCombinedDraftSnapshot = useCallback(
+    (overrideDrafts?: Record<string, RowDraft>, createdLinks?: Record<string, string>) => {
+      const baseDrafts = overrideDrafts || rowDrafts;
+      const snapshot: Record<string, SavedTripChartDraft> = {};
+      for (const sec of sections) {
+        for (const row of sec.rows || []) {
+          const linkedCreated = matchedScheduleByRowId.get(row.id);
+          const d = baseDrafts[row.id];
+          const explicitSchedId = createdLinks?.[row.id] || d?.scheduleId || linkedCreated?.id;
+          if (d && (d.vehicleId || d.supervisor || d.driver || explicitSchedId)) {
+            snapshot[row.id] = {
+              vehicleId: d.vehicleId || '',
+              driver: d.driver || '',
+              supervisor: d.supervisor || '',
+              ...(explicitSchedId ? { scheduleId: explicitSchedId } : {}),
+            };
+          } else if (linkedCreated) {
+            snapshot[row.id] = {
+              vehicleId: linkedCreated.vehicleId || '',
+              driver: linkedCreated.driver || '',
+              supervisor: linkedCreated.supervisor || '',
+              scheduleId: linkedCreated.id,
+            };
+          }
+        }
+      }
+      return snapshot;
+    },
+    [sections, rowDrafts, matchedScheduleByRowId]
+  );
+
+  const handleSaveDatedChart = async (silent: boolean = false) => {
+    if (sections.length === 0) {
+      if (!silent) setErrorMsg('সেভ করার জন্য চার্টে কমপক্ষে একটি সেকশন থাকতে হবে।');
+      return;
+    }
+    setSavingDatedChart(true);
+    if (!silent) {
+      setErrorMsg('');
+      setSuccessMsg('');
+    }
+    try {
+      const draftsSnapshot = buildCombinedDraftSnapshot();
+      const res = await api.saveTripChartForDate(targetDate, {
+        title: chartTitle.trim(),
+        sections,
+        drafts: draftsSnapshot,
+        createdCount: existingSchedules.length,
+      });
+      setActiveSavedChart(res.chart);
+      setChartDirty(false);
+      try {
+        localStorage.removeItem(getLocalDraftStorageKey(targetDate));
+      } catch {}
+      await loadSavedChartSummaries();
+      if (!silent) {
+        setSuccessMsg(
+          `সফল! ${formatBengaliDate(targetDate)} তারিখের ডিজিটাল ট্রিপ চার্ট স্থায়ীভাবে সেভ হয়েছে।`
+        );
+      }
+    } catch (err: any) {
+      if (!silent) {
+        setErrorMsg(err.message || 'তারিখসহ ডিজিটাল চার্ট সেভ করা যায়নি।');
+      }
+    } finally {
+      setSavingDatedChart(false);
+    }
+  };
+
+  const handleStartEditCreatedRow = (secId: string, row: TripChartRow, createdSchedule: Schedule) => {
+    const createdVeh = createdSchedule.vehicleId ? vehicleMap.get(createdSchedule.vehicleId) : undefined;
+    const currentDraft: RowDraft = {
+      vehicleId: createdSchedule.vehicleId || '',
+      driver: createdSchedule.driver?.trim() || createdVeh?.driverName?.trim() || '',
+      supervisor: createdSchedule.supervisor || '',
+      scheduleId: createdSchedule.id,
+    };
+    setEditingRowBackups((prev) => ({
+      ...prev,
+      [row.id]: { row: { ...row }, draft: { ...currentDraft } },
+    }));
+    setRowDrafts((prev) => ({ ...prev, [row.id]: currentDraft }));
+    setEditingRowIds((prev) => ({ ...prev, [row.id]: true }));
+  };
+
+  const handleCancelEditCreatedRow = (secId: string, rowId: string) => {
+    const backup = editingRowBackups[rowId];
+    if (backup) {
+      setSections((prev) =>
+        prev.map((sec) =>
+          sec.id === secId
+            ? { ...sec, rows: sec.rows.map((r) => (r.id === rowId ? backup.row : r)) }
+            : sec
+        )
+      );
+      setRowDrafts((prev) => ({ ...prev, [rowId]: backup.draft }));
+    }
+    setEditingRowIds((prev) => {
+      const next = { ...prev };
+      delete next[rowId];
+      return next;
+    });
+    setEditingRowBackups((prev) => {
+      const next = { ...prev };
+      delete next[rowId];
+      return next;
+    });
+  };
+
+  const handleSaveEditCreatedRow = async (
+    sec: TripChartSection,
+    row: TripChartRow,
+    createdSchedule: Schedule
+  ) => {
+    const draft = rowDrafts[row.id];
+    if (!draft || !draft.supervisor?.trim()) {
+      setErrorMsg('এডিট সেভ করতে সুপারভাইজার নির্বাচন করা আবশ্যক।');
+      return;
+    }
+    const effRouteId = row.routeId || sec.defaultRouteId || upRoutes[0]?.id || '';
+    setSavingRowId(row.id);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await api.updateSchedule(createdSchedule.id, {
+        departureTime: row.departureTime,
+        vehicleId: draft.vehicleId || '',
+        supervisor: draft.supervisor.trim(),
+        routeId: effRouteId,
+        driver: draft.driver || '',
+        updateReason: 'ডিজিটাল ট্রিপ চার্ট থেকে এডিট করা হয়েছে',
+      });
+
+      const updatedSched = res.schedule;
+      const updatedDrafts: Record<string, RowDraft> = {
+        ...rowDrafts,
+        [row.id]: {
+          vehicleId: updatedSched.vehicleId || '',
+          driver: updatedSched.driver || '',
+          supervisor: updatedSched.supervisor || '',
+          scheduleId: updatedSched.id,
+        },
+      };
+      setRowDrafts(updatedDrafts);
+      setEditingRowIds((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+      setEditingRowBackups((prev) => {
+        const next = { ...prev };
+        delete next[row.id];
+        return next;
+      });
+
+      // Keep saved dated chart in sync automatically if it exists or user wants it preserved
+      const snapshot = buildCombinedDraftSnapshot(updatedDrafts);
+      const savedChartRes = await api.saveTripChartForDate(targetDate, {
+        title: chartTitle.trim(),
+        sections,
+        drafts: snapshot,
+      });
+      setActiveSavedChart(savedChartRes.chart);
+      setChartDirty(false);
+
+      await Promise.all([loadDayData({ preserveEdits: true }), loadSavedChartSummaries()]);
+      setSuccessMsg(`ট্রিপ ${updatedSched.tripNo} এর তথ্য সফলভাবে এডিট ও সেভ করা হয়েছে।`);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'ট্রিপ এডিট সংরক্ষণ করা যায়নি।');
+    } finally {
+      setSavingRowId(null);
+    }
+  };
+
+  const handleConfirmDeleteCreatedRow = async () => {
+    if (!deleteCreatedRowModal) return;
+    const { rowId, schedule } = deleteCreatedRowModal;
+    setDeletingCreatedRow(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      await api.deleteSchedule(schedule.id);
+      const nextDrafts = { ...rowDrafts };
+      delete nextDrafts[rowId];
+      setRowDrafts(nextDrafts);
+      setDeleteCreatedRowModal(null);
+
+      if (activeSavedChart) {
+        const snapshot = buildCombinedDraftSnapshot(nextDrafts);
+        const savedChartRes = await api.saveTripChartForDate(targetDate, {
+          title: chartTitle.trim(),
+          sections,
+          drafts: snapshot,
+          createdCount: Math.max(0, existingSchedules.length - 1),
+        });
+        setActiveSavedChart(savedChartRes.chart);
+        setChartDirty(false);
+      }
+
+      await Promise.all([loadDayData({ preserveEdits: true }), loadSavedChartSummaries()]);
+      setSuccessMsg(`ট্রিপ ${schedule.tripNo} সফলভাবে ডিলিট করা হয়েছে।`);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'ট্রিপটি ডিলিট করা যায়নি।');
+    } finally {
+      setDeletingCreatedRow(false);
+    }
+  };
+
+  const handleConfirmDeleteSavedChart = async () => {
+    if (!deleteChartModal) return;
+    const { summary, deleteSchedules } = deleteChartModal;
+    setDeletingChart(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await api.deleteSavedTripChart(summary.date, { deleteSchedules });
+      setDeleteChartModal(null);
+
+      if (summary.date === targetDate) {
+        setActiveSavedChart(null);
+        setChartTitle('');
+        setChartDirty(false);
+        setRowDrafts({});
+        try {
+          localStorage.removeItem(getLocalDraftStorageKey(summary.date));
+        } catch {}
+        if (masterTemplateSections.length > 0) {
+          setSections(masterTemplateSections);
+        }
+      }
+
+      await Promise.all([
+        loadDayData(),
+        loadSavedChartSummaries(),
+      ]);
+
+      const parts: string[] = [`${formatBengaliDate(summary.date)} তারিখের সংরক্ষিত চার্ট ডিলিট হয়েছে`];
+      if (res.deletedSchedulesCount > 0) {
+        parts.push(`${toBengaliDigits(res.deletedSchedulesCount)}টি খালি আপ ট্রিপ মুছে ফেলা হয়েছে`);
+      }
+      if (res.skippedBookedCount > 0) {
+        parts.push(`${toBengaliDigits(res.skippedBookedCount)}টি বুকিংযুক্ত/সমন্বিত ট্রিপ সুরক্ষিত আছে`);
+      }
+      setSuccessMsg(`${parts.join(' · ')}।`);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'সংরক্ষিত চার্ট ডিলিট করা যায়নি।');
+    } finally {
+      setDeletingChart(false);
     }
   };
 
@@ -686,17 +1100,20 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     if (summaryCounts.incomplete > 0 || summaryCounts.duplicate > 0) {
       setShowIncompleteAlert(true);
       setErrorMsg(
-        'কিছু পূরণকৃত সারিতে গাড়ি বা সুপারভাইজার অসম্পূর্ণ অথবা ডুপ্লিকেট সময় রয়েছে। লাল চিহ্নিত সারি ঠিক করুন অথবা ফাঁকা রাখুন।'
+        'কিছু পূরণকৃত সারিতে সুপারভাইজার অসম্পূর্ণ অথবা ডুপ্লিকেট সময় রয়েছে। লাল চিহ্নিত সারি ঠিক করুন অথবা ফাঁকা রাখুন।'
       );
       return;
     }
 
     const entries: BulkChartTripEntry[] = [];
+    const submittedRowIds = new Set<string>();
     for (const sec of sections) {
       for (const row of sec.rows || []) {
         const info = rowComputation.get(row.id);
         if (!info || info.state !== 'ready') continue;
+        submittedRowIds.add(row.id);
         entries.push({
+          rowId: row.id,
           sectionId: sec.id,
           sectionTitle: sec.title,
           serialNo: row.serialNo,
@@ -710,7 +1127,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     }
 
     if (entries.length === 0) {
-      setErrorMsg('সাবমিট করার জন্য কমপক্ষে একটি সারিতে গাড়ি নং এবং সুপারভাইজার উভয়ই নির্বাচন করুন।');
+      setErrorMsg('সাবমিট করার জন্য কমপক্ষে একটি সারিতে সুপারভাইজার নির্বাচন করুন (গাড়ি নম্বর ঐচ্ছিক)।');
       return;
     }
 
@@ -719,6 +1136,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       // Save template first automatically if user modified times/routes before bulk submit
       if (templateDirty) {
         const savedTmpl = await api.saveTripChartTemplate(sections);
+        setMasterTemplateSections(savedTmpl.template.sections || []);
         setTemplateUpdatedAt(savedTmpl.template.updatedAt || '');
         setTemplateDirty(false);
       }
@@ -728,29 +1146,38 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         entries,
       });
 
-      await loadDaySchedules();
-
-      // Clear drafts for newly created rows
+      const createdLinks = res.createdRowLinks || {};
+      const nextDrafts: Record<string, RowDraft> = { ...rowDrafts };
       if (res.createdCount > 0) {
-        setRowDrafts((prev) => {
-          const next = { ...prev };
-          for (const sec of sections) {
-            for (const row of sec.rows || []) {
-              const rowDraft = prev[row.id];
-              if (!rowDraft?.vehicleId) continue;
-              const createdMatch = res.createdSchedules.find(
-                (s) =>
-                  s.vehicleId === rowDraft.vehicleId &&
-                  s.departureTime.trim() === row.departureTime.trim()
-              );
-              if (createdMatch) {
-                delete next[row.id];
-              }
+        for (const sec of sections) {
+          for (const row of sec.rows || []) {
+            if (!submittedRowIds.has(row.id)) continue;
+            const d = nextDrafts[row.id];
+            if (!d) continue;
+            const linkedId = createdLinks[row.id];
+            if (linkedId) {
+              nextDrafts[row.id] = { ...d, scheduleId: linkedId };
             }
           }
-          return next;
+        }
+        setRowDrafts(nextDrafts);
+
+        // Automatically persist this date's chart snapshot so user can always find/edit/delete it by date!
+        const draftsSnapshot = buildCombinedDraftSnapshot(nextDrafts, createdLinks);
+        const savedDated = await api.saveTripChartForDate(targetDate, {
+          title: chartTitle.trim(),
+          sections,
+          drafts: draftsSnapshot,
+          createdCount: existingSchedules.length + res.createdCount,
         });
+        setActiveSavedChart(savedDated.chart);
+        setChartDirty(false);
+        try {
+          localStorage.removeItem(getLocalDraftStorageKey(targetDate));
+        } catch {}
       }
+
+      await Promise.all([loadDayData({ preserveEdits: true }), loadSavedChartSummaries()]);
 
       const dupCount = res.skippedDuplicates?.length || 0;
       const errCount = res.errors?.length || 0;
@@ -758,7 +1185,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         setSuccessMsg(
           `সফল! ${formatBengaliDate(targetDate)} তারিখের জন্য সিরিয়ালি ${toBengaliDigits(
             res.createdCount
-          )}টি আপ ট্রিপ তৈরি হয়েছে${
+          )}টি আপ ট্রিপ তৈরি ও তারিখসহ চার্ট সেভ হয়েছে${
             dupCount > 0 ? ` (${toBengaliDigits(dupCount)}টি ডুপ্লিকেট বাদ)` : ''
           }${errCount > 0 ? ` · ${toBengaliDigits(errCount)}টি ত্রুটি` : ''}।`
         );
@@ -808,7 +1235,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     const hasAnyAssigned = visibleSections.some((sec) =>
       (sec.rows || []).some((row) => {
         const info = rowComputation.get(row.id);
-        return info?.state === 'created' || Boolean(info?.draft.vehicleId);
+        return (
+          info?.state === 'created' ||
+          Boolean(info?.draft.vehicleId) ||
+          Boolean(info?.draft.supervisor?.trim())
+        );
       })
     );
 
@@ -831,7 +1262,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       const targetRows = (sec.rows || []).filter((row) => {
         if (!hasAnyAssigned) return true;
         const info = rowComputation.get(row.id);
-        return info?.state === 'created' || Boolean(info?.draft.vehicleId);
+        return (
+          info?.state === 'created' ||
+          Boolean(info?.draft.vehicleId) ||
+          Boolean(info?.draft.supervisor?.trim())
+        );
       });
       if (targetRows.length === 0) continue;
 
@@ -843,14 +1278,18 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
           const info = rowComputation.get(row.id);
           const routeObj = info?.effRouteId ? routeMap.get(info.effRouteId) : undefined;
           const vehObj = info?.draft.vehicleId ? vehicleMap.get(info.draft.vehicleId) : undefined;
+          const fallbackCreatedReg =
+            info?.createdSchedule?.vehicleRegNo && info.createdSchedule.vehicleRegNo !== 'অনির্ধারিত'
+              ? info.createdSchedule.vehicleRegNo
+              : '';
           return {
             id: row.id,
             serialBn: toBengaliDigits(runningSerial),
             timeText: formatTime12Hour(row.departureTime),
-            vehicleNo: vehObj?.regNo || '-',
+            vehicleNo: vehObj?.regNo || fallbackCreatedReg || 'অনির্ধারিত',
             supervisor: info?.draft.supervisor || '-',
-            driver: info?.draft.driver || '-',
             routeName: routeObj ? stripRouteNumberPrefix(routeObj.name) : sec.title,
+            driver: info?.draft.driver?.trim() || vehObj?.driverName?.trim() || '-',
           };
         }),
       });
@@ -904,7 +1343,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       }
       for (const r of grp.rows) {
         bodyLines.push(
-          `${r.serialBn}. ${r.timeText} | গাড়ী: ${r.vehicleNo} | সুভা: ${r.supervisor} | ড্রা: ${r.driver} | রুট: ${r.routeName}`
+          `${r.serialBn}. ${r.timeText} | গাড়ি: ${r.vehicleNo} | সুভা: ${r.supervisor} | রুট: ${r.routeName} | ড্রা: ${r.driver}`
         );
       }
     }
@@ -973,12 +1412,31 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                 ডিজিটাল আপ ট্রিপ চার্ট — মাস্টার সময়সূচি ও বাল্ক ট্রিপ তৈরি
               </h2>
               <p className="text-[11px] text-[#dbeafe] leading-tight truncate">
-                শুধু আপ ট্রিপ (UP) · এক ক্লিকে সিরিয়াল ট্রিপ তৈরি · গাড়িতে অটো ড্রাইভার · ফাঁকা সারি অটো-স্কিপ
+                শুধু আপ ট্রিপ (UP) · গাড়ি ছাড়াও শুধু সুপারভাইজার দিয়ে ট্রিপ প্রস্তুত ও PDF/প্রিন্ট · ফাঁকা সারি অটো-স্কিপ
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleSaveDatedChart(false)}
+              disabled={savingDatedChart}
+              className="min-h-[36px] px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              title="বর্তমান তারিখের সকল ডাটা স্থায়ীভাবে সেভ করুন"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>
+                {savingDatedChart
+                  ? 'সেভ হচ্ছে...'
+                  : chartDirty
+                  ? 'তারিখসহ সেভ করুন *'
+                  : activeSavedChart
+                  ? 'চার্ট আপডেট সেভ'
+                  : 'তারিখসহ চার্ট সেভ'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={handlePrintChart}
@@ -1135,6 +1593,17 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               <span>নতুন সেকশন</span>
             </button>
 
+            <input
+              type="text"
+              value={chartTitle}
+              onChange={(e) => {
+                setChartTitle(e.target.value);
+                setChartDirty(true);
+              }}
+              placeholder="চার্টের শিরোনাম/নোট (ঐচ্ছিক)..."
+              className="min-h-[34px] px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] w-44"
+            />
+
             <button
               type="button"
               onClick={handleSaveTemplate}
@@ -1150,7 +1619,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                 {savingTemplate
                   ? 'সংরক্ষণ হচ্ছে...'
                   : templateDirty
-                  ? 'সময়সূচি টেমপ্লেট সংরক্ষণ করুন *'
+                  ? 'টেমপ্লেট সেভ *'
                   : 'টেমপ্লেট সংরক্ষণ'}
               </span>
             </button>
@@ -1161,8 +1630,18 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         <div className="px-3.5 py-2 bg-white flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 font-semibold">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
             <span className="text-slate-900 font-bold">
-              তারিখ: {formatBengaliDate(targetDate)}
+              তারিখ: {formatBengaliDate(targetDate)} ({getBengaliDayName(targetDate)})
             </span>
+            <span className="text-slate-300">·</span>
+            {activeSavedChart ? (
+              <span className="text-emerald-700 font-bold">
+                চার্ট সেভ অবস্থা: সংরক্ষিত ✓
+              </span>
+            ) : (
+              <span className="text-amber-700 font-bold">
+                চার্ট সেভ অবস্থা: অসংরক্ষিত
+              </span>
+            )}
             <span className="text-slate-300">·</span>
             <span>মোট স্লট: {toBengaliDigits(summaryCounts.total)}</span>
             <span className="text-slate-300">·</span>
@@ -1195,13 +1674,185 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               </>
             )}
           </div>
-          {templateUpdatedAt && (
-            <div className="text-[10px] text-slate-500 tabular-nums">
-              সর্বশেষ টেমপ্লেট সংরক্ষণ: {formatBengaliDate(templateUpdatedAt)}{' '}
-              {formatTime12Hour(templateUpdatedAt)}
-            </div>
-          )}
+          <div className="text-[10px] text-slate-500 tabular-nums">
+            {activeSavedChart?.updatedAt
+              ? `চার্ট সেভ: ${formatBengaliDate(activeSavedChart.updatedAt)} ${formatTime12Hour(
+                  activeSavedChart.updatedAt
+                )}`
+              : templateUpdatedAt
+              ? `টেমপ্লেট: ${formatBengaliDate(templateUpdatedAt)} ${formatTime12Hour(
+                  templateUpdatedAt
+                )}`
+              : ''}
+          </div>
         </div>
+      </div>
+
+      {/* Saved Date-Wise Charts Discovery Panel */}
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs print:hidden">
+        <div className="px-3.5 py-2 bg-[#f8fafc] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setSavedListExpanded((v) => !v)}
+            className="flex items-center gap-2 text-left cursor-pointer"
+          >
+            <FolderOpen className="w-4 h-4 text-[#1d4ed8] shrink-0" />
+            <span className="text-xs font-extrabold text-[#1e3a8a]">
+              তারিখ অনুযায়ী সংরক্ষিত চার্ট তালিকা ({toBengaliDigits(savedChartSummaries.length)})
+            </span>
+            {savedListExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+            )}
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {savedListExpanded && savedChartSummaries.length > 0 && (
+              <div className="relative">
+                <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={savedListQuery}
+                  onChange={(e) => setSavedListQuery(e.target.value)}
+                  placeholder="তারিখ বা শিরোনাম খুঁজুন..."
+                  className="min-h-[30px] pl-6 pr-2 py-0.5 bg-white border border-slate-200 rounded-md text-[11px] font-medium text-slate-800 outline-none focus:ring-2 focus:ring-[#1d4ed8] w-44"
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => handleSaveDatedChart(false)}
+              disabled={savingDatedChart}
+              className="min-h-[30px] px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-3 h-3" />
+              <span>বর্তমান তারিখ ({formatBengaliDate(targetDate)}) সেভ করুন</span>
+            </button>
+          </div>
+        </div>
+
+        {savedListExpanded && (
+          savedChartSummaries.length === 0 ? (
+            <div className="px-4 py-3 text-xs text-slate-500 font-medium">
+              এখনো কোনো তারিখের চার্ট সেভ করা হয়নি। উপরে গাড়ি বা সুপারভাইজার দিয়ে &ldquo;তারিখসহ চার্ট সেভ&rdquo; বা &ldquo;সব প্রস্তুত ট্রিপ তৈরি করুন&rdquo; চাপলে তারিখ অনুযায়ী এখানে তালিকা দেখা যাবে।
+            </div>
+          ) : (
+            <div className="overflow-x-auto max-h-56 overflow-y-auto">
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 z-10 bg-[#eff6ff] border-b border-slate-200 text-[11px] font-extrabold text-[#1e3a8a]">
+                  <tr>
+                    <th className="py-1.5 px-3 border-r border-slate-200">তারিখ ও বার</th>
+                    <th className="py-1.5 px-3 border-r border-slate-200">চার্টের বিবরণ</th>
+                    <th className="py-1.5 px-3 border-r border-slate-200 text-center">এন্ট্রি / তৈরি ট্রিপ</th>
+                    <th className="py-1.5 px-3 border-r border-slate-200">সর্বশেষ আপডেট</th>
+                    <th className="py-1.5 px-3 text-center w-44">অ্যাকশন</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {savedChartSummaries
+                    .filter((item) => {
+                      const q = savedListQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        item.date.toLowerCase().includes(q) ||
+                        formatBengaliDate(item.date).toLowerCase().includes(q) ||
+                        getBengaliDayName(item.date).toLowerCase().includes(q) ||
+                        (item.title || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((item) => {
+                      const isCurrent = item.date === targetDate;
+                      return (
+                        <tr
+                          key={item.date}
+                          className={`border-b border-slate-100 last:border-b-0 text-xs transition-colors ${
+                            isCurrent ? 'bg-[#eff6ff]' : 'hover:bg-[#f8fafc]'
+                          }`}
+                        >
+                          <td className="py-1.5 px-3 border-r border-slate-100 font-bold text-slate-900 whitespace-nowrap">
+                            <span>{formatBengaliDate(item.date)}</span>
+                            <span className="text-[11px] font-semibold text-slate-600 ml-1.5">
+                              ({getBengaliDayName(item.date)})
+                            </span>
+                            {isCurrent && (
+                              <span className="ml-2 text-[10px] font-extrabold text-[#1d4ed8]">
+                                · খোলা আছে
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-3 border-r border-slate-100 text-slate-700 font-semibold">
+                            <span>{item.title || (item.hasSavedChart ? 'সংরক্ষিত ডিজিটাল চার্ট' : 'তৈরিকৃত আপ ট্রিপ')}</span>
+                            <span className="text-[10px] text-slate-500 ml-1.5">
+                              ({toBengaliDigits(item.totalSlots)} স্লট)
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-3 border-r border-slate-100 text-center tabular-nums font-bold">
+                            <span className="text-[#1d4ed8]">
+                              এন্ট্রি: {toBengaliDigits(item.filledCount)}
+                            </span>
+                            <span className="text-slate-300 mx-1.5">·</span>
+                            <span className="text-emerald-700">
+                              ট্রিপ: {toBengaliDigits(item.createdCount)}
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-3 border-r border-slate-100 text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
+                            {item.updatedAt
+                              ? `${formatBengaliDate(item.updatedAt)} ${formatTime12Hour(item.updatedAt)}`
+                              : '-'}
+                            {item.updatedBy ? ` · ${item.updatedBy}` : ''}
+                          </td>
+                          <td className="py-1.5 px-3 text-center">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setTargetDate(item.date)}
+                                className={`px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                                  isCurrent
+                                    ? 'bg-[#1d4ed8] text-white'
+                                    : 'bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1e3a8a]'
+                                }`}
+                                title="এই তারিখের চার্ট খুলুন"
+                              >
+                                <FolderOpen className="w-3 h-3" />
+                                <span>খুলুন</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetDate(item.date);
+                                  setEditTemplateMode(true);
+                                }}
+                                className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                title="এই তারিখের চার্ট এডিট করুন"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                <span>এডিট</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteChartModal({
+                                    summary: item,
+                                    deleteSchedules: false,
+                                  })
+                                }
+                                className="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                title="এই তারিখের চার্ট ডিলিট করুন"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>ডিলিট</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          )
+        )}
       </div>
 
       {/* Feedback Alerts */}
@@ -1363,7 +2014,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                         {defaultRoute && (
                           <span className="text-[11px] font-semibold text-slate-600">
                             · {defaultRoute.routeNumber ? `রুট #${toBengaliDigits(defaultRoute.routeNumber)} ` : ''}
-                            ({stripRouteNumberPrefix(defaultRoute.name)} · গাড়ি ভাড়া {formatTaka(defaultRoute.baseFare || 0)})
+                            ({stripRouteNumberPrefix(defaultRoute.name)})
                           </span>
                         )}
                       </div>
@@ -1427,22 +2078,22 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                     <thead>
                       <tr className="bg-[#f8fafc] border-b border-slate-200 text-[11px] font-extrabold text-slate-700">
                         <th className="py-2 px-2.5 border-r border-slate-200 w-14 text-center">
-                          ট্রিপ ক্র.
+                          ক্রম
                         </th>
                         <th className="py-2 px-2.5 border-r border-slate-200 w-36">
-                          গাড়ি ছাড়ার সময়
-                        </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[180px]">
-                          আপ রুট ও গাড়ি ভাড়া
+                          সময়
                         </th>
                         <th className="py-2 px-2.5 border-r border-slate-200 min-w-[160px]">
-                          গাড়ি নং
-                        </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[140px]">
-                          ড্রাইভার (অটো)
+                          গাড়ি নাম্বার
                         </th>
                         <th className="py-2 px-2.5 border-r border-slate-200 min-w-[150px]">
                           সুপারভাইজার
+                        </th>
+                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[170px]">
+                          রুটের নাম
+                        </th>
+                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[140px]">
+                          ড্রাইভার
                         </th>
                         <th className="py-2 px-2.5 min-w-[150px]">অবস্থা</th>
                         {editTemplateMode && (
@@ -1457,12 +2108,16 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                         const info = rowComputation.get(row.id);
                         const state = info?.state || 'empty';
                         const isCreated = state === 'created';
+                        const isRowEditing = Boolean(editingRowIds[row.id]);
+                        const fieldsLocked = isCreated && !isRowEditing;
                         const isDuplicate = state === 'duplicate';
                         const isIncomplete = state === 'incomplete';
                         const isReady = state === 'ready';
 
                         const draft = info?.draft || { vehicleId: '', driver: '', supervisor: '' };
-                        const rowBg = isCreated
+                        const rowBg = isRowEditing
+                          ? 'bg-amber-50/80'
+                          : isCreated
                           ? 'bg-[#eff6ff]/65'
                           : isDuplicate || (showIncompleteAlert && isIncomplete)
                           ? 'bg-red-50/75'
@@ -1490,7 +2145,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                             <td className="py-1.5 px-2 border-r border-slate-200">
                               <DigitalClockPicker
                                 compact
-                                disabled={isCreated}
+                                disabled={fieldsLocked}
                                 value={row.departureTime}
                                 onChange={(newTime) =>
                                   handleUpdateRow(sec.id, row.id, { departureTime: newTime })
@@ -1498,39 +2153,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                               />
                             </td>
 
-                            {/* 3. UP Route & Auto Vehicle Rent */}
-                            <td className="py-1.5 px-2 border-r border-slate-200">
-                              <div className="flex items-center justify-between gap-2">
-                                <select
-                                  disabled={isCreated}
-                                  value={info?.effRouteId || ''}
-                                  onChange={(e) =>
-                                    handleUpdateRow(sec.id, row.id, { routeId: e.target.value })
-                                  }
-                                  className="w-full min-h-[34px] px-2 py-1 bg-white border border-slate-200 rounded-md text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:bg-slate-100 disabled:text-slate-700"
-                                >
-                                  {upRoutes.length === 0 && <option value="">আপ রুট নেই</option>}
-                                  {upRoutes.map((r) => (
-                                    <option key={r.id} value={r.id}>
-                                      {r.routeNumber ? `#${toBengaliDigits(r.routeNumber)} · ` : ''}
-                                      {stripRouteNumberPrefix(r.name)}
-                                    </option>
-                                  ))}
-                                </select>
-                                <span
-                                  className="text-[11px] font-mono font-bold tabular-nums text-[#1e3a8a] whitespace-nowrap shrink-0"
-                                  title="রুট অনুযায়ী গাড়ি ভাড়া"
-                                >
-                                  {formatTaka(info?.vehicleRent || 0)}
-                                </span>
-                              </div>
-                            </td>
-
-                            {/* 4. Vehicle No (Triggers Driver Auto-Fill) */}
+                            {/* 3. Vehicle No (Triggers Driver Auto-Fill) */}
                             <td className="py-1.5 px-2 border-r border-slate-200">
                               <div className="flex items-center gap-1.5">
                                 <select
-                                  disabled={isCreated}
+                                  disabled={fieldsLocked}
                                   value={draft.vehicleId}
                                   onChange={(e) =>
                                     updateRowDraft(row.id, { vehicleId: e.target.value })
@@ -1541,7 +2168,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                                       : 'border-slate-200 text-slate-900'
                                   }`}
                                 >
-                                  <option value="">-- গাড়ি সিলেক্ট --</option>
+                                  <option value="">-- গাড়ি পরে যুক্ত হবে --</option>
                                   {orderedVehiclesForSelect.map((v) => {
                                     const isHold = nightHoldVehicleIds.has(v.id);
                                     return (
@@ -1565,30 +2192,10 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                               </div>
                             </td>
 
-                            {/* 5. Driver (Auto-Populated from Vehicle, Editable) */}
+                            {/* 4. Supervisor */}
                             <td className="py-1.5 px-2 border-r border-slate-200">
                               <select
-                                disabled={isCreated}
-                                value={draft.driver}
-                                onChange={(e) => updateRowDraft(row.id, { driver: e.target.value })}
-                                className="w-full min-h-[34px] px-2 py-1 bg-white border border-slate-200 rounded-md text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:bg-slate-100 disabled:text-slate-700"
-                              >
-                                <option value="">-- ড্রাইভার --</option>
-                                {draft.driver && !currentDriverKnown && (
-                                  <option value={draft.driver}>{draft.driver} (গাড়ি থেকে)</option>
-                                )}
-                                {drivers.map((d) => (
-                                  <option key={d.id} value={d.name}>
-                                    {d.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-
-                            {/* 6. Supervisor */}
-                            <td className="py-1.5 px-2 border-r border-slate-200">
-                              <select
-                                disabled={isCreated}
+                                disabled={fieldsLocked}
                                 value={draft.supervisor}
                                 onChange={(e) =>
                                   updateRowDraft(row.id, { supervisor: e.target.value })
@@ -1612,14 +2219,110 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                               </select>
                             </td>
 
-                            {/* 7. Status Cell (Explicit text + icon, zero pills) */}
+                            {/* 5. UP Route Name (Without Vehicle Rent) */}
+                            <td className="py-1.5 px-2 border-r border-slate-200">
+                              <select
+                                disabled={fieldsLocked}
+                                value={info?.effRouteId || ''}
+                                onChange={(e) =>
+                                  handleUpdateRow(sec.id, row.id, { routeId: e.target.value })
+                                }
+                                className="w-full min-h-[34px] px-2 py-1 bg-white border border-slate-200 rounded-md text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:bg-slate-100 disabled:text-slate-700"
+                              >
+                                {upRoutes.length === 0 && <option value="">আপ রুট নেই</option>}
+                                {upRoutes.map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.routeNumber ? `#${toBengaliDigits(r.routeNumber)} · ` : ''}
+                                    {stripRouteNumberPrefix(r.name)}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            {/* 6. Driver (Auto-Populated from Selected Vehicle, Editable) */}
+                            <td className="py-1.5 px-2 border-r border-slate-200">
+                              <select
+                                disabled={fieldsLocked}
+                                value={draft.driver}
+                                onChange={(e) => updateRowDraft(row.id, { driver: e.target.value })}
+                                className="w-full min-h-[34px] px-2 py-1 bg-white border border-slate-200 rounded-md text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:bg-slate-100 disabled:text-slate-700"
+                              >
+                                <option value="">-- ড্রাইভার (অটো) --</option>
+                                {draft.driver && !currentDriverKnown && (
+                                  <option value={draft.driver}>{draft.driver} (গাড়ি থেকে)</option>
+                                )}
+                                {drivers.map((d) => (
+                                  <option key={d.id} value={d.name}>
+                                    {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            {/* 7. Status & Row Edit/Delete Action Cell */}
                             <td className="py-1.5 px-2.5 text-[11px] font-bold">
                               <div className="flex items-center justify-between gap-1.5">
                                 {isCreated && info?.createdSchedule ? (
-                                  <span className="inline-flex items-center gap-1 text-emerald-700 font-mono">
-                                    <Check className="w-3.5 h-3.5 shrink-0" />
-                                    <span>তৈরি হয়েছে · {info.createdSchedule.tripNo}</span>
-                                  </span>
+                                  isRowEditing ? (
+                                    <div className="flex items-center gap-1 w-full">
+                                      <button
+                                        type="button"
+                                        disabled={savingRowId === row.id}
+                                        onClick={() =>
+                                          handleSaveEditCreatedRow(sec, row, info.createdSchedule!)
+                                        }
+                                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                                      >
+                                        <Check className="w-3 h-3" />
+                                        <span>{savingRowId === row.id ? 'সেভ...' : 'সেভ'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCancelEditCreatedRow(sec.id, row.id)}
+                                        className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <X className="w-3 h-3" />
+                                        <span>বাতিল</span>
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <span className="inline-flex items-center gap-1 text-emerald-700 font-mono">
+                                        <Check className="w-3.5 h-3.5 shrink-0" />
+                                        <span>তৈরি · {info.createdSchedule.tripNo}</span>
+                                      </span>
+                                      <div className="inline-flex items-center gap-0.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleStartEditCreatedRow(
+                                              sec.id,
+                                              row,
+                                              info.createdSchedule!
+                                            )
+                                          }
+                                          title="এই ট্রিপ এডিট করুন"
+                                          className="p-1 rounded hover:bg-amber-100 text-amber-700 cursor-pointer"
+                                        >
+                                          <Edit3 className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setDeleteCreatedRowModal({
+                                              sectionId: sec.id,
+                                              rowId: row.id,
+                                              schedule: info.createdSchedule!,
+                                            })
+                                          }
+                                          title="এই ট্রিপ ডিলিট করুন"
+                                          className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </>
+                                  )
                                 ) : isDuplicate ? (
                                   <span className="inline-flex items-center gap-1 text-red-600">
                                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -1633,22 +2336,23 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                                 ) : isReady ? (
                                   <span className="inline-flex items-center gap-1 text-[#1d4ed8]">
                                     <CheckCircle className="w-3.5 h-3.5 shrink-0" />
-                                    <span>প্রস্তুত</span>
+                                    <span>{draft.vehicleId ? 'প্রস্তুত' : 'প্রস্তুত (গাড়ি বাকি)'}</span>
                                   </span>
                                 ) : (
                                   <span className="text-slate-400 font-medium">ফাঁকা (স্কিপ হবে)</span>
                                 )}
 
-                                {!isCreated && (draft.vehicleId || draft.supervisor) && (
+                                {!isCreated && (draft.vehicleId || draft.supervisor || draft.driver) && (
                                   <button
                                     type="button"
-                                    onClick={() =>
+                                    onClick={() => {
+                                      setChartDirty(true);
                                       setRowDrafts((prev) => {
                                         const next = { ...prev };
                                         delete next[row.id];
                                         return next;
-                                      })
-                                    }
+                                      });
+                                    }}
                                     title="এই সারির গাড়ি ও সুপারভাইজার খালি করুন"
                                     className="p-1 rounded hover:bg-slate-200/70 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
                                   >
@@ -1949,6 +2653,142 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         </div>
       )}
 
+      {/* Delete Saved Dated Chart Confirmation Modal */}
+      {deleteChartModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 bg-rose-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4" />
+                <h3 className="text-sm font-bold">সংরক্ষিত চার্ট ডিলিট নিশ্চিত করুন</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteChartModal(null)}
+                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs text-slate-800">
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1">
+                <div className="font-extrabold text-rose-900">
+                  তারিখ: {formatBengaliDate(deleteChartModal.summary.date)} (
+                  {getBengaliDayName(deleteChartModal.summary.date)})
+                </div>
+                <div className="text-slate-700 font-semibold">
+                  এন্ট্রি: {toBengaliDigits(deleteChartModal.summary.filledCount)}টি · তৈরি ট্রিপ:{' '}
+                  {toBengaliDigits(deleteChartModal.summary.createdCount)}টি
+                </div>
+              </div>
+
+              {deleteChartModal.summary.upSchedulesCount > 0 && (
+                <label className="flex items-start gap-2.5 p-2.5 bg-[#f8fafc] border border-slate-200 rounded-lg cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deleteChartModal.deleteSchedules}
+                    onChange={(e) =>
+                      setDeleteChartModal((prev) =>
+                        prev ? { ...prev, deleteSchedules: e.target.checked } : null
+                      )
+                    }
+                    className="mt-0.5 w-4 h-4 accent-rose-600 cursor-pointer"
+                  />
+                  <span className="text-[11px] font-bold text-slate-700 leading-relaxed">
+                    এই তারিখের তৈরি করা খালি আপ ট্রিপগুলোও (যাতে কোনো বুকিং বা সমন্বয় হয়নি) মুছে ফেলুন
+                  </span>
+                </label>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeleteChartModal(null)}
+                  className="min-h-[38px] px-4 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingChart}
+                  onClick={handleConfirmDeleteSavedChart}
+                  className="min-h-[38px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {deletingChart ? 'ডিলিট হচ্ছে...' : 'নিশ্চিত ডিলিট করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Single Created Trip Row Confirmation Modal */}
+      {deleteCreatedRowModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-4 py-3 bg-rose-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4" />
+                <h3 className="text-sm font-bold">ট্রিপ ডিলিট নিশ্চিত করুন</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteCreatedRowModal(null)}
+                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs text-slate-800">
+              <p className="font-semibold text-slate-700">
+                আপনি কি নিশ্চিতভাবে নিচের তৈরি করা আপ ট্রিপটি ডিলিট করতে চান?
+              </p>
+              <div className="p-3 bg-[#f8fafc] border border-slate-200 rounded-xl space-y-1 font-bold">
+                <div className="text-[#1e3a8a]">
+                  ট্রিপ নং: {deleteCreatedRowModal.schedule.tripNo} · সময়:{' '}
+                  {formatTime12Hour(deleteCreatedRowModal.schedule.departureTime)}
+                </div>
+                <div>
+                  গাড়ি: {deleteCreatedRowModal.schedule.vehicleRegNo || 'অনির্ধারিত'} · সুপারভাইজার:{' '}
+                  {deleteCreatedRowModal.schedule.supervisor}
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                ট্রিপে সক্রিয় সিট বুকিং থাকলে নিরাপত্তার কারণে ডিলিট হবে না।
+              </p>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeleteCreatedRowModal(null)}
+                  className="min-h-[38px] px-4 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingCreatedRow}
+                  onClick={handleConfirmDeleteCreatedRow}
+                  className="min-h-[38px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  {deletingCreatedRow ? 'ডিলিট হচ্ছে...' : 'ডিলিট করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Printable & PDF A4 Excel Sheet (#printable-digital-trip-chart) */}
       <div
         id="printable-digital-trip-chart"
@@ -2055,7 +2895,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                   width: '105px',
                 }}
               >
-                গাড়ী নং
+                গাড়ি নাম্বার
               </th>
               <th
                 style={{
@@ -2075,7 +2915,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                   fontWeight: 800,
                 }}
               >
-                ড্রাইভার
+                রুটের নাম
               </th>
               <th
                 style={{
@@ -2085,7 +2925,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                   fontWeight: 800,
                 }}
               >
-                রুটের নাম
+                ড্রাইভার
               </th>
             </tr>
           </thead>
@@ -2180,7 +3020,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                           fontWeight: 600,
                         }}
                       >
-                        {r.driver}
+                        {r.routeName}
                       </td>
                       <td
                         style={{
@@ -2190,7 +3030,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                           fontWeight: 600,
                         }}
                       >
-                        {r.routeName}
+                        {r.driver}
                       </td>
                     </tr>
                   ))}

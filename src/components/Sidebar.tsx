@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { UsersSubTab } from '../pages/UsersPage.tsx';
 import type { VehiclesSubTab } from '../pages/VehiclesPage.tsx';
+import type { DailySchedulesSubTab } from '../pages/DailySchedulesPage.tsx';
 import { formatBengaliDate } from '../utils/formatters.ts';
 import {
   LayoutGrid,
@@ -40,6 +41,7 @@ import {
   TableProperties,
   UserCheck,
   Hash,
+  Receipt,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -57,6 +59,7 @@ export type NavTab =
   | 'seat_booking'
   | 'ticket_print'
   | 'reconciliation'
+  | 'trip_expenses'
   | 'fuel_management'
   | 'database'
   | 'settings';
@@ -70,6 +73,8 @@ interface SidebarProps {
   onSelectUsersSubTab?: (subTab: UsersSubTab) => void;
   vehiclesSubTab?: VehiclesSubTab;
   onSelectVehiclesSubTab?: (subTab: VehiclesSubTab) => void;
+  dailySchedulesSubTab?: DailySchedulesSubTab;
+  onSelectDailySchedulesSubTab?: (subTab: DailySchedulesSubTab) => void;
   isOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -83,17 +88,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectUsersSubTab,
   vehiclesSubTab = 'fleet',
   onSelectVehiclesSubTab,
+  dailySchedulesSubTab = 'all',
+  onSelectDailySchedulesSubTab,
   isOpen,
   onCloseMobile,
 }) => {
   const [usersTreeOpen, setUsersTreeOpen] = useState<boolean>(currentTab === 'users');
   const [vehiclesTreeOpen, setVehiclesTreeOpen] = useState<boolean>(currentTab === 'vehicles');
   const [bookingTreeOpen, setBookingTreeOpen] = useState<boolean>(currentTab === 'seat_booking');
+  const [dailySchedulesTreeOpen, setDailySchedulesTreeOpen] = useState<boolean>(
+    currentTab === 'daily_schedules'
+  );
 
   useEffect(() => {
     if (currentTab === 'users') setUsersTreeOpen(true);
     if (currentTab === 'vehicles') setVehiclesTreeOpen(true);
     if (currentTab === 'seat_booking') setBookingTreeOpen(true);
+    if (currentTab === 'daily_schedules') setDailySchedulesTreeOpen(true);
   }, [currentTab]);
 
   const brandLogoUrl = useBrandLogoUrl();
@@ -332,11 +343,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'daily_schedules',
-      label: 'দৈনিক ট্রিপ ও ফিরতি লগ',
+      label: 'দৈনিক ট্রিপ শিডিউল',
       icon: CalendarDays,
       iconColorClass: 'text-[#0284c7] dark:text-[#00f0ff]',
       group: 'trips',
-      badge: 'ট্রিপ',
+      badge: 'একত্রে',
       companyScoped: true,
     },
     {
@@ -345,6 +356,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Scale,
       iconColorClass: 'text-amber-600 dark:text-[#ff9f1c]',
       group: 'trips',
+      modOrAdvisor: true,
+      companyScoped: true,
+    },
+    {
+      id: 'trip_expenses',
+      label: 'ট্রিপ খরচ',
+      icon: Receipt,
+      iconColorClass: 'text-rose-600 dark:text-[#ff3b5c]',
+      group: 'trips',
+      badge: 'খরচ',
       modOrAdvisor: true,
       companyScoped: true,
     },
@@ -606,6 +627,112 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     <SubIcon
                                       className={`w-3.5 h-3.5 shrink-0 ${
                                         isSubActive ? 'text-[#0284c7] dark:text-[#38bdf8]' : 'text-[#0ea5e9]'
+                                      }`}
+                                    />
+                                    <span className="truncate">{sub.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    if (item.id === 'daily_schedules') {
+                      const dailySubItems: Array<{
+                        key: 'up' | 'down';
+                        label: string;
+                        icon: React.ElementType;
+                      }> = [
+                        { key: 'up', label: 'আপ ট্রিপ শিডিউল', icon: ArrowUpCircle },
+                        { key: 'down', label: 'ডাউন ট্রিপ শিডিউল', icon: ArrowDownCircle },
+                      ];
+                      const isParentActive =
+                        currentTab === 'daily_schedules' && dailySchedulesSubTab === 'all';
+                      return (
+                        <div key={item.id} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                currentTab !== 'daily_schedules' ||
+                                dailySchedulesSubTab !== 'all'
+                              ) {
+                                setDailySchedulesTreeOpen(true);
+                                onSelectDailySchedulesSubTab?.('all');
+                                onSelectTab('daily_schedules');
+                              } else {
+                                setDailySchedulesTreeOpen((prev) => !prev);
+                              }
+                            }}
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-[11.5px] transition-all cursor-pointer ${
+                              isParentActive
+                                ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                : isActive
+                                ? 'vms-bevel-btn text-[#0369a1] dark:text-white font-bold'
+                                : 'vms-bevel-btn text-slate-800 dark:text-slate-200 font-semibold'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  isActive
+                                    ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                    : item.iconColorClass
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {item.badge && (
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.5 rounded-md border font-bold ${
+                                    isParentActive
+                                      ? 'bg-[#0ea5e9]/15 border-[#0ea5e9]/40 text-[#0284c7] dark:text-[#38bdf8]'
+                                      : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                              )}
+                              {dailySchedulesTreeOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                              )}
+                            </div>
+                          </button>
+
+                          {dailySchedulesTreeOpen && (
+                            <div className="ml-3.5 pl-2.5 border-l-2 border-slate-200 dark:border-[#1e3358] space-y-1 py-0.5">
+                              {dailySubItems.map((sub) => {
+                                const SubIcon = sub.icon;
+                                const isSubActive =
+                                  currentTab === 'daily_schedules' &&
+                                  dailySchedulesSubTab === sub.key;
+                                return (
+                                  <button
+                                    key={sub.key}
+                                    type="button"
+                                    onClick={() => {
+                                      onSelectDailySchedulesSubTab?.(sub.key);
+                                      onSelectTab('daily_schedules');
+                                      onCloseMobile();
+                                    }}
+                                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
+                                      isSubActive
+                                        ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                        : 'vms-bevel-btn text-slate-700 dark:text-slate-300 font-medium'
+                                    }`}
+                                  >
+                                    <SubIcon
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSubActive
+                                          ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                          : sub.key === 'up'
+                                          ? 'text-[#0ea5e9]'
+                                          : 'text-emerald-500 dark:text-[#00ff88]'
                                       }`}
                                     />
                                     <span className="truncate">{sub.label}</span>

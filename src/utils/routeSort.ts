@@ -54,23 +54,63 @@ export function extractRouteNumber(routeName?: string): number {
 }
 
 /**
- * Converts 12-hour/24-hour time string (e.g. "04:30 AM", "08:00 PM") to minutes since midnight.
+ * Normalizes YYYY-MM-DD / DD-MM-YYYY / DD/MM/YYYY (including Bengali digits) into sortable YYYY-MM-DD.
+ */
+export function normalizeSortableDate(dateStr?: string): string {
+  if (!dateStr) return '9999-12-31';
+  const normalized = toEnglishDigits(String(dateStr).trim());
+  const isoMatch = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+  }
+  const dmyMatch = normalized.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+  }
+  return normalized;
+}
+
+/**
+ * Converts 12-hour/24-hour time string (e.g. "04:30 AM", "08:00 PM") to minutes since midnight (0..1439).
  */
 export function parseDepartureTimeToMinutes(timeStr?: string): number {
   if (!timeStr) return 0;
   try {
     const normalized = toEnglishDigits(timeStr.trim());
-    const match = normalized.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+    const match = normalized.match(/^(\d{1,2}):(\d{2})\s*(A\.?M\.?|P\.?M\.?)?$/i);
     if (!match) return 0;
     let h = parseInt(match[1], 10);
     const m = parseInt(match[2], 10);
-    const ampm = (match[3] || '').toUpperCase();
+    const ampm = (match[3] || '').replace(/\./g, '').toUpperCase();
     if (ampm === 'PM' && h < 12) h += 12;
     if (ampm === 'AM' && h === 12) h = 0;
     return h * 60 + m;
   } catch {
     return 0;
   }
+}
+
+/**
+ * Sorts schedules strictly by operational date ascending (so yesterday's night-hold trips
+ * appear first at the top of the serial) and then departure time ascending (AM -> PM).
+ */
+export function compareSchedulesChronological(
+  a: { date?: string; departureTime?: string; routeNumber?: number; routeName?: string; tripNo?: string },
+  b: { date?: string; departureTime?: string; routeNumber?: number; routeName?: string; tripNo?: string }
+): number {
+  const dateA = normalizeSortableDate(a.date);
+  const dateB = normalizeSortableDate(b.date);
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+
+  const timeA = parseDepartureTimeToMinutes(a.departureTime);
+  const timeB = parseDepartureTimeToMinutes(b.departureTime);
+  if (timeA !== timeB) return timeA - timeB;
+
+  const rA = resolveRouteNumber(a.routeNumber, a.routeName);
+  const rB = resolveRouteNumber(b.routeNumber, b.routeName);
+  if (rA !== rB) return rA - rB;
+
+  return (a.tripNo || '').localeCompare(b.tripNo || '', 'bn');
 }
 
 /**

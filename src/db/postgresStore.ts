@@ -34,6 +34,7 @@ import type {
   SeatCapacity,
   TripDirection,
   TripChartTemplate,
+  SavedTripChart,
   TripExpenseRecord,
 } from '../types/index.ts';
 
@@ -76,6 +77,7 @@ export interface SqlDatabasePayload {
   fuelEntries?: FuelEntry[];
   fuelSettings?: Record<string, FuelSettings>;
   tripChartTemplates?: Record<string, TripChartTemplate>;
+  savedTripCharts?: Record<string, SavedTripChart[]>;
   tripExpenses?: Record<string, TripExpenseRecord[]>;
 }
 
@@ -84,6 +86,7 @@ const PLATFORM_SETTINGS_KEY = 'platform_settings';
 const COMPANY_SETTINGS_KEY = 'company_settings';
 const FUEL_SETTINGS_KEY = 'fuel_settings';
 const TRIP_CHART_TEMPLATES_KEY = 'trip_chart_templates';
+const SAVED_TRIP_CHARTS_KEY = 'saved_trip_charts';
 const TRIP_EXPENSES_KEY = 'trip_expenses';
 const BRAND_ASSET_PREFIX = 'brand_asset:';
 
@@ -209,6 +212,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
     let companySettings: Record<string, SystemSettings> = {};
     let fuelSettings: Record<string, FuelSettings> = {};
     let tripChartTemplates: Record<string, TripChartTemplate> = {};
+    let savedTripCharts: Record<string, SavedTripChart[]> = {};
     let tripExpenses: Record<string, TripExpenseRecord[]> = {};
     let revision = 'rev-0';
     const brandAssets: Record<string, string> = {};
@@ -222,6 +226,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
         fuelSettings = cfg.value as Record<string, FuelSettings>;
       } else if (cfg.key === TRIP_CHART_TEMPLATES_KEY && cfg.value) {
         tripChartTemplates = cfg.value as Record<string, TripChartTemplate>;
+      } else if (cfg.key === SAVED_TRIP_CHARTS_KEY && cfg.value) {
+        savedTripCharts = cfg.value as Record<string, SavedTripChart[]>;
       } else if (cfg.key === TRIP_EXPENSES_KEY && cfg.value) {
         tripExpenses = cfg.value as Record<string, TripExpenseRecord[]>;
       } else if (cfg.key === REVISION_KEY && cfg.value) {
@@ -493,6 +499,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
       companySettings,
       fuelSettings,
       tripChartTemplates,
+      savedTripCharts,
       tripExpenses,
     };
 
@@ -516,6 +523,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
     lastSectionDigests.set('companySettings', digest(snapshot.companySettings || {}));
     lastSectionDigests.set('fuelSettings', digest(snapshot.fuelSettings || {}));
     lastSectionDigests.set('tripChartTemplates', digest(snapshot.tripChartTemplates || {}));
+    lastSectionDigests.set('savedTripCharts', digest(snapshot.savedTripCharts || {}));
     lastSectionDigests.set('tripExpenses', digest(snapshot.tripExpenses || {}));
 
     return { snapshot, revision, brandAssets };
@@ -936,6 +944,7 @@ export async function persistFullSnapshotToSql(
       await upsertConfig(COMPANY_SETTINGS_KEY, snapshot.companySettings || {}, 'companySettings');
       await upsertConfig(FUEL_SETTINGS_KEY, snapshot.fuelSettings || {}, 'fuelSettings');
       await upsertConfig(TRIP_CHART_TEMPLATES_KEY, snapshot.tripChartTemplates || {}, 'tripChartTemplates');
+      await upsertConfig(SAVED_TRIP_CHARTS_KEY, snapshot.savedTripCharts || {}, 'savedTripCharts');
       await upsertConfig(TRIP_EXPENSES_KEY, snapshot.tripExpenses || {}, 'tripExpenses');
 
       await tx

@@ -16,6 +16,7 @@ import {
   printElementById,
 } from '../utils/pdfGenerator.ts';
 import { stripRouteNumberPrefix } from '../utils/routeSort.ts';
+import { sortVehiclesAscending, sortSupervisorsBengali } from '../utils/sortUtils.ts';
 import {
   buildOwnerWhatsAppMessage,
   buildWhatsAppUrl,
@@ -158,9 +159,10 @@ export const FuelManagementPage: React.FC = () => {
       }
 
       if (vehRes?.vehicles) {
-        setVehicles(vehRes.vehicles);
+        const sortedVehicles = sortVehiclesAscending(vehRes.vehicles);
+        setVehicles(sortedVehicles);
         setVehiclesList(
-          vehRes.vehicles.map((v) => ({
+          sortedVehicles.map((v) => ({
             id: v.id,
             regNo: v.regNo.replace('ঢাকা মেট্রো-ব ', '').trim(),
           }))
@@ -168,7 +170,9 @@ export const FuelManagementPage: React.FC = () => {
       }
 
       if (supRes?.supervisors) {
-        setSupervisorsList(supRes.supervisors.map((s) => s.name.split('(')[0].trim()));
+        setSupervisorsList(
+          sortSupervisorsBengali(supRes.supervisors.map((s) => s.name.split('(')[0].trim()))
+        );
       }
 
       if (drvRes?.drivers) {

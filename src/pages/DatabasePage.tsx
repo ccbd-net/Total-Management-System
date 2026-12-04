@@ -33,6 +33,7 @@ import {
   evaluateTripCompleteness,
   findMatchingTripExpense,
 } from '../utils/tripCompleteness.ts';
+import { sortVehiclesAscending } from '../utils/sortUtils.ts';
 import {
   Database,
   Calendar,
@@ -284,7 +285,7 @@ export const DatabasePage: React.FC = () => {
         api.getTripExpenses({ date }).catch(() => ({ expenses: [] as TripExpenseRecord[] })),
       ]);
       setSchedules(schRes.schedules || []);
-      setVehicles(vehRes.vehicles || []);
+      setVehicles(sortVehiclesAscending(vehRes.vehicles || []));
       setRoutes(routeRes.routes || []);
       setFuelEntries(fuelRes.entries || []);
       setReconciliations(reconRes.reconciliations || []);

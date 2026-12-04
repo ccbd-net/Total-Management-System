@@ -21,9 +21,17 @@ import type {
   TripChartTemplate,
   TripChartSection,
   TripChartRow,
+  SavedTripChart,
+  SavedTripChartDraft,
   TripExpenseRecord,
   TripCustomExpenseItem,
+  TripExpenseCategoryConfig,
+  TripExpenseSplitValues,
 } from '../src/types/index.ts';
+import {
+  DEFAULT_TRIP_EXPENSE_CATEGORIES,
+  normalizeTripExpenseCategories,
+} from '../src/utils/tripCompleteness.ts';
 import { generateValidSeatList } from '../src/utils/seatPlan.ts';
 import { isSqlConfigured } from '../src/db/index.ts';
 import {
@@ -74,6 +82,7 @@ export interface DatabaseSchema {
   fuelEntries?: FuelEntry[];
   fuelSettings?: Record<string, FuelSettings>;
   tripChartTemplates?: Record<string, TripChartTemplate>;
+  savedTripCharts?: Record<string, SavedTripChart[]>;
   tripExpenses?: Record<string, TripExpenseRecord[]>;
 }
 
@@ -235,6 +244,55 @@ function getTodayDhakaDate(): string {
   return dhakaTime.toISOString().split('T')[0];
 }
 
+const BN_DIGIT_CHARS = '০১২৩৪৫৬৭৮৯';
+
+export function normalizeComparableDate(raw?: string): string | null {
+  if (!raw) return null;
+  const ascii = String(raw)
+    .replace(/[০-৯]/g, (d) => {
+      const idx = BN_DIGIT_CHARS.indexOf(d);
+      return idx >= 0 ? String(idx) : d;
+    })
+    .trim();
+  if (!ascii) return null;
+
+  const isValidYmd = (y: number, m: number, d: number) =>
+    y >= 1900 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
+
+  // 1. YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD (including trailing time/space if non-ISO)
+  const ymd = ascii.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:\s+.*)?$/);
+  if (ymd) {
+    const y = Number(ymd[1]);
+    const m = Number(ymd[2]);
+    const d = Number(ymd[3]);
+    if (isValidYmd(y, m, d)) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  // 2. DD-MM-YYYY or DD/MM/YYYY or DD.MM.YYYY
+  const dmy = ascii.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:\s+.*)?$/);
+  if (dmy) {
+    const d = Number(dmy[1]);
+    const m = Number(dmy[2]);
+    const y = Number(dmy[3]);
+    if (isValidYmd(y, m, d)) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  // 3. ISO timestamp -> Asia/Dhaka date
+  if (ascii.includes('T')) {
+    const parsed = new Date(ascii);
+    if (!isNaN(parsed.getTime())) {
+      const dhaka = new Date(parsed.getTime() + 6 * 3600 * 1000);
+      return dhaka.toISOString().split('T')[0];
+    }
+  }
+
+  return null;
+}
+
 function getInitialDatabase(): DatabaseSchema {
   const adminSalt = generateSalt();
 
@@ -331,6 +389,7 @@ class Database {
           if (!parsed.fuelSettings) parsed.fuelSettings = {};
           if (!parsed.companySettings) parsed.companySettings = {};
           if (!parsed.tripChartTemplates) parsed.tripChartTemplates = {};
+          if (!parsed.savedTripCharts) parsed.savedTripCharts = {};
           if (!parsed.tripExpenses) parsed.tripExpenses = {};
 
           // Normalize legacy roles (super_admin -> system_developer, company_admin/master_admin -> manager_1, moderator -> manager_2)
@@ -418,6 +477,13 @@ class Database {
             for (const cmpKey of Object.keys(parsed.tripChartTemplates)) {
               if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
                 delete parsed.tripChartTemplates[cmpKey];
+              }
+            }
+          }
+          if (parsed.savedTripCharts) {
+            for (const cmpKey of Object.keys(parsed.savedTripCharts)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.savedTripCharts[cmpKey];
               }
             }
           }
@@ -565,6 +631,7 @@ class Database {
     if (!parsed.fuelSettings) parsed.fuelSettings = {};
     if (!parsed.companySettings) parsed.companySettings = {};
     if (!parsed.tripChartTemplates) parsed.tripChartTemplates = {};
+    if (!parsed.savedTripCharts) parsed.savedTripCharts = {};
     if (!parsed.tripExpenses) parsed.tripExpenses = {};
 
     parsed.users = (parsed.users || []).map((u: any) => ({
@@ -870,6 +937,14 @@ class Database {
         }
       }
     }
+    if (this.data.savedTripCharts) {
+      for (const cmpKey of Object.keys(this.data.savedTripCharts)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.savedTripCharts[cmpKey];
+          removedCount++;
+        }
+      }
+    }
     if (this.data.tripExpenses) {
       for (const cmpKey of Object.keys(this.data.tripExpenses)) {
         if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
@@ -933,6 +1008,10 @@ class Database {
     }
     if (this.data.tripChartTemplates && this.data.tripChartTemplates[id]) {
       delete this.data.tripChartTemplates[id];
+      removedCount++;
+    }
+    if (this.data.savedTripCharts && this.data.savedTripCharts[id]) {
+      delete this.data.savedTripCharts[id];
       removedCount++;
     }
     if (this.data.tripExpenses && this.data.tripExpenses[id]) {
@@ -1003,16 +1082,252 @@ class Database {
   }
 
   // Schedule Delete
-  public deleteSchedule(id: string) {
-    const index = this.data.schedules.findIndex((s) => s.id === id);
+  public deleteSchedule(
+    id: string,
+    options?: { force?: boolean; companyId?: string }
+  ): { deletedSchedule: Schedule; removedBookingsCount: number } {
+    const index = this.data.schedules.findIndex(
+      (s) => s.id === id && (!options?.companyId || s.companyId === options.companyId)
+    );
     if (index === -1) throw new Error('ট্রিপ শিডিউল খুঁজে পাওয়া যায়নি!');
-    // If has active bookings, throw error or warn
-    const bookings = this.data.bookings.filter((b) => b.scheduleId === id && b.status === 'booked');
-    if (bookings.length > 0) {
-      throw new Error(`এই ট্রিপে ইতিমধ্যে ${bookings.length}টি সিট বুকিং রয়েছে! আগে বুকিং বাতিল করতে হবে।`);
+
+    const target = this.data.schedules[index];
+    const force = Boolean(options?.force);
+    const activeBookings = this.data.bookings.filter(
+      (b) => b.scheduleId === id && b.status === 'booked'
+    );
+    if (!force && activeBookings.length > 0) {
+      throw new Error(
+        `এই ট্রিপে ইতিমধ্যে ${activeBookings.length}টি সিট বুকিং রয়েছে! বুকিংসহ মুছতে চাইলে "বুকিংসহ ফোর্স ডিলিট" অপশন চালু করে ডিলিট করুন।`
+      );
     }
+
     this.data.schedules.splice(index, 1);
+
+    let removedBookingsCount = 0;
+    const prevBookingsLen = this.data.bookings.length;
+    this.data.bookings = this.data.bookings.filter((b) => b.scheduleId !== id);
+    removedBookingsCount = prevBookingsLen - this.data.bookings.length;
+
+    // Clean any broken pair/return links on remaining schedules
+    for (const s of this.data.schedules) {
+      if (s.linkedTripId === id) {
+        s.linkedTripId = undefined;
+        s.roundTripPairTripNo = undefined;
+        if (s.direction === 'UP') {
+          s.returnTripCreated = false;
+        }
+      }
+    }
+
+    // Also remove from saved trip chart drafts if linked
+    if (target.companyId && this.data.savedTripCharts?.[target.companyId]) {
+      for (const chart of this.data.savedTripCharts[target.companyId]) {
+        for (const draft of Object.values(chart.drafts || {})) {
+          if (draft && draft.scheduleId === id) {
+            delete draft.scheduleId;
+          }
+        }
+      }
+    }
+
     this.save();
+    return { deletedSchedule: target, removedBookingsCount };
+  }
+
+  // Bulk Date-Cutoff Purge (Deletes all UP & DOWN trips with normalized date <= cutoffDate, strictly preserving trips > cutoffDate)
+  public previewOrPurgeTripsUpToDate(
+    companyId: string,
+    cutoffDateInput: string,
+    options?: {
+      dryRun?: boolean;
+      includeBookings?: boolean;
+      includeReconciliations?: boolean;
+      includeSavedCharts?: boolean;
+      includeTripExpenses?: boolean;
+      includeFuelEntries?: boolean;
+    }
+  ): {
+    cutoffDate: string;
+    dryRun: boolean;
+    preservedAfterCount: number;
+    preservedUpCount: number;
+    preservedDownCount: number;
+    deleted: {
+      schedules: number;
+      upTrips: number;
+      downTrips: number;
+      bookings: number;
+      reconciliations: number;
+      savedCharts: number;
+      tripExpenses: number;
+      fuelEntries: number;
+    };
+  } {
+    const cutoffDate = normalizeComparableDate(cutoffDateInput);
+    if (!cutoffDate) {
+      throw new Error('সঠিক তারিখ (YYYY-MM-DD অথবা DD-MM-YYYY) প্রদান করুন।');
+    }
+
+    const dryRun = Boolean(options?.dryRun);
+    const includeBookings = options?.includeBookings !== false;
+    const includeReconciliations = options?.includeReconciliations !== false;
+    const includeSavedCharts = options?.includeSavedCharts !== false;
+    const includeTripExpenses = options?.includeTripExpenses !== false;
+    const includeFuelEntries = Boolean(options?.includeFuelEntries);
+
+    const companySchedules = this.data.schedules.filter((s) => s.companyId === companyId);
+    const deleteScheduleIds = new Set<string>();
+    const preservedScheduleIds = new Set<string>();
+    let upTripsToDelete = 0;
+    let downTripsToDelete = 0;
+    let preservedUpCount = 0;
+    let preservedDownCount = 0;
+
+    for (const s of companySchedules) {
+      const norm = normalizeComparableDate(s.date);
+      if (norm && norm <= cutoffDate) {
+        deleteScheduleIds.add(s.id);
+        if (s.direction === 'UP') upTripsToDelete++;
+        else downTripsToDelete++;
+      } else {
+        preservedScheduleIds.add(s.id);
+        if (norm && norm > cutoffDate) {
+          if (s.direction === 'UP') preservedUpCount++;
+          else preservedDownCount++;
+        }
+      }
+    }
+
+    // Bookings to remove: attached to deleted schedules OR dated <= cutoffDate (unless attached to a preserved schedule)
+    const shouldDeleteBooking = (b: Booking) => {
+      if (b.companyId !== companyId) return false;
+      if (deleteScheduleIds.has(b.scheduleId)) return true;
+      if (!includeBookings) return false;
+      if (preservedScheduleIds.has(b.scheduleId)) return false;
+      const bDate = normalizeComparableDate(b.tripDate);
+      return Boolean(bDate && bDate <= cutoffDate);
+    };
+
+    // Reconciliations to remove: never touch a reconciliation linked to any preserved (> cutoffDate) schedule
+    const shouldDeleteReconciliation = (r: Reconciliation) => {
+      if (!includeReconciliations || r.companyId !== companyId) return false;
+      if (
+        (r.upTripId && preservedScheduleIds.has(r.upTripId)) ||
+        (r.downTripId && preservedScheduleIds.has(r.downTripId))
+      ) {
+        return false;
+      }
+      const rDate = normalizeComparableDate(r.operationalDate);
+      if (rDate && rDate > cutoffDate) return false;
+      if (rDate && rDate <= cutoffDate) return true;
+      return Boolean(
+        (r.upTripId && deleteScheduleIds.has(r.upTripId)) ||
+          (r.downTripId && deleteScheduleIds.has(r.downTripId))
+      );
+    };
+
+    // Saved trip charts <= cutoffDate
+    const companyCharts = this.data.savedTripCharts?.[companyId] || [];
+    const shouldDeleteChart = (c: SavedTripChart) => {
+      if (!includeSavedCharts) return false;
+      const cDate = normalizeComparableDate(c.date);
+      return Boolean(cDate && cDate <= cutoffDate);
+    };
+
+    // Trip expenses <= cutoffDate
+    const companyExpenses = this.data.tripExpenses?.[companyId] || [];
+    const shouldDeleteExpense = (e: TripExpenseRecord) => {
+      if (!includeTripExpenses) return false;
+      if (
+        (e.upTripId && preservedScheduleIds.has(e.upTripId)) ||
+        (e.downTripId && preservedScheduleIds.has(e.downTripId))
+      ) {
+        return false;
+      }
+      const eDate = normalizeComparableDate(e.operationalDate);
+      if (eDate && eDate > cutoffDate) return false;
+      if (eDate && eDate <= cutoffDate) return true;
+      return Boolean(
+        (e.upTripId && deleteScheduleIds.has(e.upTripId)) ||
+          (e.downTripId && deleteScheduleIds.has(e.downTripId))
+      );
+    };
+
+    // Fuel entries <= cutoffDate (optional, default false)
+    const shouldDeleteFuel = (f: FuelEntry) => {
+      if (!includeFuelEntries || f.companyId !== companyId) return false;
+      const fDate = normalizeComparableDate(f.date);
+      return Boolean(fDate && fDate <= cutoffDate);
+    };
+
+    const bookingsToDeleteCount = this.data.bookings.filter(shouldDeleteBooking).length;
+    const reconciliationsToDeleteCount = (this.data.reconciliations || []).filter(
+      shouldDeleteReconciliation
+    ).length;
+    const chartsToDeleteCount = companyCharts.filter(shouldDeleteChart).length;
+    const expensesToDeleteCount = companyExpenses.filter(shouldDeleteExpense).length;
+    const fuelToDeleteCount = (this.data.fuelEntries || []).filter(shouldDeleteFuel).length;
+
+    if (!dryRun) {
+      if (deleteScheduleIds.size > 0) {
+        this.data.schedules = this.data.schedules.filter((s) => !deleteScheduleIds.has(s.id));
+        // Clean stale linkedTripId references on preserved trips (e.g. a 04-12 DOWN return linked to a 03-12 night-hold UP)
+        for (const s of this.data.schedules) {
+          if (s.companyId === companyId && s.linkedTripId && deleteScheduleIds.has(s.linkedTripId)) {
+            s.linkedTripId = undefined;
+            s.roundTripPairTripNo = undefined;
+            if (s.direction === 'UP') {
+              s.returnTripCreated = false;
+            }
+          }
+        }
+      }
+
+      this.data.bookings = this.data.bookings.filter((b) => !shouldDeleteBooking(b));
+
+      if (includeReconciliations && Array.isArray(this.data.reconciliations)) {
+        this.data.reconciliations = this.data.reconciliations.filter(
+          (r) => !shouldDeleteReconciliation(r)
+        );
+      }
+
+      if (includeSavedCharts && this.data.savedTripCharts?.[companyId]) {
+        this.data.savedTripCharts[companyId] = this.data.savedTripCharts[companyId].filter(
+          (c) => !shouldDeleteChart(c)
+        );
+      }
+
+      if (includeTripExpenses && this.data.tripExpenses?.[companyId]) {
+        this.data.tripExpenses[companyId] = this.data.tripExpenses[companyId].filter(
+          (e) => !shouldDeleteExpense(e)
+        );
+      }
+
+      if (includeFuelEntries && Array.isArray(this.data.fuelEntries)) {
+        this.data.fuelEntries = this.data.fuelEntries.filter((f) => !shouldDeleteFuel(f));
+      }
+
+      this.save();
+    }
+
+    return {
+      cutoffDate,
+      dryRun,
+      preservedAfterCount: preservedUpCount + preservedDownCount,
+      preservedUpCount,
+      preservedDownCount,
+      deleted: {
+        schedules: deleteScheduleIds.size,
+        upTrips: upTripsToDelete,
+        downTrips: downTripsToDelete,
+        bookings: bookingsToDeleteCount,
+        reconciliations: reconciliationsToDeleteCount,
+        savedCharts: chartsToDeleteCount,
+        tripExpenses: expensesToDeleteCount,
+        fuelEntries: fuelToDeleteCount,
+      },
+    };
   }
 
   // Supervisors Directory (NO LOGIN, NAME & OPTIONAL WHATSAPP PHONE)
@@ -1883,6 +2198,125 @@ class Database {
     return saved;
   }
 
+  // SAVED DATE-WISE DIGITAL TRIP CHARTS (Per company, per date)
+  public getSavedTripCharts(companyId: string): SavedTripChart[] {
+    if (!this.data.savedTripCharts) this.data.savedTripCharts = {};
+    const list = this.data.savedTripCharts[companyId] || [];
+    return [...list].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  public getSavedTripChartByDate(companyId: string, date: string): SavedTripChart | null {
+    const cleanDate = String(date || '').trim();
+    if (!cleanDate) return null;
+    const list = this.getSavedTripCharts(companyId);
+    return list.find((c) => c.date === cleanDate) || null;
+  }
+
+  public upsertSavedTripChart(
+    companyId: string,
+    payload: {
+      date: string;
+      title?: string;
+      sections: TripChartSection[];
+      drafts: Record<string, SavedTripChartDraft>;
+      createdCount?: number;
+      filledCount?: number;
+    },
+    updatedBy?: string
+  ): SavedTripChart {
+    if (!this.data.savedTripCharts) this.data.savedTripCharts = {};
+    if (!Array.isArray(this.data.savedTripCharts[companyId])) {
+      this.data.savedTripCharts[companyId] = [];
+    }
+
+    const cleanDate = String(payload.date || '').trim();
+    const list = this.data.savedTripCharts[companyId];
+    const existingIdx = list.findIndex((c) => c.date === cleanDate);
+    const existing = existingIdx >= 0 ? list[existingIdx] : undefined;
+
+    const sanitizedSections: TripChartSection[] = (payload.sections || []).map((sec, sIdx) => {
+      const secId = (sec.id || `sec-${Date.now()}-${sIdx + 1}`).trim();
+      const defaultRouteId = (sec.defaultRouteId || '').trim();
+      const sanitizedRows: TripChartRow[] = (sec.rows || []).map((row, rIdx) => ({
+        id: (row.id || `row-${Date.now()}-${sIdx}-${rIdx + 1}`).trim(),
+        serialNo: Number(row.serialNo) > 0 ? Math.floor(Number(row.serialNo)) : rIdx + 1,
+        departureTime: (row.departureTime || '06:00 AM').trim(),
+        routeId: (row.routeId || defaultRouteId || '').trim(),
+      }));
+      return {
+        id: secId,
+        title: (sec.title || `সেকশন ${sIdx + 1}`).trim(),
+        contactPhone: (sec.contactPhone || '').trim(),
+        defaultRouteId,
+        sortOrder: sIdx + 1,
+        rows: sanitizedRows,
+      };
+    });
+
+    const sanitizedDrafts: Record<string, SavedTripChartDraft> = {};
+    let computedFilled = 0;
+    if (payload.drafts && typeof payload.drafts === 'object') {
+      for (const [rowId, rawDraft] of Object.entries(payload.drafts)) {
+        if (!rawDraft || typeof rawDraft !== 'object') continue;
+        const vehicleId = String(rawDraft.vehicleId || '').trim();
+        const driver = String(rawDraft.driver || '').trim();
+        const supervisor = String(rawDraft.supervisor || '').trim();
+        const scheduleId = rawDraft.scheduleId ? String(rawDraft.scheduleId).trim() : undefined;
+        if (!vehicleId && !driver && !supervisor && !scheduleId) continue;
+        sanitizedDrafts[rowId] = {
+          vehicleId,
+          driver,
+          supervisor,
+          ...(scheduleId ? { scheduleId } : {}),
+        };
+        if (vehicleId || supervisor) {
+          computedFilled++;
+        }
+      }
+    }
+
+    const record: SavedTripChart = {
+      id: existing?.id || `schart-${cleanDate}-${Date.now().toString(36)}`,
+      companyId,
+      date: cleanDate,
+      title: String(payload.title || '').trim(),
+      sections: sanitizedSections,
+      drafts: sanitizedDrafts,
+      createdCount:
+        payload.createdCount !== undefined
+          ? Math.max(0, Number(payload.createdCount) || 0)
+          : existing?.createdCount || 0,
+      filledCount:
+        payload.filledCount !== undefined
+          ? Math.max(0, Number(payload.filledCount) || 0)
+          : computedFilled,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || existing?.updatedBy || '',
+    };
+
+    if (existingIdx >= 0) {
+      list[existingIdx] = record;
+    } else {
+      list.unshift(record);
+    }
+
+    this.save();
+    return record;
+  }
+
+  public deleteSavedTripChart(companyId: string, dateOrId: string): SavedTripChart | null {
+    if (!this.data.savedTripCharts || !Array.isArray(this.data.savedTripCharts[companyId])) {
+      return null;
+    }
+    const list = this.data.savedTripCharts[companyId];
+    const target = String(dateOrId || '').trim();
+    const idx = list.findIndex((c) => c.date === target || c.id === target);
+    if (idx === -1) return null;
+    const [removed] = list.splice(idx, 1);
+    this.save();
+    return removed;
+  }
+
   // TRIP EXPENSES (Per company, per operational round-trip)
   public getTripExpenses(companyId?: string, date?: string): TripExpenseRecord[] {
     if (!this.data.tripExpenses) this.data.tripExpenses = {};
@@ -1897,6 +2331,20 @@ class Database {
     return date ? list.filter((e) => e.operationalDate === date) : list;
   }
 
+  public getTripExpenseCategories(companyId: string): TripExpenseCategoryConfig[] {
+    const settings = this.getSettings(companyId);
+    return normalizeTripExpenseCategories(settings?.tripExpenseCategories);
+  }
+
+  public updateTripExpenseCategories(
+    companyId: string,
+    categories: TripExpenseCategoryConfig[]
+  ): TripExpenseCategoryConfig[] {
+    const normalized = normalizeTripExpenseCategories(categories);
+    this.updateSettings({ tripExpenseCategories: normalized }, companyId);
+    return normalized;
+  }
+
   public upsertTripExpense(
     companyId: string,
     payload: {
@@ -1904,9 +2352,14 @@ class Database {
       operationalDate: string;
       vehicleId?: string;
       vehicleRegNo: string;
+      supervisor?: string;
       upTripId?: string;
       downTripId?: string;
       reconciliationId?: string;
+      upExpenses?: TripExpenseSplitValues;
+      downExpenses?: TripExpenseSplitValues;
+      upCustomExpenses?: Array<{ id?: string; title?: string; amount?: number }>;
+      downCustomExpenses?: Array<{ id?: string; title?: string; amount?: number }>;
       tollExpense?: number;
       driverAllowance?: number;
       supervisorAllowance?: number;
@@ -1960,30 +2413,122 @@ class Database {
       return Math.round(n * 100) / 100;
     };
 
-    const customExpenses: TripCustomExpenseItem[] = Array.isArray(payload.customExpenses)
-      ? payload.customExpenses
-          .map((item, idx) => ({
-            id: String(item?.id || `cexp-${Date.now()}-${idx}`),
-            title: String(item?.title || '').trim(),
-            amount: cleanMoney(item?.amount),
-          }))
-          .filter((item) => item.title.length > 0 || item.amount > 0)
-      : [];
+    const cleanSplitMap = (raw?: TripExpenseSplitValues): TripExpenseSplitValues => {
+      const out: TripExpenseSplitValues = {};
+      if (!raw || typeof raw !== 'object') return out;
+      for (const [k, v] of Object.entries(raw)) {
+        const key = String(k || '').trim();
+        if (!key) continue;
+        const amt = cleanMoney(v);
+        if (amt > 0) out[key] = amt;
+      }
+      return out;
+    };
 
-    const tollExpense = cleanMoney(payload.tollExpense);
-    const driverAllowance = cleanMoney(payload.driverAllowance);
-    const supervisorAllowance = cleanMoney(payload.supervisorAllowance);
-    const helperAllowance = cleanMoney(payload.helperAllowance);
-    const maintenanceExpense = cleanMoney(payload.maintenanceExpense);
-    const totalOperationalExpense = Math.round(
-      (tollExpense +
-        driverAllowance +
-        supervisorAllowance +
-        helperAllowance +
-        maintenanceExpense +
-        customExpenses.reduce((sum, i) => sum + i.amount, 0)) *
-        100
-    ) / 100;
+    const cleanCustomArray = (
+      raw?: Array<{ id?: string; title?: string; amount?: number }>,
+      prefix = 'cexp'
+    ): TripCustomExpenseItem[] =>
+      Array.isArray(raw)
+        ? raw
+            .map((item, idx) => ({
+              id: String(item?.id || `${prefix}-${Date.now()}-${idx}`),
+              title: String(item?.title || '').trim(),
+              amount: cleanMoney(item?.amount),
+            }))
+            .filter((item) => item.title.length > 0 || item.amount > 0)
+        : [];
+
+    const hasSplitPayload = Boolean(
+      payload.upExpenses !== undefined ||
+        payload.downExpenses !== undefined ||
+        payload.upCustomExpenses !== undefined ||
+        payload.downCustomExpenses !== undefined
+    );
+
+    const categories = this.getTripExpenseCategories(companyId);
+    const catById = new Map(categories.map((c) => [c.id, c]));
+
+    let upExpenses: TripExpenseSplitValues | undefined;
+    let downExpenses: TripExpenseSplitValues | undefined;
+    let upCustomExpenses: TripCustomExpenseItem[] | undefined;
+    let downCustomExpenses: TripCustomExpenseItem[] | undefined;
+    let upTotalExpense: number | undefined;
+    let downTotalExpense: number | undefined;
+
+    let tollExpense = 0;
+    let driverAllowance = 0;
+    let supervisorAllowance = 0;
+    let helperAllowance = 0;
+    let maintenanceExpense = 0;
+    let customExpenses: TripCustomExpenseItem[] = [];
+    let totalOperationalExpense = 0;
+
+    if (hasSplitPayload) {
+      upExpenses = cleanSplitMap(payload.upExpenses);
+      downExpenses = cleanSplitMap(payload.downExpenses);
+      upCustomExpenses = cleanCustomArray(payload.upCustomExpenses, 'upcexp');
+      downCustomExpenses = cleanCustomArray(payload.downCustomExpenses, 'dncexp');
+
+      const sumMap = (m: TripExpenseSplitValues) =>
+        Object.values(m).reduce((s, v) => s + v, 0);
+      const sumList = (arr: TripCustomExpenseItem[]) =>
+        arr.reduce((s, i) => s + i.amount, 0);
+
+      upTotalExpense = Math.round((sumMap(upExpenses) + sumList(upCustomExpenses)) * 100) / 100;
+      downTotalExpense = Math.round((sumMap(downExpenses) + sumList(downCustomExpenses)) * 100) / 100;
+      totalOperationalExpense = Math.round((upTotalExpense + downTotalExpense) * 100) / 100;
+
+      // Also populate legacy summary fields for seamless compatibility with summary/audit consumers
+      const allCatIds = new Set([...Object.keys(upExpenses), ...Object.keys(downExpenses)]);
+      const extraNonLegacyCustom: TripCustomExpenseItem[] = [];
+
+      for (const catId of allCatIds) {
+        const combinedVal = Math.round(((upExpenses[catId] || 0) + (downExpenses[catId] || 0)) * 100) / 100;
+        const cat = catById.get(catId);
+        const legKey =
+          cat?.legacyKey ||
+          (DEFAULT_TRIP_EXPENSE_CATEGORIES.some((d) => d.id === catId)
+            ? (catId as 'tollExpense' | 'driverAllowance' | 'supervisorAllowance' | 'helperAllowance' | 'maintenanceExpense')
+            : undefined);
+
+        if (legKey === 'tollExpense') tollExpense += combinedVal;
+        else if (legKey === 'driverAllowance') driverAllowance += combinedVal;
+        else if (legKey === 'supervisorAllowance') supervisorAllowance += combinedVal;
+        else if (legKey === 'helperAllowance') helperAllowance += combinedVal;
+        else if (legKey === 'maintenanceExpense') maintenanceExpense += combinedVal;
+        else if (combinedVal > 0) {
+          extraNonLegacyCustom.push({
+            id: `cat-${catId}`,
+            title: cat?.label || catId,
+            amount: combinedVal,
+          });
+        }
+      }
+
+      customExpenses = [
+        ...extraNonLegacyCustom,
+        ...upCustomExpenses.map((item) => ({ ...item, title: `আপ: ${item.title}` })),
+        ...downCustomExpenses.map((item) => ({ ...item, title: `ডাউন: ${item.title}` })),
+      ];
+    } else {
+      customExpenses = cleanCustomArray(payload.customExpenses, 'cexp');
+      tollExpense = cleanMoney(payload.tollExpense);
+      driverAllowance = cleanMoney(payload.driverAllowance);
+      supervisorAllowance = cleanMoney(payload.supervisorAllowance);
+      helperAllowance = cleanMoney(payload.helperAllowance);
+      maintenanceExpense = cleanMoney(payload.maintenanceExpense);
+      totalOperationalExpense =
+        Math.round(
+          (tollExpense +
+            driverAllowance +
+            supervisorAllowance +
+            helperAllowance +
+            maintenanceExpense +
+            customExpenses.reduce((sum, i) => sum + i.amount, 0)) *
+            100
+        ) / 100;
+    }
 
     const previous = matchIdx >= 0 ? { ...list[matchIdx] } : undefined;
     const record: TripExpenseRecord = {
@@ -1992,14 +2537,25 @@ class Database {
       operationalDate: payload.operationalDate,
       vehicleId: payload.vehicleId || previous?.vehicleId,
       vehicleRegNo: payload.vehicleRegNo.trim(),
+      supervisor: payload.supervisor !== undefined ? String(payload.supervisor || '').trim() || undefined : previous?.supervisor,
       upTripId: payload.upTripId || previous?.upTripId,
       downTripId: payload.downTripId || previous?.downTripId,
       reconciliationId: payload.reconciliationId || previous?.reconciliationId,
-      tollExpense,
-      driverAllowance,
-      supervisorAllowance,
-      helperAllowance,
-      maintenanceExpense,
+      ...(hasSplitPayload
+        ? {
+            upExpenses,
+            downExpenses,
+            upCustomExpenses,
+            downCustomExpenses,
+            upTotalExpense,
+            downTotalExpense,
+          }
+        : {}),
+      tollExpense: Math.round(tollExpense * 100) / 100,
+      driverAllowance: Math.round(driverAllowance * 100) / 100,
+      supervisorAllowance: Math.round(supervisorAllowance * 100) / 100,
+      helperAllowance: Math.round(helperAllowance * 100) / 100,
+      maintenanceExpense: Math.round(maintenanceExpense * 100) / 100,
       customExpenses,
       totalOperationalExpense,
       notes: String(payload.notes || '').trim(),
@@ -2015,6 +2571,20 @@ class Database {
 
     this.save();
     return { record, previous };
+  }
+
+  public deleteTripExpense(companyId: string, id: string): TripExpenseRecord {
+    if (!this.data.tripExpenses || !Array.isArray(this.data.tripExpenses[companyId])) {
+      throw new Error('ট্রিপ খরচ রেকর্ড খুঁজে পাওয়া যায়নি!');
+    }
+    const list = this.data.tripExpenses[companyId];
+    const idx = list.findIndex((e) => e.id === id);
+    if (idx === -1) {
+      throw new Error('ট্রিপ খরচ রেকর্ড খুঁজে পাওয়া যায়নি!');
+    }
+    const [removed] = list.splice(idx, 1);
+    this.save();
+    return removed;
   }
 
   public getDeletedCompanyIds(): string[] {
@@ -2056,6 +2626,7 @@ class Database {
       fuelSettings: this.data.fuelSettings || {},
       companySettings: this.data.companySettings || {},
       tripChartTemplates: this.data.tripChartTemplates || {},
+      savedTripCharts: this.data.savedTripCharts || {},
       tripExpenses: this.data.tripExpenses || {},
       settings: this.data.settings,
     };
@@ -2142,6 +2713,9 @@ class Database {
       companySettings: { [companyId]: this.getSettings(companyId) },
       tripChartTemplates: this.data.tripChartTemplates?.[companyId]
         ? { [companyId]: this.data.tripChartTemplates[companyId] }
+        : {},
+      savedTripCharts: this.data.savedTripCharts?.[companyId]
+        ? { [companyId]: this.data.savedTripCharts[companyId] }
         : {},
       tripExpenses: this.data.tripExpenses?.[companyId]
         ? { [companyId]: this.data.tripExpenses[companyId] }
@@ -2271,6 +2845,20 @@ class Database {
       }
     }
 
+    if (vault.savedTripCharts && typeof vault.savedTripCharts === 'object') {
+      if (!this.data.savedTripCharts) this.data.savedTripCharts = {};
+      for (const [cmpId, chartList] of Object.entries(vault.savedTripCharts)) {
+        if (
+          !deletedSet.has(cmpId) &&
+          Array.isArray(chartList) &&
+          (!this.data.savedTripCharts[cmpId] || this.data.savedTripCharts[cmpId].length === 0)
+        ) {
+          this.data.savedTripCharts[cmpId] = chartList;
+          restoredCount += chartList.length;
+        }
+      }
+    }
+
     if (vault.tripExpenses && typeof vault.tripExpenses === 'object') {
       if (!this.data.tripExpenses) this.data.tripExpenses = {};
       for (const [cmpId, expList] of Object.entries(vault.tripExpenses)) {
@@ -2357,6 +2945,9 @@ class Database {
     }
     if (vault.tripChartTemplates && typeof vault.tripChartTemplates === 'object') {
       this.data.tripChartTemplates = vault.tripChartTemplates;
+    }
+    if (vault.savedTripCharts && typeof vault.savedTripCharts === 'object') {
+      this.data.savedTripCharts = vault.savedTripCharts;
     }
     if (vault.tripExpenses && typeof vault.tripExpenses === 'object') {
       this.data.tripExpenses = vault.tripExpenses;

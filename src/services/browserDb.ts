@@ -13,6 +13,8 @@ import type {
   Reconciliation,
   SystemSettings,
   TripExpenseRecord,
+  TripChartTemplate,
+  SavedTripChart,
 } from '../types/index.ts';
 
 const DB_NAME = 'BusCounterDB_v1';
@@ -36,6 +38,9 @@ export interface FullVaultSnapshot {
   reconciliations?: Reconciliation[];
   fuelEntries?: FuelEntry[];
   fuelSettings?: Record<string, FuelSettings>;
+  companySettings?: Record<string, SystemSettings>;
+  tripChartTemplates?: Record<string, TripChartTemplate>;
+  savedTripCharts?: Record<string, SavedTripChart[]>;
   tripExpenses?: Record<string, TripExpenseRecord[]>;
   settings?: SystemSettings;
   updatedAt?: string;
@@ -53,6 +58,7 @@ export interface SyncPayload {
     | 'ROUTE_UPDATED'
     | 'FUEL_ENTRY_CREATED'
     | 'TRIP_EXPENSE_UPDATED'
+    | 'TRIP_CHART_UPDATED'
     | 'COMPANY_CHANGED'
     | 'VAULT_REHYDRATED'
     | 'FORCE_REFRESH';
@@ -457,6 +463,47 @@ export const browserDb = {
     writeLocalStorage(getStorageKey('schedules', 'all'), payload.schedules);
     writeLocalStorage(getStorageKey('bookings', 'all'), payload.bookings);
     writeLocalStorage(getStorageKey('fuelEntries', 'all'), payload.fuelEntries);
+
+    if (typeof window !== 'undefined') {
+      const entityCollections: Record<string, any[]> = {
+        vehicles: payload.vehicles,
+        counters: payload.counters,
+        routes: payload.routes,
+        schedules: payload.schedules,
+        bookings: payload.bookings,
+        fuelEntries: payload.fuelEntries,
+        supervisors: payload.supervisors,
+        drivers: payload.drivers,
+      };
+      const scopedCompanyIds = new Set<string>(
+        (payload.companies || []).map((c: any) => c?.id).filter(Boolean)
+      );
+      const activeCid = localStorage.getItem('zb_active_company_id');
+      if (activeCid) scopedCompanyIds.add(activeCid);
+
+      // Clear stale company-scoped caches for entities we are replacing authoritatively
+      Object.keys(localStorage).forEach((k) => {
+        if (!k.startsWith('zb_cache_')) return;
+        const rest = k.slice('zb_cache_'.length);
+        const sepIdx = rest.indexOf('_');
+        if (sepIdx <= 0) return;
+        const entity = rest.slice(0, sepIdx);
+        const suffix = rest.slice(sepIdx + 1);
+        if (suffix !== 'all' && entityCollections[entity]) {
+          localStorage.removeItem(k);
+        }
+      });
+
+      // Rewrite fresh company-scoped caches for active/known companies
+      for (const cid of scopedCompanyIds) {
+        for (const [entity, items] of Object.entries(entityCollections)) {
+          writeLocalStorage(
+            getStorageKey(entity, cid),
+            items.filter((x: any) => x?.companyId === cid)
+          );
+        }
+      }
+    }
   },
 
   async getFullVault(): Promise<FullVaultSnapshot | null> {

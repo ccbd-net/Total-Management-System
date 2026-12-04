@@ -19,13 +19,20 @@ import type {
   SeatCapacity,
   TripChartTemplate,
   TripChartSection,
+  SavedTripChart,
+  SavedTripChartDraft,
+  TripChartDateSummary,
   BulkChartTripEntry,
   BulkChartTripResponse,
   TripExpenseRecord,
   TripCustomExpenseItem,
+  TripExpenseCategoryConfig,
+  TripExpenseSplitValues,
   CompleteTripDetailResponse,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
+import { sortVehiclesAscending } from '../utils/sortUtils.ts';
+import { normalizeTripExpenseCategories } from '../utils/tripCompleteness.ts';
 
 const API_BASE = '/api';
 
@@ -390,14 +397,15 @@ export const api = {
         headers: { ...getAuthHeader() },
       });
       const data = await handleResponse<{ vehicles: Vehicle[] }>(res);
-      if (data && data.vehicles && data.vehicles.length > 0) {
-        browserDb.saveVehicles(data.vehicles, activeCompanyId).catch(() => {});
+      const sorted = sortVehiclesAscending(data?.vehicles || []);
+      if (sorted.length > 0) {
+        browserDb.saveVehicles(sorted, activeCompanyId).catch(() => {});
       }
-      return data;
+      return { ...data, vehicles: sorted };
     } catch (err) {
       const cached = await browserDb.getVehicles(activeCompanyId);
       if (cached && cached.length > 0) {
-        return { vehicles: cached };
+        return { vehicles: sortVehiclesAscending(cached) };
       }
       throw err;
     }
@@ -1093,16 +1101,83 @@ export const api = {
     return result;
   },
 
-  async deleteSchedule(id: string): Promise<{ success: boolean; message: string }> {
+  async deleteSchedule(
+    id: string,
+    force: boolean = false
+  ): Promise<{ success: boolean; removedBookingsCount?: number; message: string }> {
     const activeCompanyId = localStorage.getItem('zb_active_company_id');
-    const res = await fetchWithAutoRehydrate(`${API_BASE}/schedules/${id}`, {
+    const qs = force ? '?force=true' : '';
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/schedules/${id}${qs}`, {
       method: 'DELETE',
       headers: { ...getAuthHeader() },
     });
-    const result = await handleResponse<{ success: boolean; message: string }>(res);
+    const result = await handleResponse<{
+      success: boolean;
+      removedBookingsCount?: number;
+      message: string;
+    }>(res);
     if (result.success) {
       await browserDb.deleteSchedule(id, activeCompanyId);
       await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'SCHEDULE_DELETED', companyId: activeCompanyId, entityId: id });
+    }
+    return result;
+  },
+
+  async purgeSchedulesBeforeDate(params: {
+    cutoffDate: string;
+    dryRun?: boolean;
+    includeBookings?: boolean;
+    includeReconciliations?: boolean;
+    includeSavedCharts?: boolean;
+    includeTripExpenses?: boolean;
+    includeFuelEntries?: boolean;
+  }): Promise<{
+    success: boolean;
+    cutoffDate: string;
+    dryRun: boolean;
+    preservedAfterCount: number;
+    preservedUpCount: number;
+    preservedDownCount: number;
+    deleted: {
+      schedules: number;
+      upTrips: number;
+      downTrips: number;
+      bookings: number;
+      reconciliations: number;
+      savedCharts: number;
+      tripExpenses: number;
+      fuelEntries: number;
+    };
+  }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/schedules/purge-before-date`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(params),
+    });
+    const result = await handleResponse<{
+      success: boolean;
+      cutoffDate: string;
+      dryRun: boolean;
+      preservedAfterCount: number;
+      preservedUpCount: number;
+      preservedDownCount: number;
+      deleted: {
+        schedules: number;
+        upTrips: number;
+        downTrips: number;
+        bookings: number;
+        reconciliations: number;
+        savedCharts: number;
+        tripExpenses: number;
+        fuelEntries: number;
+      };
+    }>(res);
+    if (result.success && !result.dryRun) {
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'SCHEDULE_DELETED', companyId: activeCompanyId });
+      browserDb.broadcastSync({ type: 'TRIP_CHART_UPDATED', companyId: activeCompanyId });
     }
     return result;
   },
@@ -1163,6 +1238,81 @@ export const api = {
     const result = await handleResponse<{ success: boolean; template: TripChartTemplate }>(res);
     if (result.success) {
       await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async getSavedTripCharts(): Promise<{
+    success: boolean;
+    charts: SavedTripChart[];
+    summaries: TripChartDateSummary[];
+  }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-charts`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse(res);
+  },
+
+  async getSavedTripChartByDate(date: string): Promise<{
+    success: boolean;
+    chart: SavedTripChart | null;
+  }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-charts/${encodeURIComponent(date)}`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse(res);
+  },
+
+  async saveTripChartForDate(
+    date: string,
+    payload: {
+      title?: string;
+      sections: TripChartSection[];
+      drafts: Record<string, SavedTripChartDraft>;
+      createdCount?: number;
+    }
+  ): Promise<{ success: boolean; chart: SavedTripChart }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-charts/${encodeURIComponent(date)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; chart: SavedTripChart }>(res);
+    if (result.success) {
+      const activeCompanyId = localStorage.getItem('zb_active_company_id');
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'TRIP_CHART_UPDATED', companyId: activeCompanyId });
+    }
+    return result;
+  },
+
+  async deleteSavedTripChart(
+    date: string,
+    options?: { deleteSchedules?: boolean }
+  ): Promise<{
+    success: boolean;
+    deletedChart: boolean;
+    deletedSchedulesCount: number;
+    skippedBookedCount: number;
+  }> {
+    const qs = options?.deleteSchedules ? '?deleteSchedules=true' : '';
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-charts/${encodeURIComponent(date)}${qs}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{
+      success: boolean;
+      deletedChart: boolean;
+      deletedSchedulesCount: number;
+      skippedBookedCount: number;
+    }>(res);
+    if (result.success) {
+      const activeCompanyId = localStorage.getItem('zb_active_company_id');
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'TRIP_CHART_UPDATED', companyId: activeCompanyId });
+      if (result.deletedSchedulesCount > 0) {
+        browserDb.broadcastSync({ type: 'SCHEDULE_DELETED', companyId: activeCompanyId });
+      }
     }
     return result;
   },
@@ -1439,20 +1589,68 @@ export const api = {
     }
   },
 
+  async getTripExpenseCategories(): Promise<{ success: boolean; categories: TripExpenseCategoryConfig[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    try {
+      const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-expense-categories`, {
+        headers: { ...getAuthHeader() },
+      });
+      const data = await handleResponse<{ success: boolean; categories: TripExpenseCategoryConfig[] }>(res);
+      return {
+        ...data,
+        categories: normalizeTripExpenseCategories(data?.categories),
+      };
+    } catch (err) {
+      const vault = await browserDb.getFullVault().catch(() => null);
+      const cachedCats =
+        (activeCompanyId && vault?.companySettings?.[activeCompanyId]?.tripExpenseCategories) ||
+        vault?.settings?.tripExpenseCategories;
+      if (cachedCats && cachedCats.length > 0) {
+        return { success: true, categories: normalizeTripExpenseCategories(cachedCats) };
+      }
+      throw err;
+    }
+  },
+
+  async saveTripExpenseCategories(
+    categories: TripExpenseCategoryConfig[]
+  ): Promise<{ success: boolean; categories: TripExpenseCategoryConfig[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-expense-categories`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ categories }),
+    });
+    const result = await handleResponse<{ success: boolean; categories: TripExpenseCategoryConfig[] }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({
+        type: 'TRIP_EXPENSE_UPDATED',
+        companyId: activeCompanyId,
+      });
+    }
+    return result;
+  },
+
   async saveTripExpense(data: {
     id?: string;
     operationalDate: string;
     vehicleId?: string;
     vehicleRegNo: string;
+    supervisor?: string;
     upTripId?: string;
     downTripId?: string;
     reconciliationId?: string;
-    tollExpense: number;
-    driverAllowance: number;
-    supervisorAllowance: number;
-    helperAllowance: number;
-    maintenanceExpense: number;
-    customExpenses: TripCustomExpenseItem[];
+    upExpenses?: TripExpenseSplitValues;
+    downExpenses?: TripExpenseSplitValues;
+    upCustomExpenses?: TripCustomExpenseItem[];
+    downCustomExpenses?: TripCustomExpenseItem[];
+    tollExpense?: number;
+    driverAllowance?: number;
+    supervisorAllowance?: number;
+    helperAllowance?: number;
+    maintenanceExpense?: number;
+    customExpenses?: TripCustomExpenseItem[];
     notes?: string;
   }): Promise<{ success: boolean; expense: TripExpenseRecord }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-expenses`, {
@@ -1467,6 +1665,24 @@ export const api = {
         type: 'TRIP_EXPENSE_UPDATED',
         companyId: result.expense?.companyId || localStorage.getItem('zb_active_company_id'),
         entityId: result.expense?.id,
+      });
+    }
+    return result;
+  },
+
+  async deleteTripExpense(id: string): Promise<{ success: boolean; message: string }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/trip-expenses/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{ success: boolean; message: string }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({
+        type: 'TRIP_EXPENSE_UPDATED',
+        companyId: activeCompanyId,
+        entityId: id,
       });
     }
     return result;

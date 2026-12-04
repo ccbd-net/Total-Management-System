@@ -304,6 +304,19 @@ export interface AuditLog {
   newValues?: any;
 }
 
+export interface TripExpenseCategoryConfig {
+  id: string;
+  label: string;
+  legacyKey?:
+    | 'tollExpense'
+    | 'driverAllowance'
+    | 'supervisorAllowance'
+    | 'helperAllowance'
+    | 'maintenanceExpense';
+  enabled: boolean;
+  order: number;
+}
+
 export interface SystemSettings {
   companyName: string;
   subTitle: string;
@@ -314,6 +327,7 @@ export interface SystemSettings {
   timezone: string;
   brandAssetVersion?: number;
   brandLogoUpdatedAt?: string;
+  tripExpenseCategories?: TripExpenseCategoryConfig[];
 }
 
 export interface AnalyticsVehicleRow {
@@ -450,7 +464,41 @@ export interface TripChartTemplate {
   sections: TripChartSection[];
 }
 
+export interface SavedTripChartDraft {
+  vehicleId: string;
+  driver: string;
+  supervisor: string;
+  scheduleId?: string;
+}
+
+export interface SavedTripChart {
+  id: string;
+  companyId: string;
+  date: string; // YYYY-MM-DD
+  title?: string;
+  sections: TripChartSection[];
+  drafts: Record<string, SavedTripChartDraft>;
+  createdCount?: number;
+  filledCount?: number;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface TripChartDateSummary {
+  date: string;
+  title?: string;
+  hasSavedChart: boolean;
+  savedChartId?: string;
+  totalSlots: number;
+  filledCount: number;
+  createdCount: number;
+  upSchedulesCount: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
 export interface BulkChartTripEntry {
+  rowId?: string;
   sectionId?: string;
   sectionTitle?: string;
   serialNo?: number;
@@ -464,6 +512,7 @@ export interface BulkChartTripEntry {
 export interface BulkChartTripResponse {
   success: boolean;
   createdSchedules: Schedule[];
+  createdRowLinks?: Record<string, string>;
   createdCount: number;
   skippedDuplicates: Array<{
     serialNo?: number;
@@ -485,15 +534,24 @@ export interface TripCustomExpenseItem {
   amount: number;
 }
 
+export type TripExpenseSplitValues = Record<string, number>;
+
 export interface TripExpenseRecord {
   id: string;
   companyId: string;
   operationalDate: string; // YYYY-MM-DD
   vehicleId?: string;
   vehicleRegNo: string;
+  supervisor?: string;
   upTripId?: string;
   downTripId?: string;
   reconciliationId?: string;
+  upExpenses?: TripExpenseSplitValues;
+  downExpenses?: TripExpenseSplitValues;
+  upCustomExpenses?: TripCustomExpenseItem[];
+  downCustomExpenses?: TripCustomExpenseItem[];
+  upTotalExpense?: number;
+  downTotalExpense?: number;
   tollExpense: number;
   driverAllowance: number;
   supervisorAllowance: number;

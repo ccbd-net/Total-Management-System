@@ -4,6 +4,8 @@ import type {
   CompleteTripDetailResponse,
   TripCustomExpenseItem,
   TripExpenseRecord,
+  TripExpenseCategoryConfig,
+  TripExpenseSplitValues,
 } from '../types/index.ts';
 import {
   formatTaka,
@@ -13,7 +15,14 @@ import {
 } from '../utils/formatters.ts';
 import { formatSignedFuelCostDiff } from '../utils/whatsapp.ts';
 import { downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
-import { evaluateTripCompleteness, computeTripExpenseTotal } from '../utils/tripCompleteness.ts';
+import {
+  DEFAULT_TRIP_EXPENSE_CATEGORIES,
+  normalizeTripExpenseCategories,
+  hasSplitExpenseData,
+  evaluateTripCompleteness,
+  computeTripExpenseTotal,
+} from '../utils/tripCompleteness.ts';
+import { ExpenseCategoryManagerModal } from './ExpenseCategoryManagerModal.tsx';
 import {
   X,
   CheckCircle2,
@@ -32,6 +41,9 @@ import {
   UserCheck,
   Award,
   Moon,
+  SlidersHorizontal,
+  ArrowUpCircle,
+  ArrowDownCircle,
 } from 'lucide-react';
 
 export interface CompleteTripModalTarget {
@@ -103,14 +115,18 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>('');
 
-  // Form State
-  const [tollExpense, setTollExpense] = useState<string>('');
-  const [driverAllowance, setDriverAllowance] = useState<string>('');
-  const [supervisorAllowance, setSupervisorAllowance] = useState<string>('');
-  const [helperAllowance, setHelperAllowance] = useState<string>('');
-  const [maintenanceExpense, setMaintenanceExpense] = useState<string>('');
-  const [customExpenses, setCustomExpenses] = useState<Array<{ id: string; title: string; amount: string }>>([]);
+  // Editable built-in categories & UP/DOWN split form state
+  const [categories, setCategories] = useState<TripExpenseCategoryConfig[]>(
+    DEFAULT_TRIP_EXPENSE_CATEGORIES
+  );
+  const [showCatManager, setShowCatManager] = useState<boolean>(false);
+
+  const [upValues, setUpValues] = useState<Record<string, string>>({});
+  const [downValues, setDownValues] = useState<Record<string, string>>({});
+  const [upCustomRows, setUpCustomRows] = useState<Array<{ id: string; title: string; amount: string }>>([]);
+  const [downCustomRows, setDownCustomRows] = useState<Array<{ id: string; title: string; amount: string }>>([]);
   const [notes, setNotes] = useState<string>('');
+  const [loadedFromLegacyFlat, setLoadedFromLegacyFlat] = useState<boolean>(false);
 
   const [saving, setSaving] = useState<boolean>(false);
   const [reconciling, setReconciling] = useState<boolean>(false);
@@ -118,21 +134,69 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
   const [saveError, setSaveError] = useState<string>('');
 
   const populateFormFromExpense = (exp?: TripExpenseRecord | null) => {
-    setTollExpense(exp?.tollExpense ? String(exp.tollExpense) : '');
-    setDriverAllowance(exp?.driverAllowance ? String(exp.driverAllowance) : '');
-    setSupervisorAllowance(exp?.supervisorAllowance ? String(exp.supervisorAllowance) : '');
-    setHelperAllowance(exp?.helperAllowance ? String(exp.helperAllowance) : '');
-    setMaintenanceExpense(exp?.maintenanceExpense ? String(exp.maintenanceExpense) : '');
-    setCustomExpenses(
-      Array.isArray(exp?.customExpenses)
-        ? exp!.customExpenses.map((c) => ({
-            id: c.id,
-            title: c.title,
-            amount: c.amount ? String(c.amount) : '',
-          }))
-        : []
-    );
-    setNotes(exp?.notes || '');
+    if (!exp) {
+      setUpValues({});
+      setDownValues({});
+      setUpCustomRows([]);
+      setDownCustomRows([]);
+      setNotes('');
+      setLoadedFromLegacyFlat(false);
+      return;
+    }
+
+    if (hasSplitExpenseData(exp)) {
+      const nextUp: Record<string, string> = {};
+      for (const [k, v] of Object.entries(exp.upExpenses || {})) {
+        if (Number(v) > 0) nextUp[k] = String(v);
+      }
+      const nextDown: Record<string, string> = {};
+      for (const [k, v] of Object.entries(exp.downExpenses || {})) {
+        if (Number(v) > 0) nextDown[k] = String(v);
+      }
+      setUpValues(nextUp);
+      setDownValues(nextDown);
+      setUpCustomRows(
+        Array.isArray(exp.upCustomExpenses)
+          ? exp.upCustomExpenses.map((c) => ({
+              id: c.id,
+              title: c.title,
+              amount: c.amount ? String(c.amount) : '',
+            }))
+          : []
+      );
+      setDownCustomRows(
+        Array.isArray(exp.downCustomExpenses)
+          ? exp.downCustomExpenses.map((c) => ({
+              id: c.id,
+              title: c.title,
+              amount: c.amount ? String(c.amount) : '',
+            }))
+          : []
+      );
+      setLoadedFromLegacyFlat(false);
+    } else {
+      // Legacy pre-split record -> preload amounts into UP part so nothing is lost
+      const nextUp: Record<string, string> = {};
+      if (exp.tollExpense) nextUp['tollExpense'] = String(exp.tollExpense);
+      if (exp.driverAllowance) nextUp['driverAllowance'] = String(exp.driverAllowance);
+      if (exp.supervisorAllowance) nextUp['supervisorAllowance'] = String(exp.supervisorAllowance);
+      if (exp.helperAllowance) nextUp['helperAllowance'] = String(exp.helperAllowance);
+      if (exp.maintenanceExpense) nextUp['maintenanceExpense'] = String(exp.maintenanceExpense);
+      setUpValues(nextUp);
+      setDownValues({});
+      setUpCustomRows(
+        Array.isArray(exp.customExpenses)
+          ? exp.customExpenses.map((c) => ({
+              id: c.id,
+              title: c.title,
+              amount: c.amount ? String(c.amount) : '',
+            }))
+          : []
+      );
+      setDownCustomRows([]);
+      setLoadedFromLegacyFlat(computeTripExpenseTotal(exp) > 0);
+    }
+    setNotes(exp.notes || '');
   };
 
   const fetchCompleteDetail = async () => {
@@ -140,13 +204,17 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
     setLoading(true);
     setLoadError('');
     try {
-      const res = await api.getCompleteTripDetail({
-        operationalDate: target.operationalDate,
-        vehicleId: target.vehicleId,
-        vehicleRegNo: target.vehicleRegNo,
-        upTripId: target.upTripId,
-        downTripId: target.downTripId,
-      });
+      const [res, catRes] = await Promise.all([
+        api.getCompleteTripDetail({
+          operationalDate: target.operationalDate,
+          vehicleId: target.vehicleId,
+          vehicleRegNo: target.vehicleRegNo,
+          upTripId: target.upTripId,
+          downTripId: target.downTripId,
+        }),
+        api.getTripExpenseCategories().catch(() => ({ categories: DEFAULT_TRIP_EXPENSE_CATEGORIES })),
+      ]);
+      setCategories(normalizeTripExpenseCategories(catRes?.categories));
       setDetail(res);
       populateFormFromExpense(res.expense || target.expense);
     } catch (err: any) {
@@ -168,27 +236,64 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
     }
   }, [isOpen, target?.operationalDate, target?.vehicleRegNo, target?.upTripId, target?.downTripId]);
 
-  const liveCustomItems: TripCustomExpenseItem[] = useMemo(
+  const activeCategories = useMemo(
+    () => normalizeTripExpenseCategories(categories).filter((c) => c.enabled),
+    [categories]
+  );
+
+  const liveUpSplitMap: TripExpenseSplitValues = useMemo(() => {
+    const out: TripExpenseSplitValues = {};
+    for (const [k, raw] of Object.entries(upValues)) {
+      const amt = parseMoneyInput(raw);
+      if (amt > 0) out[k] = amt;
+    }
+    return out;
+  }, [upValues]);
+
+  const liveDownSplitMap: TripExpenseSplitValues = useMemo(() => {
+    const out: TripExpenseSplitValues = {};
+    for (const [k, raw] of Object.entries(downValues)) {
+      const amt = parseMoneyInput(raw);
+      if (amt > 0) out[k] = amt;
+    }
+    return out;
+  }, [downValues]);
+
+  const liveUpCustomItems: TripCustomExpenseItem[] = useMemo(
     () =>
-      customExpenses.map((item) => ({
+      upCustomRows.map((item) => ({
         id: item.id,
         title: item.title.trim(),
         amount: parseMoneyInput(item.amount),
       })),
-    [customExpenses]
+    [upCustomRows]
   );
 
-  const liveOperationalExpense = useMemo(
+  const liveDownCustomItems: TripCustomExpenseItem[] = useMemo(
     () =>
-      computeTripExpenseTotal({
-        tollExpense: parseMoneyInput(tollExpense),
-        driverAllowance: parseMoneyInput(driverAllowance),
-        supervisorAllowance: parseMoneyInput(supervisorAllowance),
-        helperAllowance: parseMoneyInput(helperAllowance),
-        maintenanceExpense: parseMoneyInput(maintenanceExpense),
-        customExpenses: liveCustomItems,
-      }),
-    [tollExpense, driverAllowance, supervisorAllowance, helperAllowance, maintenanceExpense, liveCustomItems]
+      downCustomRows.map((item) => ({
+        id: item.id,
+        title: item.title.trim(),
+        amount: parseMoneyInput(item.amount),
+      })),
+    [downCustomRows]
+  );
+
+  const liveUpTotal = useMemo(() => {
+    const catSum = Object.values(liveUpSplitMap).reduce((s, v) => s + v, 0);
+    const cusSum = liveUpCustomItems.reduce((s, i) => s + i.amount, 0);
+    return Math.round((catSum + cusSum) * 100) / 100;
+  }, [liveUpSplitMap, liveUpCustomItems]);
+
+  const liveDownTotal = useMemo(() => {
+    const catSum = Object.values(liveDownSplitMap).reduce((s, v) => s + v, 0);
+    const cusSum = liveDownCustomItems.reduce((s, i) => s + i.amount, 0);
+    return Math.round((catSum + cusSum) * 100) / 100;
+  }, [liveDownSplitMap, liveDownCustomItems]);
+
+  const liveOperationalExpense = useMemo(
+    () => Math.round((liveUpTotal + liveDownTotal) * 100) / 100,
+    [liveUpTotal, liveDownTotal]
   );
 
   if (!isOpen || !target) return null;
@@ -268,15 +373,25 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
     reconciliation: effectiveRecon || (target.reconciliationId ? ({ id: target.reconciliationId } as any) : null),
   });
 
-  const handleAddCustomRow = () => {
-    setCustomExpenses((prev) => [
-      ...prev,
-      { id: `cexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title: '', amount: '' },
-    ]);
+  const handleAddCustomRow = (part: 'UP' | 'DOWN') => {
+    const row = {
+      id: `${part.toLowerCase()}cexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: '',
+      amount: '',
+    };
+    if (part === 'UP') {
+      setUpCustomRows((prev) => [...prev, row]);
+    } else {
+      setDownCustomRows((prev) => [...prev, row]);
+    }
   };
 
-  const handleRemoveCustomRow = (id: string) => {
-    setCustomExpenses((prev) => prev.filter((item) => item.id !== id));
+  const handleRemoveCustomRow = (part: 'UP' | 'DOWN', id: string) => {
+    if (part === 'UP') {
+      setUpCustomRows((prev) => prev.filter((item) => item.id !== id));
+    } else {
+      setDownCustomRows((prev) => prev.filter((item) => item.id !== id));
+    }
   };
 
   const handleSaveExpense = async (e: React.FormEvent) => {
@@ -285,10 +400,17 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
     setSaveError('');
     setSaveMessage('');
 
-    for (const item of customExpenses) {
+    for (const item of upCustomRows) {
       const amt = parseMoneyInput(item.amount);
       if (amt > 0 && !item.title.trim()) {
-        setSaveError('অন্যান্য খরচের টাকার সাথে খাতের নাম/বিবরণ লিখুন।');
+        setSaveError('আপ ট্রিপের অতিরিক্ত খরচের টাকার সাথে খাতের নাম লিখুন।');
+        return;
+      }
+    }
+    for (const item of downCustomRows) {
+      const amt = parseMoneyInput(item.amount);
+      if (amt > 0 && !item.title.trim()) {
+        setSaveError('ডাউন ট্রিপের অতিরিক্ত খরচের টাকার সাথে খাতের নাম লিখুন।');
         return;
       }
     }
@@ -300,19 +422,19 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
         operationalDate: target.operationalDate,
         vehicleId: detail?.vehicleId || target.vehicleId,
         vehicleRegNo: detail?.vehicleRegNo || target.vehicleRegNo,
+        supervisor: target.supervisorDisplay && target.supervisorDisplay !== '-' ? target.supervisorDisplay : upTrip?.supervisor || downTrip?.supervisor,
         upTripId: upTrip?.id || target.upTripId,
         downTripId: downTrip?.id || target.downTripId,
         reconciliationId: effectiveRecon?.id || target.reconciliationId,
-        tollExpense: parseMoneyInput(tollExpense),
-        driverAllowance: parseMoneyInput(driverAllowance),
-        supervisorAllowance: parseMoneyInput(supervisorAllowance),
-        helperAllowance: parseMoneyInput(helperAllowance),
-        maintenanceExpense: parseMoneyInput(maintenanceExpense),
-        customExpenses: liveCustomItems.filter((i) => i.title.length > 0 || i.amount > 0),
+        upExpenses: liveUpSplitMap,
+        downExpenses: liveDownSplitMap,
+        upCustomExpenses: liveUpCustomItems.filter((i) => i.title.length > 0 || i.amount > 0),
+        downCustomExpenses: liveDownCustomItems.filter((i) => i.title.length > 0 || i.amount > 0),
         notes: notes.trim(),
       });
       setDetail((prev) => (prev ? { ...prev, expense: res.expense } : prev));
-      setSaveMessage('ট্রিপের সকল খরচ সফলভাবে ডাটাবেইজে সংরক্ষণ করা হয়েছে!');
+      setLoadedFromLegacyFlat(false);
+      setSaveMessage('ট্রিপের আপ ও ডাউন খরচ সফলভাবে ডাটাবেইজে সংরক্ষণ করা হয়েছে!');
       if (onSaved) onSaved();
     } catch (err: any) {
       setSaveError(err.message || 'খরচ সংরক্ষণ ব্যর্থ হয়েছে।');
@@ -521,161 +643,219 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
             </div>
           </div>
 
-          {/* 3. Trip Expense Entry / Ledger Form */}
+          {/* 3. Trip Expense Entry / Ledger Form (Editable Built-in Categories & UP/DOWN Split) */}
           <form onSubmit={handleSaveExpense} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="px-3.5 py-2 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-[#bfdbfe]" />
                 <span className="text-xs font-bold">
-                  ট্রিপের পরিচালন খরচ এন্ট্রি (টোল, খোরাকি, মেরামত ও অন্যান্য)
+                  ট্রিপ খরচ এন্ট্রি (আপ ট্রিপ ও ডাউন ট্রিপ দুই পার্ট)
                 </span>
               </div>
-              {savedExpense?.updatedBy && (
-                <span className="text-[10px] text-[#dbeafe]">
-                  সর্বশেষ আপডেট: {savedExpense.updatedBy}
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {canEditExpenses && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCatManager(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/30 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#bfdbfe]" />
+                    <span>বিল্ট-ইন খাত এডিট</span>
+                  </button>
+                )}
+                {savedExpense?.updatedBy && (
+                  <span className="text-[10px] text-[#dbeafe]">
+                    সর্বশেষ: {savedExpense.updatedBy}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="p-3.5 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    টোল ও ফেরি খরচ (৳)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={!canEditExpenses}
-                    value={tollExpense}
-                    onChange={(e) => setTollExpense(e.target.value)}
-                    placeholder="যেমন: ১২০০"
-                    className="w-full px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-bold text-slate-900 tabular-nums outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
-                  />
+              {loadedFromLegacyFlat && (
+                <div className="p-2 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-[11px] font-semibold">
+                  আগের একত্রিত খরচ আপ ট্রিপ অংশে প্রি-লোড করা হয়েছে — চাইলে আপ ও ডাউন আলাদা করে ভাগ করে সেভ করুন।
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    ড্রাইভার খোরাকি / ভাতা (৳)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={!canEditExpenses}
-                    value={driverAllowance}
-                    onChange={(e) => setDriverAllowance(e.target.value)}
-                    placeholder="যেমন: ৮০০"
-                    className="w-full px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-bold text-slate-900 tabular-nums outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    সুপারভাইজার খোরাকি (৳)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={!canEditExpenses}
-                    value={supervisorAllowance}
-                    onChange={(e) => setSupervisorAllowance(e.target.value)}
-                    placeholder="যেমন: ৫০০"
-                    className="w-full px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-bold text-slate-900 tabular-nums outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    হেল্পার ভাতা (৳)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={!canEditExpenses}
-                    value={helperAllowance}
-                    onChange={(e) => setHelperAllowance(e.target.value)}
-                    placeholder="যেমন: ৪০০"
-                    className="w-full px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-bold text-slate-900 tabular-nums outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    মেরামত / ঘাট / রাস্তা (৳)
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={!canEditExpenses}
-                    value={maintenanceExpense}
-                    onChange={(e) => setMaintenanceExpense(e.target.value)}
-                    placeholder="যেমন: ৩০০"
-                    className="w-full px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-bold text-slate-900 tabular-nums outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
-                  />
-                </div>
-              </div>
-
-              {/* Custom Expenses */}
-              <div className="border-t border-slate-200 pt-2.5">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-bold text-[#1e3a8a]">
-                    অন্যান্য কাস্টম খরচ ({toBengaliDigits(customExpenses.length)} টি)
-                  </span>
-                  {canEditExpenses && (
-                    <button
-                      type="button"
-                      onClick={handleAddCustomRow}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-lg text-[11px] font-bold cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>নতুন খরচ খাত যোগ</span>
-                    </button>
-                  )}
-                </div>
-
-                {customExpenses.length > 0 && (
-                  <div className="space-y-1.5">
-                    {customExpenses.map((item) => (
-                      <div key={item.id} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          disabled={!canEditExpenses}
-                          value={item.title}
-                          onChange={(e) =>
-                            setCustomExpenses((prev) =>
-                              prev.map((x) => (x.id === item.id ? { ...x, title: e.target.value } : x))
-                            )
-                          }
-                          placeholder="খরচের বিবরণ (যেমন: পুলিশ/চাঁদা/পার্কিং/চাকা)"
-                          className="flex-1 px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
-                        />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {/* Part 1: UP Trip Expenses */}
+                <div className="border border-sky-200 bg-sky-50/40 rounded-xl overflow-hidden flex flex-col">
+                  <div className="px-3 py-2 bg-[#0284c7] text-white flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <ArrowUpCircle className="w-4 h-4 text-white" />
+                      <span className="text-xs font-black">আপ ট্রিপ খরচ (UP)</span>
+                    </div>
+                    <span className="text-xs font-black tabular-nums">
+                      মোট: {formatTaka(liveUpTotal)}
+                    </span>
+                  </div>
+                  <div className="p-3 space-y-2.5 flex-1">
+                    {activeCategories.map((cat) => (
+                      <div key={`up-${cat.id}`} className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-slate-700 flex-1 leading-tight">
+                          {cat.label}
+                        </label>
                         <input
                           type="text"
                           inputMode="decimal"
                           disabled={!canEditExpenses}
-                          value={item.amount}
+                          value={upValues[cat.id] || ''}
                           onChange={(e) =>
-                            setCustomExpenses((prev) =>
-                              prev.map((x) => (x.id === item.id ? { ...x, amount: e.target.value } : x))
-                            )
+                            setUpValues((prev) => ({ ...prev, [cat.id]: e.target.value }))
                           }
-                          placeholder="টাকা"
-                          className="w-28 px-2.5 py-1.5 bg-[#f8fafc] border border-slate-300 rounded-lg text-xs font-bold text-slate-900 tabular-nums outline-none focus:bg-white focus:border-[#1d4ed8] disabled:opacity-70"
+                          placeholder="০"
+                          className="w-28 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-right text-slate-900 tabular-nums outline-none focus:border-[#0284c7] disabled:opacity-70"
                         />
+                      </div>
+                    ))}
+
+                    <div className="border-t border-sky-200/80 pt-2">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[10.5px] font-bold text-[#0369a1]">
+                          অতিরিক্ত খাত (আপ)
+                        </span>
                         {canEditExpenses && (
                           <button
                             type="button"
-                            onClick={() => handleRemoveCustomRow(item.id)}
-                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
-                            title="মুছে ফেলুন"
+                            onClick={() => handleAddCustomRow('UP')}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-sky-50 text-[#0284c7] border border-sky-200 rounded-md text-[10.5px] font-bold cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Plus className="w-3 h-3" />
+                            <span>যোগ করুন</span>
                           </button>
                         )}
                       </div>
-                    ))}
+                      {upCustomRows.map((item) => (
+                        <div key={item.id} className="flex items-center gap-1.5 mb-1.5">
+                          <input
+                            type="text"
+                            disabled={!canEditExpenses}
+                            value={item.title}
+                            onChange={(e) =>
+                              setUpCustomRows((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, title: e.target.value } : x))
+                              )
+                            }
+                            placeholder="খাতের নাম"
+                            className="flex-1 px-2 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-medium text-slate-900 outline-none focus:border-[#0284c7]"
+                          />
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            disabled={!canEditExpenses}
+                            value={item.amount}
+                            onChange={(e) =>
+                              setUpCustomRows((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, amount: e.target.value } : x))
+                              )
+                            }
+                            placeholder="টাকা"
+                            className="w-24 px-2 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-right text-slate-900 tabular-nums outline-none focus:border-[#0284c7]"
+                          />
+                          {canEditExpenses && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCustomRow('UP', item.id)}
+                              className="p-1 text-red-600 hover:bg-red-50 rounded-md cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                )}
+                </div>
+
+                {/* Part 2: DOWN Trip Expenses */}
+                <div className="border border-emerald-200 bg-emerald-50/40 rounded-xl overflow-hidden flex flex-col">
+                  <div className="px-3 py-2 bg-[#059669] text-white flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <ArrowDownCircle className="w-4 h-4 text-white" />
+                      <span className="text-xs font-black">ডাউন ট্রিপ খরচ (DOWN)</span>
+                    </div>
+                    <span className="text-xs font-black tabular-nums">
+                      মোট: {formatTaka(liveDownTotal)}
+                    </span>
+                  </div>
+                  <div className="p-3 space-y-2.5 flex-1">
+                    {activeCategories.map((cat) => (
+                      <div key={`down-${cat.id}`} className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-slate-700 flex-1 leading-tight">
+                          {cat.label}
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          disabled={!canEditExpenses}
+                          value={downValues[cat.id] || ''}
+                          onChange={(e) =>
+                            setDownValues((prev) => ({ ...prev, [cat.id]: e.target.value }))
+                          }
+                          placeholder="০"
+                          className="w-28 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-right text-slate-900 tabular-nums outline-none focus:border-[#059669] disabled:opacity-70"
+                        />
+                      </div>
+                    ))}
+
+                    <div className="border-t border-emerald-200/80 pt-2">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[10.5px] font-bold text-[#047857]">
+                          অতিরিক্ত খাত (ডাউন)
+                        </span>
+                        {canEditExpenses && (
+                          <button
+                            type="button"
+                            onClick={() => handleAddCustomRow('DOWN')}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-emerald-50 text-[#059669] border border-emerald-200 rounded-md text-[10.5px] font-bold cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>যোগ করুন</span>
+                          </button>
+                        )}
+                      </div>
+                      {downCustomRows.map((item) => (
+                        <div key={item.id} className="flex items-center gap-1.5 mb-1.5">
+                          <input
+                            type="text"
+                            disabled={!canEditExpenses}
+                            value={item.title}
+                            onChange={(e) =>
+                              setDownCustomRows((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, title: e.target.value } : x))
+                              )
+                            }
+                            placeholder="খাতের নাম"
+                            className="flex-1 px-2 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-medium text-slate-900 outline-none focus:border-[#059669]"
+                          />
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            disabled={!canEditExpenses}
+                            value={item.amount}
+                            onChange={(e) =>
+                              setDownCustomRows((prev) =>
+                                prev.map((x) => (x.id === item.id ? { ...x, amount: e.target.value } : x))
+                              )
+                            }
+                            placeholder="টাকা"
+                            className="w-24 px-2 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-bold text-right text-slate-900 tabular-nums outline-none focus:border-[#059669]"
+                          />
+                          {canEditExpenses && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCustomRow('DOWN', item.id)}
+                              className="p-1 text-red-600 hover:bg-red-50 rounded-md cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* Notes + Actions */}
@@ -957,7 +1137,15 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
                     চূড়ান্ত খরচ ও নিট উদ্বৃত্ত হিসাব
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-600">টোল + ড্রাইভার/স্টাফ খোরাকি + মেরামত + অন্যান্য:</span>
+                    <span className="text-slate-600">আপ ট্রিপ পরিচালন খরচ:</span>
+                    <span className="font-bold text-[#0284c7]">{formatTaka(liveUpTotal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">ডাউন ট্রিপ পরিচালন খরচ:</span>
+                    <span className="font-bold text-[#059669]">{formatTaka(liveDownTotal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">মোট ট্রিপ খরচ (আপ + ডাউন):</span>
                     <span className="font-bold text-[#d97706]">{formatTaka(liveOperationalExpense)}</span>
                   </div>
                   <div className="flex justify-between">
@@ -1021,6 +1209,16 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
           </div>
         </div>
       </div>
+
+      <ExpenseCategoryManagerModal
+        isOpen={showCatManager}
+        onClose={() => setShowCatManager(false)}
+        initialCategories={categories}
+        onSaved={(updatedCats) => {
+          setCategories(normalizeTripExpenseCategories(updatedCats));
+          setSaveMessage('বিল্ট-ইন খরচ খাত তালিকা সফলভাবে আপডেট করা হয়েছে!');
+        }}
+      />
     </div>
   );
 };

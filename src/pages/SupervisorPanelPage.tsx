@@ -11,6 +11,7 @@ import {
   formatTime12Hour,
 } from '../utils/formatters.ts';
 import { getBookingFareParts } from '../utils/routeSort.ts';
+import { sortSupervisorsBengali } from '../utils/sortUtils.ts';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import { DateInput } from '../components/DateInput.tsx';
 import {
@@ -50,7 +51,7 @@ export const SupervisorPanelPage: React.FC = () => {
     const loadSupervisors = async () => {
       try {
         const res = await api.getSupervisors();
-        setSupervisorsList(res.supervisors || []);
+        setSupervisorsList(sortSupervisorsBengali(res.supervisors || []));
       } catch (err) {
         console.error('Failed to load supervisors:', err);
       }

@@ -9,10 +9,11 @@ import { DashboardPage } from './pages/DashboardPage.tsx';
 import { SwitchboardPage } from './pages/SwitchboardPage.tsx';
 import { BookingPage } from './pages/BookingPage.tsx';
 import { TicketPrintPage } from './pages/TicketPrintPage.tsx';
-import { DailySchedulesPage } from './pages/DailySchedulesPage.tsx';
+import { DailySchedulesPage, type DailySchedulesSubTab } from './pages/DailySchedulesPage.tsx';
 import { ScheduleMakerPage } from './pages/ScheduleMakerPage.tsx';
 import { TripChartPage } from './pages/TripChartPage.tsx';
 import { ReconciliationPage } from './pages/ReconciliationPage.tsx';
+import { TripExpensesPage } from './pages/TripExpensesPage.tsx';
 import { CountersPage } from './pages/CountersPage.tsx';
 import { VehiclesPage, type VehiclesSubTab } from './pages/VehiclesPage.tsx';
 import { RoutesPage } from './pages/RoutesPage.tsx';
@@ -34,6 +35,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   trip_chart: 'ডিজিটাল আপ ট্রিপ চার্ট',
   schedule_maker: 'শিডিউল মেকার',
   reconciliation: 'ট্রিপ হিসাব সমন্বয়',
+  trip_expenses: 'ট্রিপ খরচ এন্ট্রি ও খাত ব্যবস্থাপনা',
   fuel_management: 'জ্বালানি ব্যবস্থাপনা ও ডিজেল লগ',
   counters: 'কাউন্টার ব্যবস্থাপনা',
   vehicles: 'শেয়ার হোল্ডার ও গাড়ি ব্যবস্থাপনা',
@@ -78,6 +80,20 @@ function MainLayout() {
   const [pendingBookingTripId, setPendingBookingTripId] = useState<string>('');
   const [usersSubTab, setUsersSubTab] = useState<UsersSubTab>('users');
   const [vehiclesSubTab, setVehiclesSubTab] = useState<VehiclesSubTab>('fleet');
+  const [dailySchedulesSubTab, setDailySchedulesSubTabState] = useState<DailySchedulesSubTab>(() => {
+    try {
+      const saved = localStorage.getItem('zb_daily_schedules_subtab');
+      if (saved === 'up' || saved === 'down' || saved === 'all') return saved;
+    } catch {}
+    return 'all';
+  });
+
+  const setDailySchedulesSubTab = (sub: DailySchedulesSubTab) => {
+    try {
+      localStorage.setItem('zb_daily_schedules_subtab', sub);
+    } catch {}
+    setDailySchedulesSubTabState(sub);
+  };
 
   const setBookingDirection = (dir: 'UP' | 'DOWN') => {
     try {
@@ -140,6 +156,7 @@ function MainLayout() {
         tab === 'dashboard' ||
         tab === 'daily_schedules' ||
         tab === 'reconciliation' ||
+        tab === 'trip_expenses' ||
         tab === 'fuel_management' ||
         tab === 'vehicles' ||
         tab === 'routes' ||
@@ -158,7 +175,7 @@ function MainLayout() {
     if (tab === 'users') return isManager1Only;
     if (tab === 'schedule_maker' || tab === 'trip_chart') return canManageTrips;
     if (tab === 'fuel_management') return canManageFuel;
-    if (tab === 'routes' || tab === 'reconciliation' || tab === 'counters' || tab === 'vehicles') return isModerator;
+    if (tab === 'routes' || tab === 'reconciliation' || tab === 'trip_expenses' || tab === 'counters' || tab === 'vehicles') return isModerator;
     return true;
   };
 
@@ -187,6 +204,9 @@ function MainLayout() {
             onOpenVehiclesSubTab={(sub) => {
               setVehiclesSubTab(sub);
             }}
+            onOpenDailySchedulesSubTab={(sub) => {
+              setDailySchedulesSubTab(sub);
+            }}
           />
         );
       case 'company_admin':
@@ -204,6 +224,8 @@ function MainLayout() {
       case 'daily_schedules':
         return (
           <DailySchedulesPage
+            subTab={dailySchedulesSubTab}
+            onSubTabChange={setDailySchedulesSubTab}
             onSelectTripForBooking={(tripId, direction) => {
               if (isAdvisor) return;
               if (direction) {
@@ -226,6 +248,8 @@ function MainLayout() {
         );
       case 'reconciliation':
         return <ReconciliationPage />;
+      case 'trip_expenses':
+        return <TripExpensesPage />;
       case 'fuel_management':
         return <FuelManagementPage />;
       case 'counters':
@@ -262,6 +286,12 @@ function MainLayout() {
       ? vehiclesSubTab === 'owners'
         ? 'শেয়ার হোল্ডার তালিকা ও রিপোর্ট'
         : 'গাড়ি নাম্বার ও ফ্লিট তালিকা'
+      : effectiveTab === 'daily_schedules'
+      ? dailySchedulesSubTab === 'up'
+        ? 'আপ ট্রিপ শিডিউল (রুট ড্রয়ার ভিউ)'
+        : dailySchedulesSubTab === 'down'
+        ? 'ডাউন ট্রিপ শিডিউল ও ফিরতি লগ'
+        : 'দৈনিক ট্রিপ শিডিউল ও ফিরতি লগ (একত্রে)'
       : TAB_TITLES[effectiveTab] || 'Vehicles Management System';
 
   return (
@@ -279,6 +309,8 @@ function MainLayout() {
         onSelectUsersSubTab={setUsersSubTab}
         vehiclesSubTab={vehiclesSubTab}
         onSelectVehiclesSubTab={setVehiclesSubTab}
+        dailySchedulesSubTab={dailySchedulesSubTab}
+        onSelectDailySchedulesSubTab={setDailySchedulesSubTab}
         isOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />

@@ -12,6 +12,7 @@ import {
   normalizeUserRole,
   getDefaultCompanyLoginConfig,
   generateValidSeatList,
+  normalizeComparableDate,
   type StoredCompany,
   type StoredUser,
 } from '../db.ts';
@@ -39,9 +40,12 @@ import type {
   Reconciliation,
   SystemSettings,
   SeatCapacity,
+  TripChartDateSummary,
   TripExpenseRecord,
+  TripExpenseCategoryConfig,
   CompleteTripCounterBreakdown,
 } from '../../src/types/index.ts';
+import { compareVehicleRegNo } from '../../src/utils/sortUtils.ts';
 import {
   isValidSeatCapacity,
   normalizeSeatCapacity,
@@ -1289,7 +1293,10 @@ apiRouter.delete(
 
 apiRouter.get('/vehicles', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
-  res.json({ vehicles: db.getVehicles(companyId) });
+  const sortedVehicles = [...db.getVehicles(companyId)].sort((a, b) =>
+    compareVehicleRegNo(a.regNo, b.regNo)
+  );
+  res.json({ vehicles: sortedVehicles });
 });
 
 apiRouter.post(
@@ -1884,26 +1891,45 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
   let schedules = [...db.getSchedules(companyId)];
 
   if (date) {
+    const targetNorm = normalizeComparableDate(date as string) || String(date);
     if (exactDateOnly === 'true') {
-      schedules = schedules.filter((s) => s.date === date && s.status !== 'cancelled');
+      schedules = schedules.filter((s) => {
+        const sNorm = normalizeComparableDate(s.date) || s.date;
+        return sNorm === targetNorm && s.status !== 'cancelled';
+      });
     } else {
       schedules = schedules.filter((s) => {
-        if (s.date === date) return true;
+        const sNorm = normalizeComparableDate(s.date) || s.date;
+        if (sNorm === targetNorm) return true;
         // Include yesterday's night-hold UP trips that return on this operational date
-        if (s.direction === 'UP' && s.isNightHold && (s.nightHoldNextDate === date || isNextDay(s.date, date as string))) {
+        const nextNorm = s.nightHoldNextDate
+          ? normalizeComparableDate(s.nightHoldNextDate) || s.nightHoldNextDate
+          : undefined;
+        if (s.direction === 'UP' && s.isNightHold && (nextNorm === targetNorm || isNextDay(sNorm, targetNorm))) {
           return true;
         }
         return false;
       });
     }
   } else if (startDate && endDate) {
-    schedules = schedules.filter(
-      (s) => s.date >= (startDate as string) && s.date <= (endDate as string)
-    );
+    const startNorm = normalizeComparableDate(startDate as string) || String(startDate);
+    const endNorm = normalizeComparableDate(endDate as string) || String(endDate);
+    schedules = schedules.filter((s) => {
+      const sNorm = normalizeComparableDate(s.date) || s.date;
+      return sNorm >= startNorm && sNorm <= endNorm;
+    });
   } else if (startDate) {
-    schedules = schedules.filter((s) => s.date >= (startDate as string));
+    const startNorm = normalizeComparableDate(startDate as string) || String(startDate);
+    schedules = schedules.filter((s) => {
+      const sNorm = normalizeComparableDate(s.date) || s.date;
+      return sNorm >= startNorm;
+    });
   } else if (endDate) {
-    schedules = schedules.filter((s) => s.date <= (endDate as string));
+    const endNorm = normalizeComparableDate(endDate as string) || String(endDate);
+    schedules = schedules.filter((s) => {
+      const sNorm = normalizeComparableDate(s.date) || s.date;
+      return sNorm <= endNorm;
+    });
   }
 
   if (direction) {
@@ -1938,6 +1964,11 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
   const dateVehGroups = new Map<string, Schedule[]>();
   for (const s of db.getSchedules(companyId)) {
     if (s.status === 'cancelled') continue;
+    if (!s.vehicleId) {
+      s.tripSequenceOnDay = 1;
+      s.tripSequenceLabel = undefined;
+      continue;
+    }
     const key = `${s.date}_${s.vehicleId}`;
     if (!dateVehGroups.has(key)) dateVehGroups.set(key, []);
     dateVehGroups.get(key)!.push(s);
@@ -1970,7 +2001,7 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
         s.tripSequenceLabel = undefined;
       }
 
-      if (!s.vehicleOwnerName) {
+      if (!s.vehicleOwnerName && s.vehicleId) {
         const veh = vehicleMap.get(s.vehicleId);
         if (veh?.ownerName) s.vehicleOwnerName = veh.ownerName;
       }
@@ -2042,8 +2073,8 @@ apiRouter.post(
       linkedTripId,
     } = req.body;
 
-    if (!date || !departureTime || !vehicleId || !supervisor || !direction) {
-      return res.status(400).json({ error: 'তারিখ, সময়, গাড়ী নম্বর, দিক (আপ/ডাউন) ও সুপারভাইজার আবশ্যক।' });
+    if (!date || !departureTime || !supervisor || !direction) {
+      return res.status(400).json({ error: 'তারিখ, সময়, দিক (আপ/ডাউন) ও সুপারভাইজার আবশ্যক।' });
     }
 
     if (direction !== 'UP' && direction !== 'DOWN') {
@@ -2052,8 +2083,12 @@ apiRouter.post(
 
     const targetCompanyId = resolveTargetCompanyId(req, req.body.companyId);
 
-    const vehicle = db.getVehicles(targetCompanyId).find((v) => v.id === vehicleId) || db.getVehicles().find((v) => v.id === vehicleId);
-    if (!vehicle) {
+    const cleanVehicleId = vehicleId ? String(vehicleId).trim() : '';
+    const vehicle = cleanVehicleId
+      ? db.getVehicles(targetCompanyId).find((v) => v.id === cleanVehicleId) ||
+        db.getVehicles().find((v) => v.id === cleanVehicleId)
+      : undefined;
+    if (cleanVehicleId && !vehicle) {
       return res.status(400).json({ error: 'নির্বাচিত গাড়ি পাওয়া যায়নি।' });
     }
 
@@ -2082,36 +2117,35 @@ apiRouter.post(
     const effectiveFare = fare && Number(fare) > 0 ? Number(fare) : 0;
     const vehicleRent = Number(route.baseFare || 0);
 
-    // Check existing trips for this vehicle on this operational date
-    const existingTripsForVehicle = db
-      .getSchedules(targetCompanyId)
-      .filter((s) => s.date === date && s.vehicleId === vehicleId && s.status !== 'cancelled');
-
-    // Duplicate Check: Same vehicle, same date, exact same departure time
-    const exactDuplicate = existingTripsForVehicle.find((s) => s.departureTime === departureTime.trim());
-    if (exactDuplicate) {
-      return res.status(400).json({
-        error: `এই গাড়িটির (${vehicle.regNo}) এই তারিখে (${date}) ঠিক একই সময়ে (${departureTime}) ইতিমধ্যে ট্রিপ (${exactDuplicate.tripNo}) বিদ্যমান! ভিন্ন সময় নির্ধারণ করুন।`,
-      });
-    }
-
-    // Sequence calculation for multiple trips of same vehicle on same day
-    // USER REQUIREMENT: ১ম/২য় ট্রিপ লজিক শুধু আপ ট্রিপে! ডাউন ট্রিপে কোনো গাড়ি ১ম/২য় হবে না।
+    // Sequence calculation & duplicate check only when vehicle is assigned
     let tripSequence = 1;
     let tripSequenceLabel: string | undefined = undefined;
 
-    if (direction === 'UP') {
-      const upTripsForVeh = existingTripsForVehicle.filter((s) => s.direction === 'UP');
-      tripSequence = upTripsForVeh.length + 1;
-      if (tripSequence > 1) {
-        tripSequenceLabel =
-          tripSequence === 2
-            ? '২য় ট্রিপ'
-            : tripSequence === 3
-            ? '৩য় ট্রিপ'
-            : tripSequence === 4
-            ? '৪র্থ ট্রিপ'
-            : `${toBnDigits(tripSequence)}তম ট্রিপ`;
+    if (vehicle) {
+      const existingTripsForVehicle = db
+        .getSchedules(targetCompanyId)
+        .filter((s) => s.date === date && s.vehicleId === vehicle.id && s.status !== 'cancelled');
+
+      const exactDuplicate = existingTripsForVehicle.find((s) => s.departureTime === departureTime.trim());
+      if (exactDuplicate) {
+        return res.status(400).json({
+          error: `এই গাড়িটির (${vehicle.regNo}) এই তারিখে (${date}) ঠিক একই সময়ে (${departureTime}) ইতিমধ্যে ট্রিপ (${exactDuplicate.tripNo}) বিদ্যমান! ভিন্ন সময় নির্ধারণ করুন।`,
+        });
+      }
+
+      if (direction === 'UP') {
+        const upTripsForVeh = existingTripsForVehicle.filter((s) => s.direction === 'UP');
+        tripSequence = upTripsForVeh.length + 1;
+        if (tripSequence > 1) {
+          tripSequenceLabel =
+            tripSequence === 2
+              ? '২য় ট্রিপ'
+              : tripSequence === 3
+              ? '৩য় ট্রিপ'
+              : tripSequence === 4
+              ? '৪র্থ ট্রিপ'
+              : `${toBnDigits(tripSequence)}তম ট্রিপ`;
+        }
       }
     }
 
@@ -2133,7 +2167,7 @@ apiRouter.post(
     let parentTrip: Schedule | undefined;
     if (linkedTripId) {
       parentTrip = db.getSchedules(targetCompanyId).find((s) => s.id === linkedTripId) || db.getSchedules().find((s) => s.id === linkedTripId);
-    } else if (direction === 'DOWN') {
+    } else if (direction === 'DOWN' && vehicle) {
       // Auto-link to matching active unreturned UP trip for the same vehicle
       parentTrip = db.getSchedules(targetCompanyId).find(
         (s) =>
@@ -2145,25 +2179,35 @@ apiRouter.post(
       );
     }
 
+    const effectiveSeatCapacity = vehicle ? vehicle.seatCapacity : 40;
+    const effectiveHasEngineCover = vehicle
+      ? Boolean(vehicle.hasEngineCoverSeats && supportsEngineCover(vehicle.seatCapacity))
+      : false;
+    const effectiveDriver = driver
+      ? driver.trim()
+      : vehicle?.driverName
+      ? vehicle.driverName.trim()
+      : (parentTrip?.driver || '');
+
     const newSchedule: Schedule = {
       id: `sch-${Date.now()}`,
       companyId: targetCompanyId,
       tripNo,
       date,
       departureTime: departureTime.trim(),
-      vehicleId: vehicle.id,
-      vehicleRegNo: vehicle.regNo,
-      vehicleOwnerName: vehicle.ownerName || '',
+      vehicleId: vehicle ? vehicle.id : '',
+      vehicleRegNo: vehicle ? vehicle.regNo : 'অনির্ধারিত',
+      vehicleOwnerName: vehicle ? (vehicle.ownerName || '') : '',
       tripSequenceOnDay: tripSequence,
       tripSequenceLabel,
-      seatCapacity: vehicle.seatCapacity,
-      hasEngineCoverSeats: Boolean(vehicle.hasEngineCoverSeats && supportsEngineCover(vehicle.seatCapacity)),
+      seatCapacity: effectiveSeatCapacity,
+      hasEngineCoverSeats: effectiveHasEngineCover,
       routeId: route.id,
       routeNumber: route.routeNumber,
       routeName: route.name,
       supervisor: supervisor.trim(),
       supervisorPhone: supervisorPhone?.trim() || '',
-      driver: driver ? driver.trim() : (parentTrip?.driver || ''),
+      driver: effectiveDriver,
       direction: direction as 'UP' | 'DOWN',
       fare: effectiveFare,
       vehicleRent,
@@ -2199,7 +2243,7 @@ apiRouter.post(
       entityType: 'SCHEDULE',
       entityId: newSchedule.id,
       tripIdAffected: newSchedule.id,
-      details: `নতুন ${direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} (${newSchedule.tripNo}) তৈরি করা হয়েছে। গাড়ি: ${vehicle.regNo}${tripSequenceLabel ? ` (${tripSequenceLabel})` : ''}, সময়: ${departureTime}, গাড়ি ভাড়া: ৳${vehicleRent}`,
+      details: `নতুন ${direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} (${newSchedule.tripNo}) তৈরি করা হয়েছে। গাড়ি: ${newSchedule.vehicleRegNo}${tripSequenceLabel ? ` (${tripSequenceLabel})` : ''}, সুপারভাইজার: ${newSchedule.supervisor}, সময়: ${departureTime}, গাড়ি ভাড়া: ৳${vehicleRent}`,
       newValues: newSchedule,
     });
 
@@ -2257,22 +2301,27 @@ apiRouter.post(
     let skippedCount = 0;
 
     for (const src of sourceUpTrips) {
+      const hasVehicle = Boolean(src.vehicleId && src.vehicleId.trim());
+      const matchesDup = (s: Schedule) =>
+        hasVehicle
+          ? s.vehicleId === src.vehicleId && s.departureTime === src.departureTime
+          : !s.vehicleId &&
+            s.departureTime === src.departureTime &&
+            s.routeId === src.routeId &&
+            s.supervisor === src.supervisor;
+
       const isDuplicate =
-        existingOnTarget.some(
-          (s) => s.vehicleId === src.vehicleId && s.departureTime === src.departureTime
-        ) ||
-        createdSchedules.some(
-          (s) => s.vehicleId === src.vehicleId && s.departureTime === src.departureTime
-        );
+        existingOnTarget.some(matchesDup) || createdSchedules.some(matchesDup);
 
       if (isDuplicate) {
         skippedCount++;
         continue;
       }
 
-      const upCountForVeh =
-        existingOnTarget.filter((s) => s.vehicleId === src.vehicleId && s.direction === 'UP').length +
-        createdSchedules.filter((s) => s.vehicleId === src.vehicleId && s.direction === 'UP').length;
+      const upCountForVeh = hasVehicle
+        ? existingOnTarget.filter((s) => s.vehicleId === src.vehicleId && s.direction === 'UP').length +
+          createdSchedules.filter((s) => s.vehicleId === src.vehicleId && s.direction === 'UP').length
+        : 0;
       const tripSequence = upCountForVeh + 1;
       const tripSequenceLabel =
         tripSequence === 2
@@ -2412,6 +2461,232 @@ apiRouter.put(
   }
 );
 
+// Date-wise Saved Digital UP Trip Charts (List with Schedule Date Summaries)
+apiRouter.get(
+  '/trip-charts',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক সংরক্ষিত ডিজিটাল চার্ট দেখতে পারবেন।',
+      });
+    }
+    const companyId = getRequestCompanyId(req)!;
+    const charts = db.getSavedTripCharts(companyId);
+    const upSchedules = db
+      .getSchedules(companyId)
+      .filter((s) => s.direction === 'UP' && s.status !== 'cancelled');
+
+    const upCountByDate = new Map<string, number>();
+    const latestScheduleAtByDate = new Map<string, string>();
+    for (const s of upSchedules) {
+      upCountByDate.set(s.date, (upCountByDate.get(s.date) || 0) + 1);
+      const prevAt = latestScheduleAtByDate.get(s.date) || '';
+      const curAt = s.updatedAt || s.createdAt || '';
+      if (curAt > prevAt) latestScheduleAtByDate.set(s.date, curAt);
+    }
+
+    const summaryMap = new Map<string, TripChartDateSummary>();
+    for (const chart of charts) {
+      const totalSlots = (chart.sections || []).reduce(
+        (sum, sec) => sum + (sec.rows?.length || 0),
+        0
+      );
+      const filledCount = Object.values(chart.drafts || {}).filter(
+        (d) => d && (Boolean(d.supervisor?.trim()) || Boolean(d.vehicleId?.trim()))
+      ).length;
+      const upCount = upCountByDate.get(chart.date) || 0;
+      summaryMap.set(chart.date, {
+        date: chart.date,
+        title: chart.title || '',
+        hasSavedChart: true,
+        savedChartId: chart.id,
+        totalSlots,
+        filledCount: Math.max(filledCount, chart.filledCount || 0),
+        createdCount: upCount || chart.createdCount || 0,
+        upSchedulesCount: upCount,
+        updatedAt: chart.updatedAt,
+        updatedBy: chart.updatedBy,
+      });
+    }
+
+    for (const [dt, upCount] of upCountByDate.entries()) {
+      if (!summaryMap.has(dt)) {
+        summaryMap.set(dt, {
+          date: dt,
+          title: 'তৈরিকৃত আপ ট্রিপ',
+          hasSavedChart: false,
+          totalSlots: upCount,
+          filledCount: upCount,
+          createdCount: upCount,
+          upSchedulesCount: upCount,
+          updatedAt: latestScheduleAtByDate.get(dt),
+        });
+      }
+    }
+
+    const summaries = Array.from(summaryMap.values()).sort((a, b) =>
+      b.date.localeCompare(a.date)
+    );
+
+    res.json({ success: true, charts, summaries });
+  }
+);
+
+// Date-wise Saved Digital UP Trip Chart (GET single date)
+apiRouter.get(
+  '/trip-charts/:date',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট দেখতে পারবেন।',
+      });
+    }
+    const targetDate = String(req.params.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+      return res.status(400).json({ error: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন।' });
+    }
+    const companyId = getRequestCompanyId(req)!;
+    const chart = db.getSavedTripChartByDate(companyId, targetDate);
+    res.json({ success: true, chart });
+  }
+);
+
+// Date-wise Save / Edit Digital UP Trip Chart (PUT)
+apiRouter.put(
+  '/trip-charts/:date',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট সংরক্ষণ করতে পারবেন।',
+      });
+    }
+    const targetDate = String(req.params.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+      return res.status(400).json({ error: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন।' });
+    }
+    const { title, sections, drafts, createdCount } = req.body || {};
+    if (!Array.isArray(sections) || sections.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি সেকশন ও সময়সূচি সারি প্রদান করুন।' });
+    }
+
+    const companyId = resolveTargetCompanyId(req, req.body?.companyId);
+    const upOnDateCount = db
+      .getSchedules(companyId)
+      .filter((s) => s.date === targetDate && s.direction === 'UP' && s.status !== 'cancelled')
+      .length;
+
+    const saved = db.upsertSavedTripChart(
+      companyId,
+      {
+        date: targetDate,
+        title: typeof title === 'string' ? title : undefined,
+        sections,
+        drafts: drafts && typeof drafts === 'object' ? drafts : {},
+        createdCount: createdCount !== undefined ? Number(createdCount) : upOnDateCount,
+      },
+      req.user!.name
+    );
+
+    db.logAudit({
+      companyId,
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'SAVE_TRIP_CHART',
+      entityType: 'SCHEDULE',
+      entityId: saved.id,
+      details: `${targetDate} তারিখের ডিজিটাল আপ ট্রিপ চার্ট সংরক্ষণ/হালনাগাদ করা হয়েছে (${saved.filledCount || 0}টি এন্ট্রি)।`,
+    });
+
+    res.json({ success: true, chart: saved });
+  }
+);
+
+// Date-wise Delete Saved Digital UP Trip Chart (DELETE, optionally cleans unbooked UP trips on that date)
+apiRouter.delete(
+  '/trip-charts/:date',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট ডিলিট করতে পারবেন।',
+      });
+    }
+    const targetDate = String(req.params.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+      return res.status(400).json({ error: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন।' });
+    }
+
+    const companyId = getRequestCompanyId(req)!;
+    const deleteSchedules =
+      req.query.deleteSchedules === 'true' || Boolean(req.body?.deleteSchedules);
+
+    const removedChart = db.deleteSavedTripChart(companyId, targetDate);
+
+    let deletedSchedulesCount = 0;
+    let skippedBookedCount = 0;
+
+    if (deleteSchedules) {
+      const allSchedules = db.getSchedules();
+      const allBookings = db.getBookings(companyId);
+      const bookedScheduleIds = new Set(
+        allBookings.filter((b) => b.status === 'booked').map((b) => b.scheduleId)
+      );
+
+      for (let i = allSchedules.length - 1; i >= 0; i--) {
+        const s = allSchedules[i];
+        if (
+          s.companyId === companyId &&
+          s.date === targetDate &&
+          s.direction === 'UP' &&
+          s.status !== 'cancelled'
+        ) {
+          if (bookedScheduleIds.has(s.id) || s.reconciled || s.returnTripCreated || (s.totalBookedSeats || 0) > 0) {
+            skippedBookedCount++;
+          } else {
+            allSchedules.splice(i, 1);
+            deletedSchedulesCount++;
+          }
+        }
+      }
+      if (deletedSchedulesCount > 0) {
+        db.save();
+      }
+    }
+
+    if (!removedChart && !deleteSchedules) {
+      return res.status(404).json({ error: 'এই তারিখের কোনো সংরক্ষিত চার্ট পাওয়া যায়নি।' });
+    }
+
+    db.logAudit({
+      companyId,
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'DELETE_TRIP_CHART',
+      entityType: 'SCHEDULE',
+      entityId: removedChart?.id || `chart-${targetDate}`,
+      details: `${targetDate} তারিখের ডিজিটাল ট্রিপ চার্ট মুছে ফেলা হয়েছে${
+        deletedSchedulesCount > 0 ? ` এবং ${deletedSchedulesCount}টি খালি আপ ট্রিপ ডিলিট করা হয়েছে` : ''
+      }${skippedBookedCount > 0 ? ` (${skippedBookedCount}টি বুকড/সমন্বিত ট্রিপ সুরক্ষিত রাখা হয়েছে)` : ''}।`,
+    });
+
+    res.json({
+      success: true,
+      deletedChart: Boolean(removedChart),
+      deletedSchedulesCount,
+      skippedBookedCount,
+    });
+  }
+);
+
 // Bulk Create UP Schedules Sequentially from Digital UP Trip Chart
 apiRouter.post(
   '/schedules/bulk-chart',
@@ -2446,6 +2721,7 @@ apiRouter.post(
     );
 
     const createdSchedules: Schedule[] = [];
+    const createdRowLinks: Record<string, string> = {};
     const skippedDuplicates: Array<{
       serialNo?: number;
       sectionTitle?: string;
@@ -2474,10 +2750,6 @@ apiRouter.post(
         continue;
       }
 
-      if (!vehicleId) {
-        errors.push({ serialNo, sectionTitle, error: 'গাড়ি নম্বর নির্বাচন করা হয়নি।' });
-        continue;
-      }
       if (!supervisor) {
         errors.push({ serialNo, sectionTitle, error: 'সুপারভাইজার নির্বাচন করা হয়নি।' });
         continue;
@@ -2487,8 +2759,8 @@ apiRouter.post(
         continue;
       }
 
-      const vehicle = vehicleMap.get(vehicleId);
-      if (!vehicle) {
+      const vehicle = vehicleId ? vehicleMap.get(vehicleId) : undefined;
+      if (vehicleId && !vehicle) {
         errors.push({ serialNo, sectionTitle, error: 'নির্বাচিত গাড়ি এই কোম্পানিতে পাওয়া যায়নি।' });
         continue;
       }
@@ -2512,38 +2784,43 @@ apiRouter.post(
         };
       }
 
-      const duplicateExisting = existingOnDate.find(
-        (s) => s.vehicleId === vehicle.id && s.departureTime.trim() === departureTime
-      );
-      const duplicateBatch = createdSchedules.find(
-        (s) => s.vehicleId === vehicle.id && s.departureTime.trim() === departureTime
-      );
-      const dupMatch = duplicateExisting || duplicateBatch;
-      if (dupMatch) {
-        skippedDuplicates.push({
-          serialNo,
-          sectionTitle,
-          departureTime,
-          vehicleRegNo: vehicle.regNo,
-          reason: `এই তারিখে একই সময়ে (${departureTime}) ট্রিপ (${dupMatch.tripNo}) ইতিমধ্যে রয়েছে`,
-        });
-        continue;
-      }
+      let tripSequence = 1;
+      let tripSequenceLabel: string | undefined = undefined;
 
-      const upCountForVeh =
-        existingOnDate.filter((s) => s.vehicleId === vehicle.id && s.direction === 'UP').length +
-        createdSchedules.filter((s) => s.vehicleId === vehicle.id && s.direction === 'UP').length;
-      const tripSequence = upCountForVeh + 1;
-      const tripSequenceLabel =
-        tripSequence === 2
-          ? '২য় ট্রিপ'
-          : tripSequence === 3
-          ? '৩য় ট্রিপ'
-          : tripSequence === 4
-          ? '৪র্থ ট্রিপ'
-          : tripSequence > 4
-          ? `${toBnDigits(tripSequence)}তম ট্রিপ`
-          : undefined;
+      if (vehicle) {
+        const duplicateExisting = existingOnDate.find(
+          (s) => s.vehicleId === vehicle.id && s.departureTime.trim() === departureTime
+        );
+        const duplicateBatch = createdSchedules.find(
+          (s) => s.vehicleId === vehicle.id && s.departureTime.trim() === departureTime
+        );
+        const dupMatch = duplicateExisting || duplicateBatch;
+        if (dupMatch) {
+          skippedDuplicates.push({
+            serialNo,
+            sectionTitle,
+            departureTime,
+            vehicleRegNo: vehicle.regNo,
+            reason: `এই তারিখে একই সময়ে (${departureTime}) ট্রিপ (${dupMatch.tripNo}) ইতিমধ্যে রয়েছে`,
+          });
+          continue;
+        }
+
+        const upCountForVeh =
+          existingOnDate.filter((s) => s.vehicleId === vehicle.id && s.direction === 'UP').length +
+          createdSchedules.filter((s) => s.vehicleId === vehicle.id && s.direction === 'UP').length;
+        tripSequence = upCountForVeh + 1;
+        tripSequenceLabel =
+          tripSequence === 2
+            ? '২য় ট্রিপ'
+            : tripSequence === 3
+            ? '৩য় ট্রিপ'
+            : tripSequence === 4
+            ? '৪র্থ ট্রিপ'
+            : tripSequence > 4
+            ? `${toBnDigits(tripSequence)}তম ট্রিপ`
+            : undefined;
+      }
 
       const tripNo = getNextTripNumberForDate(
         allCompanySchedules,
@@ -2552,7 +2829,7 @@ apiRouter.post(
         createdSchedules.length
       );
       const vehicleRent = Number(route.baseFare || 0);
-      const effectiveDriver = manualDriver || (vehicle.driverName ? vehicle.driverName.trim() : '');
+      const effectiveDriver = manualDriver || (vehicle?.driverName ? vehicle.driverName.trim() : '');
       const nowIso = new Date().toISOString();
 
       const newSchedule: Schedule = {
@@ -2561,13 +2838,15 @@ apiRouter.post(
         tripNo,
         date: targetDate,
         departureTime,
-        vehicleId: vehicle.id,
-        vehicleRegNo: vehicle.regNo,
-        vehicleOwnerName: vehicle.ownerName || '',
+        vehicleId: vehicle ? vehicle.id : '',
+        vehicleRegNo: vehicle ? vehicle.regNo : 'অনির্ধারিত',
+        vehicleOwnerName: vehicle ? (vehicle.ownerName || '') : '',
         tripSequenceOnDay: tripSequence,
         tripSequenceLabel,
-        seatCapacity: vehicle.seatCapacity,
-        hasEngineCoverSeats: Boolean(vehicle.hasEngineCoverSeats && supportsEngineCover(vehicle.seatCapacity)),
+        seatCapacity: vehicle ? vehicle.seatCapacity : 40,
+        hasEngineCoverSeats: vehicle
+          ? Boolean(vehicle.hasEngineCoverSeats && supportsEngineCover(vehicle.seatCapacity))
+          : false,
         routeId: route.id,
         routeNumber: route.routeNumber,
         routeName: route.name,
@@ -2591,6 +2870,9 @@ apiRouter.post(
 
       db.getSchedules().push(newSchedule);
       createdSchedules.push(newSchedule);
+      if (rawEntry.rowId) {
+        createdRowLinks[String(rawEntry.rowId)] = newSchedule.id;
+      }
     }
 
     if (createdSchedules.length > 0) {
@@ -2609,6 +2891,7 @@ apiRouter.post(
     res.json({
       success: true,
       createdSchedules,
+      createdRowLinks,
       createdCount: createdSchedules.length,
       skippedDuplicates,
       errors,
@@ -2768,18 +3051,62 @@ apiRouter.put(
       });
     }
 
-    if (vehicleId && vehicleId !== schedule.vehicleId) {
-      const veh = db.getVehicles().find((v) => v.id === vehicleId);
-      if (veh) {
-        changes.push(`গাড়ি: ${schedule.vehicleRegNo} ➜ ${veh.regNo}`);
+    if (vehicleId !== undefined) {
+      const cleanVehicleId = String(vehicleId || '').trim();
+      if (cleanVehicleId && cleanVehicleId !== schedule.vehicleId) {
+        const veh =
+          db.getVehicles(schedule.companyId).find((v) => v.id === cleanVehicleId) ||
+          db.getVehicles().find((v) => v.id === cleanVehicleId);
+        if (!veh) {
+          return res.status(400).json({ error: 'নির্বাচিত গাড়ি পাওয়া যায়নি।' });
+        }
+
+        const effectiveDate = date || schedule.date;
+        const effectiveTime = (departureTime || schedule.departureTime).trim();
+        const duplicateConflict = db
+          .getSchedules(schedule.companyId)
+          .find(
+            (s) =>
+              s.id !== schedule.id &&
+              s.date === effectiveDate &&
+              s.vehicleId === veh.id &&
+              s.departureTime.trim() === effectiveTime &&
+              s.status !== 'cancelled'
+          );
+        if (duplicateConflict) {
+          return res.status(400).json({
+            error: `এই গাড়িটির (${veh.regNo}) একই সময়ে (${effectiveTime}) ইতিমধ্যে ট্রিপ (${duplicateConflict.tripNo}) বিদ্যমান!`,
+          });
+        }
+
+        changes.push(`গাড়ি: ${schedule.vehicleRegNo || 'অনির্ধারিত'} ➜ ${veh.regNo}`);
         schedule.vehicleId = veh.id;
         schedule.vehicleRegNo = veh.regNo;
         schedule.vehicleOwnerName = veh.ownerName || '';
         schedule.seatCapacity = veh.seatCapacity;
-        schedule.hasEngineCoverSeats = Boolean(veh.hasEngineCoverSeats && supportsEngineCover(veh.seatCapacity));
+        schedule.hasEngineCoverSeats = Boolean(
+          veh.hasEngineCoverSeats && supportsEngineCover(veh.seatCapacity)
+        );
+        if (driver === undefined && !schedule.driver && veh.driverName) {
+          schedule.driver = veh.driverName.trim();
+        }
         db.getBookings().forEach((b) => {
           if (b.scheduleId === schedule.id) {
             b.vehicleRegNo = veh.regNo;
+          }
+        });
+      } else if (cleanVehicleId === '' && schedule.vehicleId !== '') {
+        changes.push(`গাড়ি: ${schedule.vehicleRegNo} ➜ অনির্ধারিত`);
+        schedule.vehicleId = '';
+        schedule.vehicleRegNo = 'অনির্ধারিত';
+        schedule.vehicleOwnerName = '';
+        schedule.seatCapacity = 40;
+        schedule.hasEngineCoverSeats = false;
+        schedule.tripSequenceOnDay = 1;
+        schedule.tripSequenceLabel = undefined;
+        db.getBookings().forEach((b) => {
+          if (b.scheduleId === schedule.id) {
+            b.vehicleRegNo = 'অনির্ধারিত';
           }
         });
       }
@@ -2790,8 +3117,8 @@ apiRouter.put(
       schedule.supervisor = supervisor;
     }
 
-    if (driver !== undefined && driver !== schedule.driver) {
-      changes.push(`ড্রাইভার: ${schedule.driver || 'অনুপস্থিত'} ➜ ${driver}`);
+    if (driver !== undefined && driver.trim() !== (schedule.driver || '').trim()) {
+      changes.push(`ড্রাইভার: ${schedule.driver || 'অনুপস্থিত'} ➜ ${driver.trim() || 'অনুপস্থিত'}`);
       schedule.driver = driver.trim();
     }
 
@@ -2848,30 +3175,105 @@ apiRouter.put(
   }
 );
 
+// Bulk Purge UP & DOWN Schedules up to and including a cutoff date (preserving trips strictly after cutoffDate)
+apiRouter.post(
+  '/schedules/purge-before-date',
+  authMiddleware,
+  requireCompanyScope,
+  async (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক পুরনো ট্রিপ ডিলিট করতে পারবেন।',
+      });
+    }
+
+    const {
+      cutoffDate,
+      dryRun,
+      includeBookings,
+      includeReconciliations,
+      includeSavedCharts,
+      includeTripExpenses,
+      includeFuelEntries,
+    } = req.body || {};
+
+    if (!cutoffDate || typeof cutoffDate !== 'string') {
+      return res.status(400).json({ error: 'শেষ তারিখ (cutoffDate) নির্বাচন করুন।' });
+    }
+
+    const companyId = getRequestCompanyId(req)!;
+
+    try {
+      const result = db.previewOrPurgeTripsUpToDate(companyId, cutoffDate, {
+        dryRun: Boolean(dryRun),
+        includeBookings: includeBookings !== false,
+        includeReconciliations: includeReconciliations !== false,
+        includeSavedCharts: includeSavedCharts !== false,
+        includeTripExpenses: includeTripExpenses !== false,
+        includeFuelEntries: Boolean(includeFuelEntries),
+      });
+
+      if (!result.dryRun) {
+        db.logAudit({
+          companyId,
+          userId: req.user!.id,
+          userName: req.user!.name,
+          role: req.user!.role,
+          actionType: 'PURGE_SCHEDULES_BY_DATE',
+          entityType: 'SCHEDULE',
+          entityId: `purge-lte-${result.cutoffDate}`,
+          details: `${result.cutoffDate} তারিখ এবং তার পূর্বের মোট ${result.deleted.schedules}টি ট্রিপ (আপ: ${result.deleted.upTrips}, ডাউন: ${result.deleted.downTrips}), ${result.deleted.bookings}টি বুকিং, ${result.deleted.reconciliations}টি সমন্বয় ও ${result.deleted.savedCharts}টি চার্ট মুছে ফেলা হয়েছে। পরবর্তী তারিখের ${result.preservedAfterCount}টি ট্রিপ অক্ষত রয়েছে।`,
+          newValues: result,
+        });
+        await db.flushToSql();
+      }
+
+      res.json({
+        success: true,
+        ...result,
+      });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message || 'তারিখ অনুযায়ী ট্রিপ ডিলিট করা যায়নি।' });
+    }
+  }
+);
+
 // Delete Schedule
 apiRouter.delete(
   '/schedules/:id',
   authMiddleware,
   requireCompanyScope,
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
         error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ট্রিপ শিডিউল মুছে ফেলতে পারবেন।',
       });
     }
 
+    const companyId = getRequestCompanyId(req)!;
+    const force = req.query.force === 'true' || Boolean(req.body?.force);
+
     try {
-      db.deleteSchedule(req.params.id);
+      const { deletedSchedule, removedBookingsCount } = db.deleteSchedule(req.params.id, {
+        force,
+        companyId,
+      });
       db.logAudit({
+        companyId,
         userId: req.user!.id,
         userName: req.user!.name,
         role: req.user!.role,
         actionType: 'DELETE_SCHEDULE',
         entityType: 'SCHEDULE',
         entityId: req.params.id,
-        details: `ট্রিপ শিডিউল আইডি "${req.params.id}" সফলভাবে ডিলিট করা হয়েছে।`,
+        details: `ট্রিপ শিডিউল "${deletedSchedule.tripNo}" (${deletedSchedule.date}, ${deletedSchedule.vehicleRegNo}) ডিলিট করা হয়েছে${removedBookingsCount > 0 ? ` (সংযুক্ত ${removedBookingsCount}টি বুকিংসহ)` : ''}।`,
       });
-      res.json({ success: true, message: 'ট্রিপ শিডিউল সফলভাবে ডিলিট হয়েছে।' });
+      await db.flushToSql();
+      res.json({
+        success: true,
+        removedBookingsCount,
+        message: 'ট্রিপ শিডিউল সফলভাবে ডিলিট হয়েছে।',
+      });
     } catch (err: any) {
       res.status(400).json({ error: err.message });
     }
@@ -3483,11 +3885,82 @@ apiRouter.get('/trip-expenses', authMiddleware, requireCompanyScope, (req: Authe
   res.json({ success: true, expenses });
 });
 
+apiRouter.get('/trip-expense-categories', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const categories = db.getTripExpenseCategories(companyId);
+  res.json({ success: true, categories });
+});
+
+apiRouter.put(
+  '/trip-expense-categories',
+  authMiddleware,
+  requireCompanyScope,
+  async (req: AuthenticatedRequest, res) => {
+    if (!canManageTripExpenses(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার ট্রিপ খরচের বিল্ট-ইন খাত সম্পাদনা করতে পারবেন।',
+      });
+    }
+
+    const companyId = getRequestCompanyId(req)!;
+    const rawCats = req.body?.categories;
+    if (!Array.isArray(rawCats) || rawCats.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি বৈধ খরচ খাত প্রদান করুন।' });
+    }
+
+    const sanitized: TripExpenseCategoryConfig[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < rawCats.length; i++) {
+      const item = rawCats[i];
+      const label = String(item?.label || '').trim();
+      if (!label) {
+        return res.status(400).json({ error: 'সব খরচ খাতের নাম সঠিকভাবে লিখুন।' });
+      }
+      if (label.length > 80) {
+        return res.status(400).json({ error: 'খরচ খাতের নাম ৮০ অক্ষরের মধ্যে রাখুন।' });
+      }
+      const id = String(item?.id || `expcat-${Date.now()}-${i}`).trim().slice(0, 64);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      sanitized.push({
+        id,
+        label,
+        legacyKey: item?.legacyKey,
+        enabled: item?.enabled !== false,
+        order: i + 1,
+      });
+    }
+
+    if (sanitized.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি বৈধ খরচ খাত প্রদান করুন।' });
+    }
+
+    const previous = db.getTripExpenseCategories(companyId);
+    const categories = db.updateTripExpenseCategories(companyId, sanitized);
+
+    db.logAudit({
+      companyId,
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE_TRIP_EXPENSE_CATEGORIES',
+      entityType: 'SYSTEM',
+      entityId: 'trip_expense_categories',
+      details: `ট্রিপ খরচের বিল্ট-ইন খাত তালিকা হালনাগাদ করা হয়েছে (${categories.filter((c) => c.enabled).length}টি সক্রিয়)।`,
+      previousValues: previous,
+      newValues: categories,
+    });
+
+    await db.flushToSql();
+    res.json({ success: true, categories });
+  }
+);
+
 apiRouter.put(
   '/trip-expenses',
   authMiddleware,
   requireCompanyScope,
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     if (!canManageTripExpenses(req.user)) {
       return res.status(403).json({
         error: 'শুধুমাত্র ম্যানেজার ট্রিপের খরচ এন্ট্রি ও হালনাগাদ করতে পারবেন।',
@@ -3496,10 +3969,10 @@ apiRouter.put(
 
     const companyId = getRequestCompanyId(req)!;
     const body = req.body || {};
-    const operationalDate = String(body.operationalDate || '').trim();
+    const operationalDate = normalizeComparableDate(String(body.operationalDate || '').trim());
     const vehicleRegNo = String(body.vehicleRegNo || '').trim();
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(operationalDate)) {
+    if (!operationalDate) {
       return res.status(400).json({ error: 'সঠিক অপারেশনাল তারিখ (YYYY-MM-DD) প্রদান করুন।' });
     }
     if (!vehicleRegNo) {
@@ -3523,16 +3996,52 @@ apiRouter.put(
       }
     }
 
+    const validateSplitMap = (raw: any, partLabel: string) => {
+      if (raw === undefined || raw === null) return null;
+      if (typeof raw !== 'object' || Array.isArray(raw)) {
+        return `${partLabel} খরচের ডাটা ফরম্যাট সঠিক নয়।`;
+      }
+      for (const [, val] of Object.entries(raw)) {
+        if (val === undefined || val === null || val === '') continue;
+        const num = Number(val);
+        if (!Number.isFinite(num) || num < 0) {
+          return `${partLabel} খরচের পরিমাণ ঋণাত্মক বা অবৈধ হতে পারবে না।`;
+        }
+      }
+      return null;
+    };
+
+    const upMapErr = validateSplitMap(body.upExpenses, 'আপ ট্রিপ');
+    if (upMapErr) return res.status(400).json({ error: upMapErr });
+
+    const downMapErr = validateSplitMap(body.downExpenses, 'ডাউন ট্রিপ');
+    if (downMapErr) return res.status(400).json({ error: downMapErr });
+
+    const validateCustomList = (raw: any, partLabel: string) => {
+      if (!Array.isArray(raw)) return null;
+      for (const item of raw) {
+        const amt = Number(item?.amount || 0);
+        const title = String(item?.title || '').trim();
+        if (!Number.isFinite(amt) || amt < 0) {
+          return `${partLabel} অন্যান্য খরচের পরিমাণ ঋণাত্মক হতে পারবে না।`;
+        }
+        if (amt > 0 && !title) {
+          return `${partLabel} অন্যান্য খরচের বিবরণ (নাম) লিখুন।`;
+        }
+      }
+      return null;
+    };
+
     const customExpensesInput = Array.isArray(body.customExpenses) ? body.customExpenses : [];
-    for (const item of customExpensesInput) {
-      const amt = Number(item?.amount || 0);
-      const title = String(item?.title || '').trim();
-      if (!Number.isFinite(amt) || amt < 0) {
-        return res.status(400).json({ error: 'অন্যান্য খরচের পরিমাণ ঋণাত্মক হতে পারবে না।' });
-      }
-      if (amt > 0 && !title) {
-        return res.status(400).json({ error: 'অন্যান্য খরচের বিবরণ (নাম) লিখুন।' });
-      }
+    const upCustomExpensesInput = Array.isArray(body.upCustomExpenses) ? body.upCustomExpenses : undefined;
+    const downCustomExpensesInput = Array.isArray(body.downCustomExpenses) ? body.downCustomExpenses : undefined;
+
+    const customErr =
+      validateCustomList(customExpensesInput, 'ট্রিপ') ||
+      validateCustomList(upCustomExpensesInput, 'আপ ট্রিপ') ||
+      validateCustomList(downCustomExpensesInput, 'ডাউন ট্রিপ');
+    if (customErr) {
+      return res.status(400).json({ error: customErr });
     }
 
     // Tenant ownership verification for linked entities
@@ -3567,9 +4076,14 @@ apiRouter.put(
         operationalDate,
         vehicleId,
         vehicleRegNo,
+        supervisor: body.supervisor !== undefined ? String(body.supervisor || '').trim() : undefined,
         upTripId,
         downTripId,
         reconciliationId,
+        upExpenses: body.upExpenses,
+        downExpenses: body.downExpenses,
+        upCustomExpenses: upCustomExpensesInput,
+        downCustomExpenses: downCustomExpensesInput,
         tollExpense: body.tollExpense,
         driverAllowance: body.driverAllowance,
         supervisorAllowance: body.supervisorAllowance,
@@ -3582,6 +4096,7 @@ apiRouter.put(
     );
 
     db.logAudit({
+      companyId,
       userId: req.user!.id,
       userName: req.user!.name,
       role: req.user!.role,
@@ -3589,12 +4104,45 @@ apiRouter.put(
       entityType: 'TRIP_EXPENSE',
       entityId: record.id,
       tripIdAffected: upTripId || downTripId,
-      details: `গাড়ি "${record.vehicleRegNo}" (${operationalDate}) এর ট্রিপ খরচ সংরক্ষণ করা হয়েছে। মোট পরিচালন খরচ: ৳${record.totalOperationalExpense}`,
+      details: `গাড়ি "${record.vehicleRegNo}" (${operationalDate}) এর ট্রিপ খরচ সংরক্ষণ করা হয়েছে। আপ: ৳${record.upTotalExpense ?? 0}, ডাউন: ৳${record.downTotalExpense ?? 0}, মোট: ৳${record.totalOperationalExpense}`,
       previousValues: previous,
       newValues: record,
     });
 
+    await db.flushToSql();
     res.json({ success: true, expense: record });
+  }
+);
+
+apiRouter.delete(
+  '/trip-expenses/:id',
+  authMiddleware,
+  requireCompanyScope,
+  async (req: AuthenticatedRequest, res) => {
+    if (!canManageTripExpenses(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র ম্যানেজার ট্রিপ খরচ মুছে ফেলতে পারবেন।',
+      });
+    }
+    try {
+      const companyId = getRequestCompanyId(req)!;
+      const deleted = db.deleteTripExpense(companyId, req.params.id);
+      db.logAudit({
+        companyId,
+        userId: req.user!.id,
+        userName: req.user!.name,
+        role: req.user!.role,
+        actionType: 'DELETE_TRIP_EXPENSE',
+        entityType: 'TRIP_EXPENSE',
+        entityId: req.params.id,
+        details: `গাড়ি "${deleted.vehicleRegNo}" (${deleted.operationalDate}) এর ট্রিপ খরচ রেকর্ড মুছে ফেলা হয়েছে।`,
+        previousValues: deleted,
+      });
+      await db.flushToSql();
+      res.json({ success: true, message: 'ট্রিপ খরচ সফলভাবে মুছে ফেলা হয়েছে।' });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
+    }
   }
 );
 
@@ -3888,7 +4436,7 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
       !s.returnTripCreated &&
       !s.reconciled &&
       (s.nightHoldNextDate === nhAnchorDate || isNextDay(s.date, nhAnchorDate));
-    if (isHoldOnDate || isPrevDayUnreturnedHold) {
+    if ((isHoldOnDate || isPrevDayUnreturnedHold) && s.vehicleId) {
       nightHoldVehicleIdSet.add(s.vehicleId);
     }
   }
