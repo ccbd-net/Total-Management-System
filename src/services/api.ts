@@ -1441,6 +1441,46 @@ export const api = {
     return result;
   },
 
+  async updateBooking(
+    bookingId: string,
+    data: {
+      counterId?: string;
+      passengerName: string;
+      passengerPhone: string;
+      boardingPoint: string;
+      destination: string;
+      seatNumbers: string[];
+      grossSeatFare?: number;
+      seatFare?: number;
+      cargoFare?: number;
+      manualFare?: number;
+      totalFare?: number;
+      farePerSeat?: number;
+    }
+  ): Promise<{ success: boolean; message: string; booking: Booking; schedule: Schedule }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/bookings/${bookingId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(data),
+    });
+    const result = await handleResponse<{ success: boolean; message: string; booking: Booking; schedule: Schedule }>(res);
+    if (result.success) {
+      if (result.booking) {
+        await browserDb.saveBooking(result.booking, false);
+      }
+      if (result.schedule) {
+        await browserDb.saveSchedule(result.schedule, false);
+      }
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({
+        type: 'BOOKING_UPDATED',
+        companyId: result.booking?.companyId || result.schedule?.companyId,
+        entityId: result.booking?.id,
+      });
+    }
+    return result;
+  },
+
   async cancelBooking(bookingId: string): Promise<{ success: boolean; message: string; booking: Booking }> {
     const activeCompanyId = localStorage.getItem('zb_active_company_id');
     const res = await fetchWithAutoRehydrate(`${API_BASE}/bookings/${bookingId}/cancel`, {

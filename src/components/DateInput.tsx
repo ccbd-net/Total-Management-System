@@ -37,7 +37,7 @@ export const DateInput: React.FC<DateInputProps> = ({
         type="date"
         value={value ?? ''}
         onClick={handleOpenPicker}
-        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer [color-scheme:light] dark:[color-scheme:dark]"
         aria-label={rest['aria-label'] || 'তারিখ নির্বাচন করুন'}
         {...rest}
       />

@@ -8,12 +8,14 @@
     overflow-x: clip;
     background-color: #f8fafc;
     color: #0f172a;
+    color-scheme: light;
   }
 
   html.dark,
   html.dark body {
     background-color: #060d1b;
     color: #f1f5f9;
+    color-scheme: dark;
   }
 }
 
@@ -336,9 +338,9 @@
     color: #0f172a !important;
   }
 
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *) {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *) {
     color: #0f172a !important;
   }
 
@@ -363,6 +365,12 @@
     background: #eff6ff !important;
     color: #1e3a8a !important;
     border-color: #bfdbfe !important;
+  }
+
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
+    color: #1e3a8a !important;
   }
 
   /* Translucent action buttons inside converted headers retain crisp royal cobalt color + 3D bevel */
@@ -418,9 +426,9 @@
     color: #f8fafc !important;
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *) {
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *) {
     color: #f8fafc !important;
   }
 
@@ -445,6 +453,12 @@
     background: #0d2040 !important;
     color: #00f0ff !important;
     border-color: #254173 !important;
+  }
+
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
+    color: #f8fafc !important;
   }
 
   html.dark .vms-excel-shell .bg-\[\#f8fafc\]:not([id^="printable-"]):not([id^="printable-"] *) {
@@ -596,6 +610,12 @@
     background: linear-gradient(180deg, #172e54 0%, #0d1b36 100%);
   }
 
+  /* Select option legibility in Light & Dark Mode */
+  .vms-excel-shell select:not([id^="printable-"] *) option {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
   /* Dark Form Inputs */
   html.dark .vms-excel-shell input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell select:not([id^="printable-"] *),
@@ -603,6 +623,11 @@
     background-color: #0b162c;
     color: #f1f5f9;
     border-color: #1e3358;
+  }
+
+  html.dark .vms-excel-shell select:not([id^="printable-"] *) option {
+    background-color: #0b162c;
+    color: #f1f5f9;
   }
 
   html.dark .vms-excel-shell input::placeholder,

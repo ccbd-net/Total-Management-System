@@ -71,12 +71,12 @@ export const AiSummaryPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 bg-white/15 px-3 py-1.5 rounded-xl border border-white/25 text-xs font-semibold text-white">
-            <Calendar className="w-4 h-4 text-[#dbeafe]" />
+          <div className="flex items-center gap-2 vms-bevel-btn px-3 py-1.5 rounded-xl text-xs font-bold text-[#1e3a8a] dark:text-white">
+            <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
             <DateInput
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="bg-transparent outline-none cursor-pointer text-white"
+              className="bg-transparent outline-none cursor-pointer text-[#1e3a8a] dark:text-white"
             />
           </div>
 

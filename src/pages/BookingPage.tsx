@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
 import type { Schedule, Booking, Counter } from '../types/index.ts';
@@ -40,6 +40,8 @@ import {
   RefreshCw,
   Check,
   FileSpreadsheet,
+  Pencil,
+  X,
 } from 'lucide-react';
 
 export const BookingPage: React.FC<{
@@ -79,6 +81,15 @@ export const BookingPage: React.FC<{
   const [bookingInProgress, setBookingInProgress] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [lastUpdatedBooking, setLastUpdatedBooking] = useState<Booking | null>(null);
+  const [confirmCancelBookingId, setConfirmCancelBookingId] = useState<string | null>(null);
+  const bookingFormRef = useRef<HTMLDivElement | null>(null);
+  const editingBookingIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    editingBookingIdRef.current = editingBooking?.id || null;
+  }, [editingBooking]);
 
   // Thermal Print Modal State
   const [printedBooking, setPrintedBooking] = useState<Booking | null>(null);
@@ -132,12 +143,15 @@ export const BookingPage: React.FC<{
 
   // Reset stale trip selection immediately when switching between UP and DOWN booking
   useEffect(() => {
+    setEditingBooking(null);
+    setConfirmCancelBookingId(null);
     setSelectedSeats([]);
     setManualFare('');
     setIsManualFareOverridden(false);
     setCargoFare('');
     setErrorMsg('');
     setSuccessMsg('');
+    setLastUpdatedBooking(null);
     setCurrentSchedule(null);
     setBookedSeats([]);
     if (!initialScheduleId) {
@@ -228,8 +242,13 @@ export const BookingPage: React.FC<{
       const res = await api.getScheduleDetails(id);
       setCurrentSchedule(res.schedule);
       setBookedSeats(res.bookings);
-      // Clean selected seats that might have been booked by someone else
-      const bookedSet = new Set(res.bookings.flatMap((b) => b.seatNumbers));
+      // Clean selected seats that might have been booked by someone else (excluding booking currently being edited)
+      const activeEditId = editingBookingIdRef.current;
+      const bookedSet = new Set(
+        res.bookings
+          .filter((b) => b.id !== activeEditId)
+          .flatMap((b) => b.seatNumbers)
+      );
       setSelectedSeats((prev) => prev.filter((s) => !bookedSet.has(s)));
     } catch (err) {
       console.error('Failed to load schedule details:', err);
@@ -247,12 +266,15 @@ export const BookingPage: React.FC<{
   useEffect(() => {
     if (selectedScheduleId) {
       fetchScheduleDetails(selectedScheduleId);
+      setEditingBooking(null);
+      setConfirmCancelBookingId(null);
       setSelectedSeats([]);
       setManualFare('');
       setIsManualFareOverridden(false);
       setCargoFare('');
       setErrorMsg('');
       setSuccessMsg('');
+      setLastUpdatedBooking(null);
       setCheckerSuccessMsg('');
       setCheckerErrorMsg('');
     }
@@ -339,7 +361,51 @@ export const BookingPage: React.FC<{
   const passengerTotalFare = grossSeatFare + parsedCargoFare;
   const currentTotalFare = netSeatFare + parsedCargoFare;
 
-  // Handle Submit Booking with Auto-Multiplied/Manual Seat Fare + Commission + Optional Cargo Fare
+  const handleStartEditBooking = (b: Booking) => {
+    const fp = getBookingTicketPrintParts(b);
+    const bookingCounter = counters.find((c) => c.id === b.counterId);
+    const cntRate =
+      bookingCounter?.passengerFare && Number(bookingCounter.passengerFare) > 0
+        ? Number(bookingCounter.passengerFare)
+        : 0;
+    const expectedFixed = cntRate > 0 && b.seatNumbers.length > 0 ? cntRate * b.seatNumbers.length : 0;
+    const wasOverridden =
+      b.seatNumbers.length > 0 && (expectedFixed <= 0 || fp.grossSeatFare !== expectedFixed);
+
+    setEditingBooking(b);
+    setConfirmCancelBookingId(null);
+    setErrorMsg('');
+    setSuccessMsg('');
+    setLastUpdatedBooking(null);
+    setSelectedCounterId(b.counterId);
+    setSelectedSeats([...(b.seatNumbers || [])]);
+    setIsManualFareOverridden(wasOverridden);
+    setManualFare(b.seatNumbers.length > 0 ? String(fp.grossSeatFare) : '');
+    setCargoFare(fp.cargoFare > 0 ? String(fp.cargoFare) : '');
+    setPassengerName(b.passengerName || '');
+    setPassengerPhone(b.passengerPhone || '');
+    setBoardingPoint(b.boardingPoint || '');
+    setDestination(b.destination || '');
+
+    window.setTimeout(() => {
+      bookingFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 50);
+  };
+
+  const handleCancelEditBooking = () => {
+    setEditingBooking(null);
+    setSelectedSeats([]);
+    setManualFare('');
+    setIsManualFareOverridden(false);
+    setCargoFare('');
+    setPassengerName('');
+    setPassengerPhone('');
+    setBoardingPoint('');
+    setDestination('');
+    setErrorMsg('');
+  };
+
+  // Handle Submit Booking (New Booking OR Edit Existing Booking)
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentSchedule) {
@@ -363,43 +429,80 @@ export const BookingPage: React.FC<{
     setSuccessMsg('');
 
     try {
-      const res = await api.createBooking({
-        scheduleId: currentSchedule.id,
-        counterId: selectedCounterId,
-        passengerName,
-        passengerPhone,
-        boardingPoint: boardingPoint || activeCounter?.name || '',
-        destination: destination || (currentSchedule.direction === 'UP' ? 'ঢাকা' : 'মাদারীপুর'),
-        seatNumbers: selectedSeats,
-        grossSeatFare: selectedSeats.length > 0 ? grossSeatFare : 0,
-        seatFare: selectedSeats.length > 0 ? netSeatFare : 0,
-        cargoFare: parsedCargoFare,
-        totalFare: currentTotalFare,
-        farePerSeat: selectedSeats.length > 0 && perSeatRate > 0 ? perSeatRate : undefined,
-      });
+      if (editingBooking) {
+        const res = await api.updateBooking(editingBooking.id, {
+          counterId: selectedCounterId,
+          passengerName,
+          passengerPhone,
+          boardingPoint: boardingPoint || activeCounter?.name || '',
+          destination: destination || (currentSchedule.direction === 'UP' ? 'ঢাকা' : 'মাদারীপুর'),
+          seatNumbers: selectedSeats,
+          grossSeatFare: selectedSeats.length > 0 ? grossSeatFare : 0,
+          seatFare: selectedSeats.length > 0 ? netSeatFare : 0,
+          cargoFare: parsedCargoFare,
+          totalFare: currentTotalFare,
+          farePerSeat: selectedSeats.length > 0 && perSeatRate > 0 ? perSeatRate : undefined,
+        });
 
-      setSuccessMsg(
-        selectedSeats.length > 0
-          ? `সিট (${selectedSeats.join(', ')}) — যাত্রী পরিশোধ ${formatTaka(passengerTotalFare)}${
-              commissionAmount > 0
-                ? ` (কমিশন ${toBengaliDigits(commissionPercent)}%: -${formatTaka(commissionAmount)}, নিট জমা ${formatTaka(currentTotalFare)})`
-                : ''
-            } সফলভাবে বুকিং সম্পন্ন হয়েছে!`
-          : `মালামাল বুকিং — মালের ভাড়া ${formatTaka(parsedCargoFare)} সফলভাবে সংরক্ষণ করা হয়েছে!`
-      );
-      // Open thermal ticket modal immediately
-      setPrintedBooking(res.booking);
+        setSuccessMsg(
+          `টিকিট নং ${res.booking.ticketNo} সফলভাবে আপডেট হয়েছে! (${
+            selectedSeats.length > 0
+              ? `সিট: ${selectedSeats.join(', ')} · নিট জমা ${formatTaka(currentTotalFare)}`
+              : `মালের ভাড়া ${formatTaka(parsedCargoFare)}`
+          })`
+        );
+        setLastUpdatedBooking(res.booking);
+        setEditingBooking(null);
+        setSelectedSeats([]);
+        setManualFare('');
+        setIsManualFareOverridden(false);
+        setCargoFare('');
+        setPassengerName('');
+        setPassengerPhone('');
+        setBoardingPoint('');
+        setDestination('');
 
-      // Clear form
-      setSelectedSeats([]);
-      setManualFare('');
-      setIsManualFareOverridden(false);
-      setCargoFare('');
-      setPassengerName('');
-      setPassengerPhone('');
+        await fetchScheduleDetails(currentSchedule.id);
+      } else {
+        const res = await api.createBooking({
+          scheduleId: currentSchedule.id,
+          counterId: selectedCounterId,
+          passengerName,
+          passengerPhone,
+          boardingPoint: boardingPoint || activeCounter?.name || '',
+          destination: destination || (currentSchedule.direction === 'UP' ? 'ঢাকা' : 'মাদারীপুর'),
+          seatNumbers: selectedSeats,
+          grossSeatFare: selectedSeats.length > 0 ? grossSeatFare : 0,
+          seatFare: selectedSeats.length > 0 ? netSeatFare : 0,
+          cargoFare: parsedCargoFare,
+          totalFare: currentTotalFare,
+          farePerSeat: selectedSeats.length > 0 && perSeatRate > 0 ? perSeatRate : undefined,
+        });
 
-      // Refresh schedule
-      await fetchScheduleDetails(currentSchedule.id);
+        setSuccessMsg(
+          selectedSeats.length > 0
+            ? `সিট (${selectedSeats.join(', ')}) — যাত্রী পরিশোধ ${formatTaka(passengerTotalFare)}${
+                commissionAmount > 0
+                  ? ` (কমিশন ${toBengaliDigits(commissionPercent)}%: -${formatTaka(commissionAmount)}, নিট জমা ${formatTaka(currentTotalFare)})`
+                  : ''
+              } সফলভাবে বুকিং সম্পন্ন হয়েছে!`
+            : `মালামাল বুকিং — মালের ভাড়া ${formatTaka(parsedCargoFare)} সফলভাবে সংরক্ষণ করা হয়েছে!`
+        );
+        setLastUpdatedBooking(res.booking);
+        // Open thermal ticket modal immediately
+        setPrintedBooking(res.booking);
+
+        // Clear form
+        setSelectedSeats([]);
+        setManualFare('');
+        setIsManualFareOverridden(false);
+        setCargoFare('');
+        setPassengerName('');
+        setPassengerPhone('');
+
+        // Refresh schedule
+        await fetchScheduleDetails(currentSchedule.id);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'বুকিং সম্পন্ন করা সম্ভব হয়নি। সিটটি হয়তো অন্য কেউ নিয়ে নিয়েছে!');
       if (currentSchedule) {
@@ -975,7 +1078,11 @@ export const BookingPage: React.FC<{
               <SeatMap
                 seatCapacity={currentSchedule.seatCapacity}
                 hasEngineCoverSeats={Boolean(currentSchedule.hasEngineCoverSeats)}
-                bookedSeats={bookedSeats}
+                bookedSeats={
+                  editingBooking
+                    ? bookedSeats.filter((b) => b.id !== editingBooking.id)
+                    : bookedSeats
+                }
                 selectedSeats={selectedSeats}
                 currentCounterColor={currentCounterColor}
                 onSeatToggle={handleSeatToggle}
@@ -985,11 +1092,43 @@ export const BookingPage: React.FC<{
             </div>
 
             {/* Right Column: Booking Form */}
-            <div className="md:col-span-6 xl:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div
+              ref={bookingFormRef}
+              className={`md:col-span-6 xl:col-span-7 bg-white p-5 rounded-2xl border shadow-2xs ${
+                editingBooking
+                  ? 'border-amber-400 ring-2 ring-amber-400/30'
+                  : 'border-slate-200'
+              }`}
+            >
+              {editingBooking && (
+                <div className="mb-3 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                    <Pencil className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      এডিট মোড চালু — টিকিট নং <span className="font-mono">{editingBooking.ticketNo}</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelEditBooking}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>এডিট বাতিল</span>
+                  </button>
+                </div>
+              )}
+
               <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-200 gap-2">
                 <div>
-                  <h3 className="font-bold text-base text-slate-900">যাত্রী তথ্য ও বুকিং কনফার্মেশন</h3>
-                  <p className="text-xs text-slate-500">আসন ও মালের ভাড়া এন্ট্রি করে বুকিং সম্পন্ন করুন</p>
+                  <h3 className="font-bold text-base text-slate-900">
+                    {editingBooking ? 'বুকিং সংশোধন (সিট, যাত্রী ও ভাড়া)' : 'যাত্রী তথ্য ও বুকিং কনফার্মেশন'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {editingBooking
+                      ? 'সিট যোগ/বিয়োগ, ভাড়া বা যাত্রীর তথ্য পরিবর্তন করে আপডেট করুন'
+                      : 'আসন ও মালের ভাড়া এন্ট্রি করে বুকিং সম্পন্ন করুন'}
+                  </p>
                 </div>
 
                 {/* Counter Selector - Strictly Scoped to Active Direction (UP / DOWN) */}
@@ -1041,10 +1180,10 @@ export const BookingPage: React.FC<{
                     <CheckCircle className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
                     <span>{successMsg}</span>
                   </div>
-                  {printedBooking && (
+                  {(lastUpdatedBooking || printedBooking) && (
                     <button
                       type="button"
-                      onClick={() => setPrintedBooking(printedBooking)}
+                      onClick={() => setPrintedBooking(lastUpdatedBooking || printedBooking)}
                       className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       <Printer className="w-3.5 h-3.5" />
@@ -1316,38 +1455,62 @@ export const BookingPage: React.FC<{
                     চেকার পরিদর্শন মোড — আপনি লাইভ সিট প্ল্যান ও বুকিং তালিকা দেখতে পারবেন (বুকিং/বাতিল অনুমোদিত নয়)
                   </div>
                 ) : (
-                  <button
-                    type="submit"
-                    disabled={
-                      bookingInProgress ||
-                      (selectedSeats.length === 0 && parsedCargoFare <= 0) ||
-                      (selectedSeats.length > 0 &&
-                        multipliedRefFare <= 0 &&
-                        (manualFare.trim() === '' ||
-                          isNaN(Number(manualFare)) ||
-                          Number(manualFare) < 0))
-                    }
-                    className="w-full py-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold rounded-xl text-sm shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                  >
-                    {bookingInProgress ? (
-                      'ডাটাবেজে সুরক্ষিত বুকিং নিশ্চিত করা হচ্ছে...'
-                    ) : selectedSeats.length === 0 && parsedCargoFare <= 0 ? (
-                      <span>সিট নির্বাচন করুন অথবা মালের ভাড়া লিখুন</span>
-                    ) : selectedSeats.length > 0 &&
-                      multipliedRefFare <= 0 &&
-                      (manualFare.trim() === '' || isNaN(Number(manualFare)) || Number(manualFare) < 0) ? (
-                      <span>সিট ভাড়ার পরিমাণ ম্যানুয়ালী যুক্ত করুন ({toBengaliDigits(selectedSeats.length)} আসন)</span>
-                    ) : (
-                      <>
-                        <Check className="w-4 h-4" />
-                        <span>
-                          {selectedSeats.length > 0
-                            ? `বুকিং কনফার্ম ও টিকিট প্রিন্ট করুন (${toBengaliDigits(selectedSeats.length)} আসন — ${formatTaka(passengerTotalFare)})`
-                            : `মালামাল বুকিং কনফার্ম ও রসিদ প্রিন্ট করুন (${formatTaka(passengerTotalFare)})`}
-                        </span>
-                      </>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {editingBooking && (
+                      <button
+                        type="button"
+                        onClick={handleCancelEditBooking}
+                        disabled={bookingInProgress}
+                        className="px-4 py-3 bg-slate-100 hover:bg-slate-200 dark:bg-[#0b162c] dark:hover:bg-[#132544] text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-[#1e3358] font-bold rounded-xl text-xs sm:text-sm cursor-pointer"
+                      >
+                        এডিট বাতিল
+                      </button>
                     )}
-                  </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        bookingInProgress ||
+                        (selectedSeats.length === 0 && parsedCargoFare <= 0) ||
+                        (selectedSeats.length > 0 &&
+                          multipliedRefFare <= 0 &&
+                          (manualFare.trim() === '' ||
+                            isNaN(Number(manualFare)) ||
+                            Number(manualFare) < 0))
+                      }
+                      className={`flex-1 py-3 ${
+                        editingBooking
+                          ? 'bg-amber-600 hover:bg-amber-700'
+                          : 'bg-[#1d4ed8] hover:bg-[#1e40af]'
+                      } text-white font-bold rounded-xl text-sm shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer`}
+                    >
+                      {bookingInProgress ? (
+                        editingBooking
+                          ? 'বুকিং আপডেট সংরক্ষণ হচ্ছে...'
+                          : 'ডাটাবেজে সুরক্ষিত বুকিং নিশ্চিত করা হচ্ছে...'
+                      ) : selectedSeats.length === 0 && parsedCargoFare <= 0 ? (
+                        <span>সিট নির্বাচন করুন অথবা মালের ভাড়া লিখুন</span>
+                      ) : selectedSeats.length > 0 &&
+                        multipliedRefFare <= 0 &&
+                        (manualFare.trim() === '' || isNaN(Number(manualFare)) || Number(manualFare) < 0) ? (
+                        <span>সিট ভাড়ার পরিমাণ ম্যানুয়ালী যুক্ত করুন ({toBengaliDigits(selectedSeats.length)} আসন)</span>
+                      ) : (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>
+                            {editingBooking
+                              ? `পরিবর্তন সেভ ও আপডেট করুন (${
+                                  selectedSeats.length > 0
+                                    ? `${toBengaliDigits(selectedSeats.length)} আসন — ${formatTaka(passengerTotalFare)}`
+                                    : `মাল ${formatTaka(passengerTotalFare)}`
+                                })`
+                              : selectedSeats.length > 0
+                              ? `বুকিং কনফার্ম ও টিকিট প্রিন্ট করুন (${toBengaliDigits(selectedSeats.length)} আসন — ${formatTaka(passengerTotalFare)})`
+                              : `মালামাল বুকিং কনফার্ম ও রসিদ প্রিন্ট করুন (${formatTaka(passengerTotalFare)})`}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 )}
               </form>
             </div>
@@ -1464,34 +1627,75 @@ export const BookingPage: React.FC<{
                                   </div>
                                 )}
                               </td>
-                              <td className="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => setPrintedBooking(b)}
-                                  className="p-1.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-lg transition-colors cursor-pointer"
-                                  title="থার্মাল টিকিট প্রিন্ট করুন"
-                                >
-                                  <Printer className="w-3.5 h-3.5" />
-                                </button>
-                                {!isReadOnlyViewer && (isMasterAdmin || isModerator || b.counterId === user?.counterId) && (
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1">
                                   <button
                                     type="button"
-                                    onClick={async () => {
-                                      if (confirm(`আপনি কি নিশ্চিত যে টিকিট নং ${b.ticketNo} বাতিল করতে চান?`)) {
-                                        try {
-                                          await api.cancelBooking(b.id);
-                                          await fetchScheduleDetails(currentSchedule.id);
-                                        } catch (err: any) {
-                                          alert(err.message);
-                                        }
-                                      }
-                                    }}
-                                    className="px-2 py-1 bg-[#f8fafc] hover:bg-[#1e3a8a] text-[#1e3a8a] hover:text-white border border-slate-200 rounded-lg transition-colors text-[10px] font-bold cursor-pointer"
-                                    title="বাতিল করুন"
+                                    onClick={() => setPrintedBooking(b)}
+                                    className="p-1.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-lg transition-colors cursor-pointer"
+                                    title="থার্মাল টিকিট প্রিন্ট করুন"
                                   >
-                                    বাতিল
+                                    <Printer className="w-3.5 h-3.5" />
                                   </button>
-                                )}
+                                  {!isReadOnlyViewer && (isMasterAdmin || isModerator || b.counterId === user?.counterId) && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStartEditBooking(b)}
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer ${
+                                          editingBooking?.id === b.id
+                                            ? 'bg-amber-600 text-white border-amber-700'
+                                            : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-700'
+                                        }`}
+                                        title="সিট বা ভাড়া এডিট করুন"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                        <span>এডিট</span>
+                                      </button>
+
+                                      {confirmCancelBookingId === b.id ? (
+                                        <div className="inline-flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              try {
+                                                await api.cancelBooking(b.id);
+                                                if (editingBooking?.id === b.id) {
+                                                  handleCancelEditBooking();
+                                                }
+                                                setConfirmCancelBookingId(null);
+                                                setSuccessMsg(`টিকিট নং ${b.ticketNo} বাতিল করা হয়েছে।`);
+                                                await fetchScheduleDetails(currentSchedule.id);
+                                              } catch (err: any) {
+                                                setErrorMsg(err?.message || 'বুকিং বাতিল করা যায়নি।');
+                                                setConfirmCancelBookingId(null);
+                                              }
+                                            }}
+                                            className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                                          >
+                                            নিশ্চিত?
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmCancelBookingId(null)}
+                                            className="px-1.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-[10px] font-bold cursor-pointer"
+                                          >
+                                            না
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmCancelBookingId(b.id)}
+                                          className="px-2 py-1 bg-[#f8fafc] hover:bg-[#1e3a8a] text-[#1e3a8a] hover:text-white border border-slate-200 rounded-lg transition-colors text-[10px] font-bold cursor-pointer"
+                                          title="বাতিল করুন"
+                                        >
+                                          বাতিল
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );

@@ -452,7 +452,9 @@ export function computeWaybillSettlement(params: {
   const autoDownDebit = downNetResult < 0 ? roundMoney2(Math.abs(downNetResult)) : 0;
 
   // Part 3: Left (Credit) & Right (Debit)
-  const autoVehicleRentCredit = vehicleRentTotal;
+  // Vehicle rent is NOT auto-credited because supervisors often pay the driver directly (keeping it in Part 2 expenses).
+  // Office-collected vehicle rent or deposits are added manually via officeCreditItems.
+  const autoVehicleRentCredit = 0;
 
   const extraCreditTotal = roundMoney2(
     (Array.isArray(params.officeCreditItems) ? params.officeCreditItems : []).reduce(
@@ -468,7 +470,7 @@ export function computeWaybillSettlement(params: {
   );
 
   const finalCreditTotal = roundMoney2(
-    autoUpCredit + autoDownCredit + autoVehicleRentCredit + extraCreditTotal
+    autoUpCredit + autoDownCredit + extraCreditTotal
   );
   const finalDebitTotal = roundMoney2(autoUpDebit + autoDownDebit + extraDebitTotal);
 

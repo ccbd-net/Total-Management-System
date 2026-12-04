@@ -316,28 +316,30 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
                 return (
                   <div
                     key={cat.id}
-                    className={`flex flex-wrap lg:flex-nowrap items-center gap-2 p-2.5 rounded-xl border transition-all ${
+                    className={`flex flex-wrap lg:flex-nowrap items-center gap-2 p-2.5 rounded-xl border transition-all min-w-0 ${
                       cat.enabled
                         ? 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
                         : 'bg-slate-100/80 dark:bg-[#091224] border-slate-200/70 dark:border-[#162744] opacity-70'
                     }`}
                   >
-                    <span className="w-6 text-center text-[11px] font-black text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                      {toBengaliDigits(idx + 1)}.
-                    </span>
+                    <div className="flex items-center gap-2 w-full lg:w-auto lg:flex-1 min-w-0">
+                      <span className="w-6 text-center text-[11px] font-black text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                        {toBengaliDigits(idx + 1)}.
+                      </span>
 
-                    <input
-                      type="text"
-                      value={cat.label}
-                      readOnly={lockTitle}
-                      onChange={(e) => handleUpdate(cat.id, { label: e.target.value })}
-                      placeholder="খরচ খাতের নাম"
-                      className={`flex-1 min-w-[140px] px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
-                        lockTitle
-                          ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 cursor-not-allowed'
-                          : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] focus:ring-2 focus:ring-[#1d4ed8]'
-                      }`}
-                    />
+                      <input
+                        type="text"
+                        value={cat.label}
+                        readOnly={lockTitle}
+                        onChange={(e) => handleUpdate(cat.id, { label: e.target.value })}
+                        placeholder="খরচ খাতের নাম"
+                        className={`flex-1 min-w-0 px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
+                          lockTitle
+                            ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 cursor-not-allowed'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] focus:ring-2 focus:ring-[#1d4ed8]'
+                        }`}
+                      />
+                    </div>
 
                     {/* UP Default Amount + Lock */}
                     <div className="flex items-center gap-1 shrink-0">

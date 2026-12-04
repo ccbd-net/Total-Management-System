@@ -285,121 +285,125 @@ export const WaybillPresetManagerModal: React.FC<WaybillPresetManagerModalProps>
               {items.map((item, idx) => (
                 <div
                   key={item.id}
-                  className={`flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl border transition-all ${
+                  className={`flex flex-col md:flex-row md:items-center gap-2 p-2.5 rounded-xl border transition-all min-w-0 ${
                     item.enabled
                       ? 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
                       : 'bg-slate-100/80 dark:bg-[#091224] border-slate-200/70 dark:border-[#162744] opacity-70'
                   }`}
                 >
-                  <span className="w-5 text-center text-[11px] font-black text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    {toBengaliDigits(idx + 1)}.
-                  </span>
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <span className="w-5 text-center text-[11px] font-black text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                      {toBengaliDigits(idx + 1)}.
+                    </span>
 
-                  <select
-                    value={item.side}
-                    disabled={!canManagePresets}
-                    onChange={(e) =>
-                      handleUpdateItem(item.id, { side: e.target.value as WaybillSide })
-                    }
-                    className="px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold text-slate-800 dark:text-slate-100 outline-none disabled:opacity-70"
-                  >
-                    <option value="debit">ডান (খরচ)</option>
-                    <option value="credit">বাম (জমা)</option>
-                  </select>
-
-                  <input
-                    type="text"
-                    value={item.title}
-                    disabled={!canManagePresets}
-                    onChange={(e) => handleUpdateItem(item.id, { title: e.target.value })}
-                    placeholder="খাতের নাম"
-                    className="flex-1 min-w-[130px] px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-75"
-                  />
-
-                  <div className="flex items-center gap-1 w-28 shrink-0">
-                    <span className="text-[11px] font-bold text-slate-500">৳</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={item.defaultAmount ? String(item.defaultAmount) : ''}
+                    <select
+                      value={item.side}
                       disabled={!canManagePresets}
                       onChange={(e) =>
-                        handleUpdateItem(item.id, {
-                          defaultAmount: parseNonNegativeMoney(e.target.value),
-                        })
+                        handleUpdateItem(item.id, { side: e.target.value as WaybillSide })
                       }
-                      placeholder="০"
-                      className="w-full px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-75"
+                      className="px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold text-slate-800 dark:text-slate-100 outline-none disabled:opacity-70 shrink-0"
+                    >
+                      <option value="debit">ডান (খরচ)</option>
+                      <option value="credit">বাম (জমা)</option>
+                    </select>
+
+                    <input
+                      type="text"
+                      value={item.title}
+                      disabled={!canManagePresets}
+                      onChange={(e) => handleUpdateItem(item.id, { title: e.target.value })}
+                      placeholder="খাতের নাম"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-75"
                     />
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0 ml-auto">
-                    <button
-                      type="button"
-                      disabled={!canManagePresets}
-                      onClick={() => handleUpdateItem(item.id, { isLocked: !item.isLocked })}
-                      className={`px-2 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap ${
-                        item.isLocked
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
-                          : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
-                      }`}
-                      title={item.isLocked ? 'ডিফল্ট লকড (শুধু অ্যাডমিন)' : 'আনলকড'}
-                    >
-                      {item.isLocked ? (
-                        <Lock className="w-3 h-3" />
-                      ) : (
-                        <Unlock className="w-3 h-3" />
-                      )}
-                      <span>{item.isLocked ? 'লকড' : 'খোলা'}</span>
-                    </button>
-
-                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer select-none">
+                  <div className="flex flex-wrap items-center justify-between md:justify-end gap-1.5 shrink-0 min-w-0">
+                    <div className="flex items-center gap-1 w-24 shrink-0">
+                      <span className="text-[11px] font-bold text-slate-500">৳</span>
                       <input
-                        type="checkbox"
-                        checked={item.enabled}
+                        type="text"
+                        inputMode="decimal"
+                        value={item.defaultAmount ? String(item.defaultAmount) : ''}
                         disabled={!canManagePresets}
-                        onChange={() => handleUpdateItem(item.id, { enabled: !item.enabled })}
-                        className="accent-[#1d4ed8] cursor-pointer"
-                      />
-                      <span
-                        className={
-                          item.enabled ? 'text-emerald-700 dark:text-[#00ff88]' : 'text-slate-500'
+                        onChange={(e) =>
+                          handleUpdateItem(item.id, {
+                            defaultAmount: parseNonNegativeMoney(e.target.value),
+                          })
                         }
-                      >
-                        {item.enabled ? 'চালু' : 'বন্ধ'}
-                      </span>
-                    </label>
+                        placeholder="০"
+                        className="w-full min-w-0 px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-75"
+                      />
+                    </div>
 
-                    {canManagePresets && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleMove(idx, -1)}
-                          disabled={idx === 0}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                          title="উপরে তুলুন"
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={!canManagePresets}
+                        onClick={() => handleUpdateItem(item.id, { isLocked: !item.isLocked })}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                          item.isLocked
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
+                        }`}
+                        title={item.isLocked ? 'ডিফল্ট লকড (শুধু অ্যাডমিন)' : 'আনলকড'}
+                      >
+                        {item.isLocked ? (
+                          <Lock className="w-3 h-3" />
+                        ) : (
+                          <Unlock className="w-3 h-3" />
+                        )}
+                        <span>{item.isLocked ? 'লকড' : 'খোলা'}</span>
+                      </button>
+
+                      <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={item.enabled}
+                          disabled={!canManagePresets}
+                          onChange={() => handleUpdateItem(item.id, { enabled: !item.enabled })}
+                          className="accent-[#1d4ed8] cursor-pointer"
+                        />
+                        <span
+                          className={
+                            item.enabled ? 'text-emerald-700 dark:text-[#00ff88]' : 'text-slate-500'
+                          }
                         >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMove(idx, 1)}
-                          disabled={idx === items.length - 1}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                          title="নিচে নামান"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(item.id)}
-                          className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-100 cursor-pointer"
-                          title="খাত মুছুন"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
+                          {item.enabled ? 'চালু' : 'বন্ধ'}
+                        </span>
+                      </label>
+
+                      {canManagePresets && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleMove(idx, -1)}
+                            disabled={idx === 0}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                            title="উপরে তুলুন"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMove(idx, 1)}
+                            disabled={idx === items.length - 1}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                            title="নিচে নামান"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(item.id)}
+                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-100 cursor-pointer"
+                            title="খাত মুছুন"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

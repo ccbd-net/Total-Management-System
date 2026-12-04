@@ -2083,6 +2083,245 @@ class Database {
     return { booking: newBooking, schedule };
   }
 
+  // ATOMIC BOOKING UPDATE (Seats, Passenger Info, Fare, Counter)
+  public updateBooking(params: {
+    bookingId: string;
+    companyId?: string;
+    updatedByUserId: string;
+    updatedByUserName: string;
+    updatedByRole: string;
+    updatedByCounterId?: string;
+    counterId?: string;
+    passengerName: string;
+    passengerPhone: string;
+    boardingPoint: string;
+    destination: string;
+    seatNumbers: string[];
+    grossSeatFare?: number;
+    seatFare?: number;
+    cargoFare?: number;
+    customTotalFare?: number;
+    customFarePerSeat?: number;
+  }): { booking: Booking; schedule: Schedule } {
+    const booking = this.data.bookings.find((b) => b.id === params.bookingId);
+    if (!booking) {
+      throw new Error('বুকিং খুঁজে পাওয়া যায়নি!');
+    }
+    if (params.companyId && booking.companyId && booking.companyId !== params.companyId) {
+      throw new Error('অন্য কোম্পানির বুকিং এডিট করার অনুমতি নেই!');
+    }
+    if (booking.status !== 'booked') {
+      throw new Error('বাতিল হওয়া টিকিট এডিট করা যাবে না!');
+    }
+    if (
+      params.updatedByRole === 'booking_point' &&
+      (!params.updatedByCounterId || booking.counterId !== params.updatedByCounterId)
+    ) {
+      throw new Error('আপনি শুধুমাত্র আপনার নিজের কাউন্টারের বুকিং এডিট করতে পারবেন!');
+    }
+
+    const schedule = this.data.schedules.find((s) => s.id === booking.scheduleId);
+    if (!schedule) {
+      throw new Error('ট্রিপ শিডিউল খুঁজে পাওয়া যায়নি!');
+    }
+    if (schedule.status === 'cancelled') {
+      throw new Error('বাতিলকৃত ট্রিপের বুকিং এডিট করা যাবে না!');
+    }
+
+    const cargoFare = Math.max(0, Number(params.cargoFare) || 0);
+    const rawSeatList = Array.isArray(params.seatNumbers) ? params.seatNumbers : [];
+    const seatList = Array.from(
+      new Set(rawSeatList.map((s) => String(s).trim()).filter(Boolean))
+    );
+
+    if (seatList.length === 0 && cargoFare <= 0) {
+      throw new Error('কমপক্ষে একটি সিট অথবা মালের ভাড়া প্রদান করুন।');
+    }
+
+    if (seatList.length > 0) {
+      const validSeats = generateValidSeatList(schedule.seatCapacity, schedule.hasEngineCoverSeats);
+      for (const seat of seatList) {
+        if (!validSeats.includes(seat)) {
+          throw new Error(`অবৈধ সিট নম্বর: ${seat}। এই গাড়িতে এই সিটটি নেই।`);
+        }
+      }
+
+      const otherActiveBookings = this.data.bookings.filter(
+        (b) => b.scheduleId === schedule.id && b.status === 'booked' && b.id !== booking.id
+      );
+      const alreadyBookedSeats = new Set<string>();
+      for (const b of otherActiveBookings) {
+        for (const s of b.seatNumbers) {
+          alreadyBookedSeats.add(s);
+        }
+      }
+
+      const collidingSeats = seatList.filter((s) => alreadyBookedSeats.has(s));
+      if (collidingSeats.length > 0) {
+        throw new Error(
+          `দুঃখিত! সিট ${collidingSeats.join(', ')} ইতিমধ্যেই অন্য বুকিংয়ে নেওয়া হয়েছে!`
+        );
+      }
+    }
+
+    const effectiveCounterId =
+      params.updatedByRole === 'booking_point'
+        ? booking.counterId
+        : params.counterId || booking.counterId;
+
+    const counter = this.data.counters.find((c) => c.id === effectiveCounterId);
+    if (!counter) {
+      throw new Error('কাউন্টার সনাক্ত করা যায়নি!');
+    }
+    if (schedule.companyId && counter.companyId && counter.companyId !== schedule.companyId) {
+      throw new Error('অন্য কোম্পানির কাউন্টার নির্বাচন করা যাবে না!');
+    }
+
+    let grossSeatFare = 0;
+    let farePerSeat = 0;
+
+    if (seatList.length === 0) {
+      grossSeatFare = 0;
+      farePerSeat = 0;
+    } else if (
+      params.grossSeatFare !== undefined &&
+      params.grossSeatFare !== null &&
+      !isNaN(Number(params.grossSeatFare))
+    ) {
+      grossSeatFare = Math.max(0, Math.round(Number(params.grossSeatFare)));
+      farePerSeat = Math.round(grossSeatFare / seatList.length);
+    } else if (
+      params.seatFare !== undefined &&
+      params.seatFare !== null &&
+      !isNaN(Number(params.seatFare))
+    ) {
+      grossSeatFare = Math.max(0, Math.round(Number(params.seatFare)));
+      farePerSeat = Math.round(grossSeatFare / seatList.length);
+    } else if (
+      params.customFarePerSeat !== undefined &&
+      params.customFarePerSeat !== null &&
+      !isNaN(Number(params.customFarePerSeat))
+    ) {
+      farePerSeat = Math.max(0, Math.round(Number(params.customFarePerSeat)));
+      grossSeatFare = farePerSeat * seatList.length;
+    } else if (
+      params.customTotalFare !== undefined &&
+      params.customTotalFare !== null &&
+      !isNaN(Number(params.customTotalFare))
+    ) {
+      grossSeatFare = Math.max(0, Math.round(Number(params.customTotalFare) - cargoFare));
+      farePerSeat = Math.round(grossSeatFare / seatList.length);
+    } else {
+      const defaultRate =
+        counter.passengerFare !== undefined && Number(counter.passengerFare) > 0
+          ? Number(counter.passengerFare)
+          : 0;
+      if (defaultRate <= 0) {
+        throw new Error('সিট ভাড়া প্রদান করুন অথবা কাউন্টারে স্থায়ী সিট ভাড়া সেট করুন!');
+      }
+      farePerSeat = Math.round(defaultRate);
+      grossSeatFare = farePerSeat * seatList.length;
+    }
+
+    const commissionPercent =
+      seatList.length > 0
+        ? Math.min(100, Math.max(0, Number(counter.commissionPercent) || 0))
+        : 0;
+    const commissionAmount =
+      seatList.length > 0 && commissionPercent > 0
+        ? Math.round((grossSeatFare * commissionPercent) / 100)
+        : 0;
+    const seatFare = Math.max(0, grossSeatFare - commissionAmount);
+    const grossTotalFare = grossSeatFare + cargoFare;
+    const totalFare = seatFare + cargoFare;
+
+    const previousValues = {
+      counterId: booking.counterId,
+      counterName: booking.counterName,
+      passengerName: booking.passengerName,
+      passengerPhone: booking.passengerPhone,
+      boardingPoint: booking.boardingPoint,
+      destination: booking.destination,
+      seats: [...booking.seatNumbers],
+      grossSeatFare: booking.grossSeatFare,
+      seatFare: booking.seatFare,
+      cargoFare: booking.cargoFare,
+      totalFare: booking.totalFare,
+    };
+
+    booking.counterId = counter.id;
+    booking.counterName = counter.name;
+    booking.counterCode = counter.code;
+    booking.counterColor = counter.seatColor;
+    booking.passengerName = params.passengerName?.trim() || 'যাত্রী';
+    booking.passengerPhone = params.passengerPhone?.trim() || '';
+    booking.boardingPoint = params.boardingPoint?.trim() || counter.name;
+    booking.destination =
+      params.destination?.trim() || (schedule.direction === 'UP' ? 'ঢাকা' : 'মাদারীপুর');
+    booking.seatNumbers = seatList;
+    booking.totalSeats = seatList.length;
+    booking.farePerSeat = farePerSeat;
+    booking.grossSeatFare = grossSeatFare;
+    booking.commissionPercent = commissionPercent;
+    booking.commissionAmount = commissionAmount;
+    booking.seatFare = seatFare;
+    booking.cargoFare = cargoFare;
+    booking.grossTotalFare = grossTotalFare;
+    booking.totalFare = totalFare;
+
+    // Recompute schedule totals directly from all active bookings to guarantee zero numerical drift
+    const activeForSchedule = this.data.bookings.filter(
+      (b) => b.scheduleId === schedule.id && b.status === 'booked'
+    );
+    schedule.totalBookedSeats = activeForSchedule.reduce(
+      (sum, b) => sum + (Array.isArray(b.seatNumbers) ? b.seatNumbers.length : b.totalSeats || 0),
+      0
+    );
+    schedule.totalSeatCollection = activeForSchedule.reduce((sum, b) => {
+      const bCargo = Math.max(0, Number(b.cargoFare) || 0);
+      const bSeat =
+        b.seatFare !== undefined && b.seatFare !== null && !isNaN(Number(b.seatFare))
+          ? Math.max(0, Number(b.seatFare))
+          : Math.max(0, (Number(b.totalFare) || 0) - bCargo);
+      return sum + bSeat;
+    }, 0);
+    schedule.totalCargoCollection = activeForSchedule.reduce(
+      (sum, b) => sum + Math.max(0, Number(b.cargoFare) || 0),
+      0
+    );
+    schedule.totalCollection = schedule.totalSeatCollection + schedule.totalCargoCollection;
+
+    this.logAudit({
+      userId: params.updatedByUserId,
+      userName: params.updatedByUserName,
+      role: params.updatedByRole,
+      actionType: 'UPDATE_BOOKING',
+      entityType: 'BOOKING',
+      entityId: booking.id,
+      tripIdAffected: schedule.id,
+      details: `টিকিট নং ${booking.ticketNo} (${counter.name}) এডিট করা হয়েছে — সিট: ${
+        seatList.length > 0 ? seatList.join(', ') : 'মালামাল'
+      }, সিট ভাড়া: ৳${seatFare}, মাল: ৳${cargoFare}, নিট মোট: ৳${totalFare}`,
+      previousValues,
+      newValues: {
+        counterId: booking.counterId,
+        counterName: booking.counterName,
+        passengerName: booking.passengerName,
+        passengerPhone: booking.passengerPhone,
+        boardingPoint: booking.boardingPoint,
+        destination: booking.destination,
+        seats: seatList,
+        grossSeatFare,
+        seatFare,
+        cargoFare,
+        totalFare,
+      },
+    });
+
+    this.save();
+    return { booking, schedule };
+  }
+
   // CANCEL BOOKING
   public cancelBooking(bookingId: string, user: { id: string; name: string; role: string }): Booking {
     const booking = this.data.bookings.find((b) => b.id === bookingId);

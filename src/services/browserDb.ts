@@ -49,6 +49,7 @@ export interface FullVaultSnapshot {
 export interface SyncPayload {
   type:
     | 'BOOKING_CREATED'
+    | 'BOOKING_UPDATED'
     | 'BOOKING_CANCELLED'
     | 'SCHEDULE_CREATED'
     | 'SCHEDULE_UPDATED'

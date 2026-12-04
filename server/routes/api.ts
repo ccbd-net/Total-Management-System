@@ -3449,6 +3449,103 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
   }
 });
 
+// Edit / Update Existing Booking
+apiRouter.put('/bookings/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (
+    req.user?.role === 'fuel_manager' ||
+    req.user?.role === 'checker' ||
+    req.user?.role === 'advisor'
+  ) {
+    return res.status(403).json({ error: 'আপনার রোল থেকে বুকিং এডিট করার অনুমতি নেই।' });
+  }
+
+  const companyId = getRequestCompanyId(req);
+  const {
+    counterId,
+    passengerName,
+    passengerPhone,
+    boardingPoint,
+    destination,
+    seatNumbers,
+    grossSeatFare,
+    seatFare,
+    cargoFare,
+    totalFare,
+    manualFare,
+    farePerSeat,
+  } = req.body;
+
+  const cleanSeats = Array.isArray(seatNumbers) ? seatNumbers : [];
+  const parsedCargoFare =
+    cargoFare !== undefined && cargoFare !== '' && cargoFare !== null
+      ? Math.max(0, Number(cargoFare) || 0)
+      : 0;
+
+  if (cleanSeats.length === 0 && parsedCargoFare <= 0) {
+    return res.status(400).json({ error: 'কমপক্ষে একটি সিট অথবা মালের ভাড়া প্রদান করুন।' });
+  }
+
+  let parsedGrossSeatFare: number | undefined = undefined;
+  if (grossSeatFare !== undefined && grossSeatFare !== '' && grossSeatFare !== null && !isNaN(Number(grossSeatFare))) {
+    parsedGrossSeatFare = Math.max(0, Number(grossSeatFare));
+  }
+
+  let parsedSeatFare: number | undefined = undefined;
+  if (seatFare !== undefined && seatFare !== '' && seatFare !== null && !isNaN(Number(seatFare))) {
+    parsedSeatFare = Math.max(0, Number(seatFare));
+  } else if (manualFare !== undefined && manualFare !== '' && manualFare !== null && !isNaN(Number(manualFare))) {
+    parsedSeatFare = Math.max(0, Number(manualFare));
+  }
+
+  let customTotalFare: number | undefined = undefined;
+  if (totalFare !== undefined && totalFare !== '' && totalFare !== null && !isNaN(Number(totalFare))) {
+    customTotalFare = Math.max(0, Number(totalFare));
+  }
+
+  let customFarePerSeat: number | undefined = undefined;
+  if (farePerSeat !== undefined && farePerSeat !== '' && farePerSeat !== null && !isNaN(Number(farePerSeat))) {
+    customFarePerSeat = Math.max(0, Number(farePerSeat));
+  }
+
+  try {
+    const result = db.updateBooking({
+      bookingId: req.params.id,
+      companyId,
+      updatedByUserId: req.user!.id,
+      updatedByUserName: req.user!.name,
+      updatedByRole: req.user!.role,
+      updatedByCounterId: req.user!.counterId,
+      counterId,
+      passengerName: String(passengerName || 'যাত্রী'),
+      passengerPhone: String(passengerPhone || ''),
+      boardingPoint: String(boardingPoint || ''),
+      destination: String(destination || ''),
+      seatNumbers: cleanSeats,
+      grossSeatFare: parsedGrossSeatFare,
+      seatFare: parsedSeatFare,
+      cargoFare: parsedCargoFare,
+      customTotalFare,
+      customFarePerSeat,
+    });
+
+    res.json({
+      success: true,
+      message: 'বুকিং সফলভাবে আপডেট করা হয়েছে!',
+      booking: result.booking,
+      schedule: result.schedule,
+    });
+  } catch (err: any) {
+    const msg = err?.message || 'বুকিং আপডেট করা সম্ভব হয়নি।';
+    const statusCode =
+      msg.includes('অনুমতি নেই') || msg.includes('অন্য কোম্পানি')
+        ? 403
+        : msg.includes('ইতিমধ্যেই')
+        ? 409
+        : 400;
+    return res.status(statusCode).json({ error: msg });
+  }
+});
+
 // Cancel Booking
 apiRouter.post(
   '/bookings/:id/cancel',

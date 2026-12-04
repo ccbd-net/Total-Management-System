@@ -92,12 +92,12 @@ export const TicketPrintPage: React.FC = () => {
               <span>প্রিন্টার</span>
             </button>
 
-            <div className="flex items-center gap-1 bg-white/95 px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+            <div className="flex items-center gap-1 vms-bevel-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-900 dark:text-white">
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
               <DateInput
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer text-[11px]"
+                className="bg-transparent outline-none cursor-pointer text-[11px] text-slate-900 dark:text-white"
               />
             </div>
 

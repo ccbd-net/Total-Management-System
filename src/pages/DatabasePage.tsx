@@ -116,6 +116,11 @@ export interface DatabaseRow {
   reconciliationId?: string;
   expense?: TripExpenseRecord;
   operationalExpense: number;
+  officeRentDeposit: number;
+  officeExtraCredit: number;
+  totalOfficeCredit: number;
+  officeExtraDebit: number;
+  officeAccountResult: number;
   totalExpense: number;
   netBalance: number;
   completenessPercent: number;
@@ -242,6 +247,53 @@ function getFuelDiffTone(literDiff: number | null, costDiff: number | null): 'MO
   if (roundedL > 0 || roundedC > 0) return 'MORE';
   if (roundedL < 0 || roundedC < 0) return 'LESS';
   return 'EQUAL';
+}
+
+function extractOfficeAccountBreakdown(expense?: TripExpenseRecord) {
+  const creditItems = Array.isArray(expense?.officeCreditItems) ? expense!.officeCreditItems : [];
+  const debitItems = Array.isArray(expense?.officeDebitItems) ? expense!.officeDebitItems : [];
+
+  let officeRentDeposit = 0;
+  let officeExtraCredit = 0;
+
+  for (const item of creditItems) {
+    const amt = Math.max(0, Number(item?.amount) || 0);
+    if (amt <= 0) continue;
+    const isRent =
+      item?.presetId === 'manual-vehicle-rent' ||
+      String(item?.title || '').includes('গাড়ি ভাড়া');
+    if (isRent) {
+      officeRentDeposit += amt;
+    } else {
+      officeExtraCredit += amt;
+    }
+  }
+
+  const officeExtraDebit = debitItems.reduce(
+    (sum, item) => sum + Math.max(0, Number(item?.amount) || 0),
+    0
+  );
+
+  officeRentDeposit = Math.round(officeRentDeposit * 100) / 100;
+  officeExtraCredit = Math.round(officeExtraCredit * 100) / 100;
+  const totalOfficeCredit = Math.round((officeRentDeposit + officeExtraCredit) * 100) / 100;
+  const roundedDebit = Math.round(officeExtraDebit * 100) / 100;
+  const officeAccountResult = Math.round((totalOfficeCredit - roundedDebit) * 100) / 100;
+
+  return {
+    officeRentDeposit,
+    officeExtraCredit,
+    totalOfficeCredit,
+    officeExtraDebit: roundedDebit,
+    officeAccountResult,
+  };
+}
+
+function formatSignedTaka(amount: number): string {
+  const rounded = Math.round(amount * 100) / 100;
+  if (rounded > 0) return `+${formatTaka(rounded)}`;
+  if (rounded < 0) return `-${formatTaka(Math.abs(rounded))}`;
+  return formatTaka(0);
 }
 
 export const DatabasePage: React.FC = () => {
@@ -545,8 +597,9 @@ export const DatabasePage: React.FC = () => {
           reconciliationId: matchedRecon?.id,
         });
         const operationalExpense = computeTripExpenseTotal(matchedExpense);
+        const officeInfo = extractOfficeAccountBreakdown(matchedExpense);
         const totalExpense = Math.round((fuelInfo.actualCost + totalVehicleRent + operationalExpense) * 100) / 100;
-        const netBalance = Math.round((combinedFare - totalExpense) * 100) / 100;
+        const netBalance = Math.round(((combinedFare - totalExpense) + officeInfo.officeAccountResult) * 100) / 100;
         const completeness = evaluateTripCompleteness({
           upTrip,
           downTrip,
@@ -615,6 +668,11 @@ export const DatabasePage: React.FC = () => {
           reconciliationId: matchedRecon?.id,
           expense: matchedExpense,
           operationalExpense,
+          officeRentDeposit: officeInfo.officeRentDeposit,
+          officeExtraCredit: officeInfo.officeExtraCredit,
+          totalOfficeCredit: officeInfo.totalOfficeCredit,
+          officeExtraDebit: officeInfo.officeExtraDebit,
+          officeAccountResult: officeInfo.officeAccountResult,
           totalExpense,
           netBalance,
           completenessPercent: completeness.percent,
@@ -710,8 +768,9 @@ export const DatabasePage: React.FC = () => {
           reconciliationId: matchedRecon?.id,
         });
         const operationalExpense = computeTripExpenseTotal(matchedExpense);
+        const officeInfo = extractOfficeAccountBreakdown(matchedExpense);
         const totalExpense = Math.round((fuelInfo.actualCost + totalVehicleRent + operationalExpense) * 100) / 100;
-        const netBalance = Math.round((combinedFare - totalExpense) * 100) / 100;
+        const netBalance = Math.round(((combinedFare - totalExpense) + officeInfo.officeAccountResult) * 100) / 100;
         const completeness = evaluateTripCompleteness({
           upTrip,
           downTrip,
@@ -784,6 +843,11 @@ export const DatabasePage: React.FC = () => {
           reconciliationId: matchedRecon?.id,
           expense: matchedExpense,
           operationalExpense,
+          officeRentDeposit: officeInfo.officeRentDeposit,
+          officeExtraCredit: officeInfo.officeExtraCredit,
+          totalOfficeCredit: officeInfo.totalOfficeCredit,
+          officeExtraDebit: officeInfo.officeExtraDebit,
+          officeAccountResult: officeInfo.officeAccountResult,
           totalExpense,
           netBalance,
           completenessPercent: completeness.percent,
@@ -830,8 +894,9 @@ export const DatabasePage: React.FC = () => {
           reconciliationId: matchedRecon?.id,
         });
         const operationalExpense = computeTripExpenseTotal(matchedExpense);
+        const officeInfo = extractOfficeAccountBreakdown(matchedExpense);
         const totalExpense = Math.round((fuelInfo.actualCost + upVehicleRent + operationalExpense) * 100) / 100;
-        const netBalance = Math.round((upFares.total - totalExpense) * 100) / 100;
+        const netBalance = Math.round(((upFares.total - totalExpense) + officeInfo.officeAccountResult) * 100) / 100;
         const completeness = evaluateTripCompleteness({
           upTrip,
           downTrip: undefined,
@@ -897,6 +962,11 @@ export const DatabasePage: React.FC = () => {
           reconciliationId: matchedRecon?.id,
           expense: matchedExpense,
           operationalExpense,
+          officeRentDeposit: officeInfo.officeRentDeposit,
+          officeExtraCredit: officeInfo.officeExtraCredit,
+          totalOfficeCredit: officeInfo.totalOfficeCredit,
+          officeExtraDebit: officeInfo.officeExtraDebit,
+          officeAccountResult: officeInfo.officeAccountResult,
           totalExpense,
           netBalance,
           completenessPercent: completeness.percent,
@@ -942,8 +1012,11 @@ export const DatabasePage: React.FC = () => {
     const totalOperationalExpense = tableRows.reduce((sum, r) => sum + r.operationalExpense, 0);
     const totalFuelCost = tableRows.reduce((sum, r) => sum + r.fuelActualCost, 0);
     const totalVehicleRent = tableRows.reduce((sum, r) => sum + r.totalVehicleRent, 0);
+    const totalOfficeCredit = tableRows.reduce((sum, r) => sum + r.totalOfficeCredit, 0);
+    const totalOfficeDebit = tableRows.reduce((sum, r) => sum + r.officeExtraDebit, 0);
+    const totalOfficeAccountResult = Math.round((totalOfficeCredit - totalOfficeDebit) * 100) / 100;
     const totalExpense = totalOperationalExpense + totalFuelCost + totalVehicleRent;
-    const totalNetBalance = totalFare - totalExpense;
+    const totalNetBalance = Math.round(((totalFare - totalExpense) + totalOfficeAccountResult) * 100) / 100;
 
     return {
       fullTrips,
@@ -959,6 +1032,9 @@ export const DatabasePage: React.FC = () => {
       totalOperationalExpense,
       totalFuelCost,
       totalVehicleRent,
+      totalOfficeCredit,
+      totalOfficeDebit,
+      totalOfficeAccountResult,
       totalExpense,
       totalNetBalance,
     };
@@ -985,8 +1061,13 @@ export const DatabasePage: React.FC = () => {
         acc.totalFare += r.combinedFare;
         acc.totalVehicleRent += r.totalVehicleRent;
         acc.operationalExpense += r.operationalExpense;
+        acc.officeRentDeposit += r.officeRentDeposit;
+        acc.officeExtraCredit += r.officeExtraCredit;
+        acc.totalOfficeCredit += r.totalOfficeCredit;
+        acc.officeExtraDebit += r.officeExtraDebit;
+        acc.officeAccountResult = Math.round((acc.officeAccountResult + r.officeAccountResult) * 100) / 100;
         acc.totalExpense += r.totalExpense;
-        acc.netBalance += r.netBalance;
+        acc.netBalance = Math.round((acc.netBalance + r.netBalance) * 100) / 100;
         acc.fuelActualLiters += r.fuelActualLiters;
         acc.fuelExpectedLiters += r.fuelExpectedLiters;
         acc.fuelActualCost += r.fuelActualCost;
@@ -1019,6 +1100,11 @@ export const DatabasePage: React.FC = () => {
         totalFare: 0,
         totalVehicleRent: 0,
         operationalExpense: 0,
+        officeRentDeposit: 0,
+        officeExtraCredit: 0,
+        totalOfficeCredit: 0,
+        officeExtraDebit: 0,
+        officeAccountResult: 0,
         totalExpense: 0,
         netBalance: 0,
         fuelActualLiters: 0,
@@ -1050,6 +1136,7 @@ export const DatabasePage: React.FC = () => {
         hasFuel: boolean;
         operationalExpense: number;
         totalVehicleRent: number;
+        officeAccountResult: number;
         netBalance: number;
       }
     >();
@@ -1072,6 +1159,7 @@ export const DatabasePage: React.FC = () => {
           hasFuel: false,
           operationalExpense: 0,
           totalVehicleRent: 0,
+          officeAccountResult: 0,
           netBalance: 0,
         });
       }
@@ -1091,7 +1179,8 @@ export const DatabasePage: React.FC = () => {
       g.totalFare += r.combinedFare;
       g.operationalExpense += r.operationalExpense;
       g.totalVehicleRent += r.totalVehicleRent;
-      g.netBalance += r.netBalance;
+      g.officeAccountResult = Math.round((g.officeAccountResult + r.officeAccountResult) * 100) / 100;
+      g.netBalance = Math.round((g.netBalance + r.netBalance) * 100) / 100;
       if (r.fuelCostDiff !== null) {
         g.fuelExpectedCost += r.fuelExpectedCost;
         g.fuelActualCost += r.fuelActualCost;
@@ -1115,7 +1204,8 @@ export const DatabasePage: React.FC = () => {
       customLines: [
         `ট্রিপ খরচ (টোল/খোরাকি): ${formatTaka(g.operationalExpense)}`,
         `গাড়ি ভাড়া: ${formatTaka(g.totalVehicleRent)}`,
-        `নিট উদ্বৃত্ত (আদায় - মোট ব্যয়): ${formatTaka(g.netBalance)}`,
+        `অফিস হিসাব (জমা - খরচ): ${formatSignedTaka(g.officeAccountResult)}`,
+        `নিট উদ্বৃত্ত (ওয়েবিল সমতুল্য): ${formatTaka(g.netBalance)}`,
       ],
     }));
   }, [filteredRows]);
@@ -1148,8 +1238,11 @@ export const DatabasePage: React.FC = () => {
       'সর্বমোট টাকা (৳)',
       'গাড়ি ভাড়া (আপ+ডাউন) (৳)',
       'ট্রিপ খরচ (টোল+খোরাকি+অন্যান্য) (৳)',
+      'অফিস হিসাব — ভাড়া ও অতিরিক্ত জমা (৳)',
+      'অফিস হিসাব — অতিরিক্ত খরচ (৳)',
+      'অফিস হিসাব রেজাল্ট (জমা - খরচ) (৳)',
       'সর্বমোট ব্যয় (৳)',
-      'নিট উদ্বৃত্ত / লাভ (৳)',
+      'নিট উদ্বৃত্ত / ওয়েবিল রেজাল্ট (৳)',
       'পূর্ণাঙ্গতা %',
       'চেকার আপ (কাউঃ+রোড=মোট)',
       'চেকার ডাউন (কাউঃ+রোড=মোট)',
@@ -1183,6 +1276,9 @@ export const DatabasePage: React.FC = () => {
       r.combinedFare,
       r.totalVehicleRent,
       r.operationalExpense,
+      r.totalOfficeCredit,
+      r.officeExtraDebit,
+      r.officeAccountResult,
       r.totalExpense,
       r.netBalance,
       `${r.completenessPercent}%`,
@@ -1294,7 +1390,7 @@ export const DatabasePage: React.FC = () => {
             <select
               value={printPaperSize}
               onChange={(e) => setPrintPaperSize(e.target.value as 'legal-landscape' | 'A4-landscape')}
-              className="px-2 py-1 bg-[#1e3a8a] text-white border border-[#3b82f6]/40 rounded-lg text-[11px] font-bold outline-none cursor-pointer"
+              className="px-2 py-1 bg-[#f8fafc] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-white border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold outline-none cursor-pointer"
               title="প্রিন্ট ও পিডিএফ পেইজ সাইজ"
             >
               <option value="legal-landscape">Legal ল্যান্ডস্কেপ (ন্যারো)</option>
@@ -1426,10 +1522,10 @@ export const DatabasePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Net Balance */}
+          {/* Net Balance (Synced with Waybill 3-Part Settlement) */}
           <div className="bg-white flex flex-col">
             <div className="bg-[#1d4ed8] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
-              <span className="text-[10px] font-bold truncate">নিট উদ্বৃত্ত (আদায় - ব্যয়)</span>
+              <span className="text-[10px] font-bold truncate">নিট উদ্বৃত্ত ও অফিস হিসাব</span>
               <Award className="w-3 h-3 shrink-0 opacity-90" />
             </div>
             <div className="px-2.5 py-1.5">
@@ -1441,7 +1537,7 @@ export const DatabasePage: React.FC = () => {
                 {formatTaka(stats.totalNetBalance)}
               </div>
               <div className="text-[9.5px] text-slate-500 tabular-nums truncate">
-                খরচ বাকি: {toBengaliDigits(stats.expensePendingCount)} টি ট্রিপ
+                অফিস: {formatSignedTaka(stats.totalOfficeAccountResult)} · বাকি: {toBengaliDigits(stats.expensePendingCount)} টি
               </div>
             </div>
           </div>
@@ -1614,6 +1710,7 @@ export const DatabasePage: React.FC = () => {
                   <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[140px] bg-[#1e3a8a] font-black">মোট (সিট / যাত্রী / মাল)</th>
                   <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[95px] text-right bg-[#1e40af]">গাড়ি ভাড়া</th>
                   <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[125px] text-right bg-[#1e40af]">ট্রিপ খরচ</th>
+                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[135px] text-right bg-[#1e40af]">অফিস হিসাব</th>
                   <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[130px] text-right bg-[#1e3a8a] font-black">নিট উদ্বৃত্ত ও ১০০%</th>
                   <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[160px] bg-[#1e40af]">চেকার এক্টিভিটি (আপ / ডাউন)</th>
                   <th className="px-2 py-2.5 min-w-[125px]">সুপারভাইজার / ড্রাইভার</th>
@@ -1794,7 +1891,37 @@ export const DatabasePage: React.FC = () => {
                         </button>
                       </td>
 
-                      {/* 13. নিট উদ্বৃত্ত ও ১০০% পূর্ণতা */}
+                      {/* 13. অফিস হিসাব (ভাড়া/অতিরিক্ত জমা - অতিরিক্ত খরচ = রেজাল্ট) */}
+                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                        {row.totalOfficeCredit > 0 || row.officeExtraDebit > 0 ? (
+                          <div>
+                            <div
+                              className={`font-black text-xs ${
+                                row.officeAccountResult > 0
+                                  ? 'text-[#16a34a]'
+                                  : row.officeAccountResult < 0
+                                  ? 'text-[#dc2626]'
+                                  : 'text-slate-700'
+                              }`}
+                            >
+                              {formatSignedTaka(row.officeAccountResult)}
+                            </div>
+                            <div className="text-[9.5px] text-[#16a34a] font-bold">
+                              জমা: {formatTaka(row.totalOfficeCredit)}
+                              {row.officeRentDeposit > 0 ? ' (ভাড়াসহ)' : ''}
+                            </div>
+                            <div className="text-[9.5px] text-[#dc2626] font-bold">
+                              অতিঃ খরচ: {formatTaka(row.officeExtraDebit)}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] font-semibold text-slate-400">
+                            ৳ ০ (এন্ট্রি নেই)
+                          </div>
+                        )}
+                      </td>
+
+                      {/* 14. নিট উদ্বৃত্ত ও ১০০% পূর্ণতা */}
                       <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
                         <div
                           className={`font-black text-xs ${
@@ -1914,6 +2041,22 @@ export const DatabasePage: React.FC = () => {
                     {formatTaka(filteredTotals.operationalExpense)}
                   </td>
                   <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-right font-black tabular-nums whitespace-nowrap">
+                    <div
+                      className={
+                        filteredTotals.officeAccountResult > 0
+                          ? 'text-[#16a34a]'
+                          : filteredTotals.officeAccountResult < 0
+                          ? 'text-[#dc2626]'
+                          : 'text-[#1e3a8a]'
+                      }
+                    >
+                      {formatSignedTaka(filteredTotals.officeAccountResult)}
+                    </div>
+                    <div className="text-[9px] text-slate-600 font-bold">
+                      জমা {formatTaka(filteredTotals.totalOfficeCredit)} · খরচ {formatTaka(filteredTotals.officeExtraDebit)}
+                    </div>
+                  </td>
+                  <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-right font-black tabular-nums whitespace-nowrap">
                     <div className={filteredTotals.netBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
                       {formatTaka(filteredTotals.netBalance)}
                     </div>
@@ -1957,11 +2100,11 @@ export const DatabasePage: React.FC = () => {
             className="recon-subtitle"
             style={{ fontSize: '10.5px', fontWeight: 600, color: '#334155', marginTop: '2px', lineHeight: 1.35 }}
           >
-            ট্রিপ সমন্বয় ডাটাবেইজ • তারিখ: {formatBengaliDate(date)} • ১০০% পূর্ণাঙ্গ: {toBengaliDigits(stats.complete100Count)} টি • আদায়: {formatTaka(stats.totalFare)} • মোট ব্যয়: {formatTaka(stats.totalExpense)} • নিট উদ্বৃত্ত: {formatTaka(stats.totalNetBalance)}
+            ট্রিপ সমন্বয় ডাটাবেইজ • তারিখ: {formatBengaliDate(date)} • ১০০% পূর্ণাঙ্গ: {toBengaliDigits(stats.complete100Count)} টি • আদায়: {formatTaka(stats.totalFare)} • ব্যয়: {formatTaka(stats.totalExpense)} • অফিস হিসাব: {formatSignedTaka(stats.totalOfficeAccountResult)} • নিট উদ্বৃত্ত: {formatTaka(stats.totalNetBalance)}
           </div>
         </div>
 
-        {/* Print 15-Column Legal Landscape Narrow-Margin Table with Zebra Striping (#ffffff / #f1f5f9) */}
+        {/* Print 16-Column Legal Landscape Narrow-Margin Table with Zebra Striping (#ffffff / #f1f5f9) */}
         <table
           className="report-table recon-compact-table"
           style={{
@@ -1971,28 +2114,29 @@ export const DatabasePage: React.FC = () => {
             borderSpacing: 0,
             borderTop: '1px solid #475569',
             borderLeft: '1px solid #475569',
-            fontSize: '8.5px',
-            lineHeight: 1.4,
+            fontSize: '8.2px',
+            lineHeight: 1.38,
             backgroundColor: '#ffffff',
             color: '#0f172a',
           }}
         >
           <colgroup>
             <col style={{ width: '2.2%' }} />
-            <col style={{ width: '5.5%' }} />
-            <col style={{ width: '6.8%' }} />
-            <col style={{ width: '3.2%' }} />
-            <col style={{ width: '7.8%' }} />
-            <col style={{ width: '9.8%' }} />
-            <col style={{ width: '11.2%' }} />
-            <col style={{ width: '7.6%' }} />
-            <col style={{ width: '7.6%' }} />
-            <col style={{ width: '8.2%' }} />
-            <col style={{ width: '4.8%' }} />
-            <col style={{ width: '6.4%' }} />
-            <col style={{ width: '6.8%' }} />
+            <col style={{ width: '5.3%' }} />
             <col style={{ width: '6.5%' }} />
+            <col style={{ width: '3.0%' }} />
+            <col style={{ width: '7.4%' }} />
+            <col style={{ width: '9.2%' }} />
+            <col style={{ width: '10.4%' }} />
+            <col style={{ width: '7.2%' }} />
+            <col style={{ width: '7.2%' }} />
+            <col style={{ width: '7.8%' }} />
+            <col style={{ width: '4.6%' }} />
+            <col style={{ width: '5.8%' }} />
+            <col style={{ width: '6.4%' }} />
+            <col style={{ width: '6.4%' }} />
             <col style={{ width: '5.6%' }} />
+            <col style={{ width: '5.0%' }} />
           </colgroup>
           <thead>
             <tr style={{ backgroundColor: '#e2e8f0', color: '#0f172a', fontWeight: 700, textAlign: 'center' }}>
@@ -2008,6 +2152,7 @@ export const DatabasePage: React.FC = () => {
               <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3 }}>মোট আদায়</th>
               <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3, textAlign: 'right' }}>গাড়ি ভাড়া</th>
               <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3, textAlign: 'right' }}>ট্রিপ খরচ</th>
+              <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3, textAlign: 'right' }}>অফিস হিসাব</th>
               <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3, textAlign: 'right' }}>নিট ও %</th>
               <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3 }}>চেকার</th>
               <th style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 2px', lineHeight: 1.3 }}>স্টাফ</th>
@@ -2076,6 +2221,23 @@ export const DatabasePage: React.FC = () => {
                   </td>
                   <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '4px 3px', lineHeight: 1.4, textAlign: 'right', fontWeight: 800, color: '#d97706', fontVariantNumeric: 'tabular-nums' }}>
                     {row.expense ? formatTaka(row.operationalExpense) : '-'}
+                  </td>
+                  <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '4px 3px', lineHeight: 1.4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                    {row.totalOfficeCredit > 0 || row.officeExtraDebit > 0 ? (
+                      <>
+                        <div style={{ fontWeight: 800, color: row.officeAccountResult > 0 ? '#16a34a' : row.officeAccountResult < 0 ? '#dc2626' : '#0f172a' }}>
+                          {formatSignedTaka(row.officeAccountResult)}
+                        </div>
+                        <div style={{ fontSize: '7.2px', color: '#16a34a', fontWeight: 700 }}>
+                          জ: {formatTaka(row.totalOfficeCredit)}
+                        </div>
+                        <div style={{ fontSize: '7.2px', color: '#dc2626', fontWeight: 700 }}>
+                          খ: {formatTaka(row.officeExtraDebit)}
+                        </div>
+                      </>
+                    ) : (
+                      <span style={{ color: '#64748b' }}>৳ ০</span>
+                    )}
                   </td>
                   <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '4px 3px', lineHeight: 1.4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                     <div style={{ fontWeight: 800, color: row.netBalance >= 0 ? '#16a34a' : '#dc2626' }}>
@@ -2163,6 +2325,14 @@ export const DatabasePage: React.FC = () => {
               </td>
               <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 3px', lineHeight: 1.4, textAlign: 'right', color: '#d97706', fontVariantNumeric: 'tabular-nums' }}>
                 {formatTaka(filteredTotals.operationalExpense)}
+              </td>
+              <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 3px', lineHeight: 1.4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                <div style={{ color: filteredTotals.officeAccountResult > 0 ? '#16a34a' : filteredTotals.officeAccountResult < 0 ? '#dc2626' : '#0f172a' }}>
+                  {formatSignedTaka(filteredTotals.officeAccountResult)}
+                </div>
+                <div style={{ fontSize: '7.2px', color: '#334155' }}>
+                  জ {formatTaka(filteredTotals.totalOfficeCredit)} / খ {formatTaka(filteredTotals.officeExtraDebit)}
+                </div>
               </td>
               <td style={{ borderRight: '1px solid #475569', borderBottom: '1px solid #475569', padding: '5px 3px', lineHeight: 1.4, textAlign: 'right', color: filteredTotals.netBalance >= 0 ? '#16a34a' : '#dc2626', fontVariantNumeric: 'tabular-nums' }}>
                 <div>{formatTaka(filteredTotals.netBalance)}</div>

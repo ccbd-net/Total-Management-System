@@ -234,25 +234,23 @@ export const SupervisorPanelPage: React.FC = () => {
       <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Date Picker */}
-          <div className="flex items-center gap-2 bg-[#f8fafc] px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold">
-            <Calendar className="w-4 h-4 text-[#1d4ed8]" />
-            <span className="text-slate-500 text-[11px]">তারিখ:</span>
+          <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+            <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            <span className="text-slate-500 dark:text-slate-400 text-[11px]">তারিখ:</span>
             <DateInput
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="bg-transparent outline-none cursor-pointer font-bold text-slate-800"
+              className="bg-transparent outline-none cursor-pointer font-bold text-slate-800 dark:text-white"
             />
           </div>
 
           {/* Direction Filter */}
-          <div className="flex bg-[#1e3a8a] p-1 rounded-xl text-xs font-bold border border-[#1e40af]">
+          <div className="flex vms-tab-group p-1 rounded-xl text-xs font-bold gap-0.5">
             <button
               type="button"
               onClick={() => setDirection('ALL')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                direction === 'ALL'
-                  ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                  : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                direction === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               সব ট্রিপ ({toBengaliDigits(schedules.length)})
@@ -261,9 +259,7 @@ export const SupervisorPanelPage: React.FC = () => {
               type="button"
               onClick={() => setDirection('UP')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                direction === 'UP'
-                  ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                  : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                direction === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               আপ ট্রিপ
@@ -272,9 +268,7 @@ export const SupervisorPanelPage: React.FC = () => {
               type="button"
               onClick={() => setDirection('DOWN')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                direction === 'DOWN'
-                  ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                  : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                direction === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
               ডাউন ট্রিপ
@@ -282,13 +276,13 @@ export const SupervisorPanelPage: React.FC = () => {
           </div>
 
           {/* Supervisor Filter */}
-          <div className="flex items-center gap-2 bg-[#f8fafc] px-3 py-2 rounded-xl border border-slate-200 text-xs">
-            <User className="w-4 h-4 text-[#1d4ed8]" />
-            <span className="text-slate-500 text-[11px] font-semibold">সুপারভাইজার:</span>
+          <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs">
+            <User className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            <span className="text-slate-500 dark:text-slate-400 text-[11px] font-semibold">সুপারভাইজার:</span>
             <select
               value={selectedSupervisor}
               onChange={(e) => setSelectedSupervisor(e.target.value)}
-              className="bg-transparent outline-none font-bold text-slate-800 cursor-pointer"
+              className="bg-transparent outline-none font-bold text-slate-800 dark:text-white cursor-pointer"
             >
               <option value="all">সকল সুপারভাইজার</option>
               {supervisorsList.map((sup) => (
@@ -445,15 +439,15 @@ export const SupervisorPanelPage: React.FC = () => {
                     <span className="text-xs text-slate-500 font-semibold hidden sm:inline">
                       যাত্রা স্ট্যাটাস পরিবর্তন:
                     </span>
-                    <div className="flex items-center bg-[#1e3a8a] p-1 rounded-xl text-xs font-bold border border-[#1e40af]">
+                    <div className="flex items-center vms-tab-group p-1 rounded-xl text-xs font-bold gap-0.5">
                       <button
                         type="button"
                         disabled={statusUpdating}
                         onClick={() => handleUpdateStatus('scheduled')}
                         className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                           selectedSchedule.status === 'scheduled' || !selectedSchedule.status
-                            ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                            : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                            ? 'vms-tab-selected'
+                            : 'vms-tab-idle'
                         }`}
                       >
                         নির্ধারিত
@@ -464,8 +458,8 @@ export const SupervisorPanelPage: React.FC = () => {
                         onClick={() => handleUpdateStatus('running')}
                         className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                           selectedSchedule.status === 'running'
-                            ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                            : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                            ? 'vms-tab-selected'
+                            : 'vms-tab-idle'
                         }`}
                       >
                         যাত্রা শুরু
@@ -476,8 +470,8 @@ export const SupervisorPanelPage: React.FC = () => {
                         onClick={() => handleUpdateStatus('completed')}
                         className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                           selectedSchedule.status === 'completed'
-                            ? 'bg-white/15 text-white border border-white/25 shadow-2xs'
-                            : 'text-[#dbeafe] hover:bg-white/10 border border-transparent'
+                            ? 'vms-tab-selected'
+                            : 'vms-tab-idle'
                         }`}
                       >
                         সম্পন্ন

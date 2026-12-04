@@ -1147,6 +1147,16 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
     }
   };
 
+  const hasManualVehicleRentCreditRow = useMemo(
+    () =>
+      officeCreditRows.some(
+        (r) =>
+          r.presetId === 'manual-vehicle-rent' ||
+          r.title.includes('গাড়ি ভাড়া')
+      ),
+    [officeCreditRows]
+  );
+
   const availableCreditPresets = useMemo(
     () =>
       enabledPresets.filter(
@@ -1508,7 +1518,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-300 dark:divide-[#1e3358] items-stretch">
               {/* LEFT SIDE: জমার বিবরণ (Counter Seat Bookings + মাল বুকিং) */}
-              <div className="flex flex-col justify-between">
+              <div className="flex flex-col justify-between min-w-0">
                 <div>
                   <div className="bg-[#1d4ed8] text-white px-3.5 py-2 flex items-center justify-between">
                     <span className="text-xs font-black tracking-wide">জমার বিবরণ (বাম পাশ)</span>
@@ -1571,7 +1581,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               </div>
 
               {/* RIGHT SIDE: খরচের বিবরণ (Trip Expenses + Fuel Paid) */}
-              <div className="flex flex-col justify-between">
+              <div className="flex flex-col justify-between min-w-0">
                 <div>
                   <div className="bg-[#1d4ed8] text-white px-3.5 py-2 flex items-center justify-between gap-2">
                     <span className="text-xs font-black tracking-wide">খরচের বিবরণ (ডান পাশ)</span>
@@ -1838,7 +1848,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
 
             <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-slate-300 dark:divide-[#1e3358] items-stretch">
               {/* LEFT SIDE: জমার বিবরণ (Down Counter Seat Bookings + মাল বুকিং) */}
-              <div className="flex flex-col justify-between">
+              <div className="flex flex-col justify-between min-w-0">
                 <div>
                   <div className="bg-[#1d4ed8] text-white px-3.5 py-2 flex items-center justify-between">
                     <span className="text-xs font-black tracking-wide">জমার বিবরণ (বাম পাশ)</span>
@@ -1901,7 +1911,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               </div>
 
               {/* RIGHT SIDE: খরচের বিবরণ (Down Expenses + Vehicle Rent UP+DOWN) */}
-              <div className="flex flex-col justify-between">
+              <div className="flex flex-col justify-between min-w-0">
                 <div>
                   <div className="bg-[#1d4ed8] text-white px-3.5 py-2 flex items-center justify-between gap-2">
                     <span className="text-xs font-black tracking-wide">খরচের বিবরণ (ডান পাশ)</span>
@@ -2161,7 +2171,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
 
             <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
               {/* LEFT SIDE: জমা (CREDIT) */}
-              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-[#f8fafc] dark:bg-[#0b162c] flex flex-col justify-between overflow-hidden">
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-[#f8fafc] dark:bg-[#0b162c] flex flex-col justify-between overflow-hidden min-w-0">
                 <div>
                   <div className="px-3.5 py-2.5 bg-emerald-50 dark:bg-emerald-950/35 border-b border-emerald-200 dark:border-emerald-900/60 flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
@@ -2203,19 +2213,32 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358]">
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                        গাড়ি ভাড়া (আপ + ডাউন) (অটো আসবে)
-                      </span>
-                      <span className="text-xs font-black font-mono tabular-nums text-emerald-700 dark:text-[#00ff88]">
-                        {formatTaka(liveSettlement.autoVehicleRentCredit)}
-                      </span>
-                    </div>
-
-                    {/* Quick Preset Buttons for Left Side */}
-                    {canEdit && availableCreditPresets.length > 0 && (
+                    {/* Quick Preset & Manual Vehicle Rent Deposit Buttons for Left Side */}
+                    {canEdit &&
+                      (availableCreditPresets.length > 0 ||
+                        (liveVehicleRentTotal > 0 && !hasManualVehicleRentCreditRow)) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <span className="text-[10.5px] text-slate-500">দ্রুত যোগ:</span>
+                        {liveVehicleRentTotal > 0 && !hasManualVehicleRentCreditRow && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleAddOfficeRow('credit', {
+                                id: 'manual-vehicle-rent',
+                                side: 'credit',
+                                title: 'গাড়ি ভাড়া জমা (আপ+ডাউন)',
+                                defaultAmount: liveVehicleRentTotal,
+                                isLocked: false,
+                                enabled: true,
+                                order: 0,
+                              })
+                            }
+                            className="px-2 py-0.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-[#0f1d36] text-[10.5px] font-bold text-[#1d4ed8] dark:text-[#38bdf8] hover:bg-blue-50 cursor-pointer"
+                            title="সুপারভাইজার অফিসে গাড়ি ভাড়া জমা দিলে ক্লিক করে ম্যানুয়ালি যুক্ত করুন"
+                          >
+                            + গাড়ি ভাড়া জমা ({formatTaka(liveVehicleRentTotal)})
+                          </button>
+                        )}
                         {availableCreditPresets.map((p) => (
                           <button
                             key={p.id}
@@ -2231,7 +2254,10 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
 
                     {/* Editable / Locked Credit Rows */}
                     {officeCreditRows.map((row) => (
-                      <div key={row.id} className="flex items-center gap-1.5">
+                      <div
+                        key={row.id}
+                        className="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0 p-1.5 sm:p-0 rounded-lg sm:rounded-none bg-white/80 sm:bg-transparent dark:bg-[#0f1d36]/60 sm:dark:bg-transparent border sm:border-0 border-slate-200/80 dark:border-[#1e3358]"
+                      >
                         <input
                           type="text"
                           value={row.title}
@@ -2244,58 +2270,60 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                             )
                           }
                           placeholder="অতিরিক্ত জমার খাত"
-                          className={`flex-1 px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
+                          className={`w-full sm:w-auto sm:flex-1 min-w-0 px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
                             row.isLocked
                               ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-800 dark:text-amber-200 cursor-not-allowed'
                               : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-600'
                           }`}
                         />
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={row.amount}
-                          readOnly={!canEdit || row.isLocked}
-                          onChange={(e) =>
-                            setOfficeCreditRows((prev) =>
-                              prev.map((x) =>
-                                x.id === row.id ? { ...x, amount: e.target.value } : x
+                        <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0 min-w-0">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.amount}
+                            readOnly={!canEdit || row.isLocked}
+                            onChange={(e) =>
+                              setOfficeCreditRows((prev) =>
+                                prev.map((x) =>
+                                  x.id === row.id ? { ...x, amount: e.target.value } : x
+                                )
                               )
-                            )
-                          }
-                          placeholder="০"
-                          className={`w-24 px-2 py-1.5 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
-                            row.isLocked
-                              ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-800 dark:text-amber-200 cursor-not-allowed'
-                              : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-600'
-                          }`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => toggleOfficeRowLock('credit', row.id)}
-                          disabled={!canEdit}
-                          className={`p-1.5 rounded-lg border cursor-pointer shrink-0 disabled:opacity-50 ${
-                            row.isLocked
-                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
-                              : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
-                          }`}
-                          title={row.isLocked ? 'লকড (শুধু মাস্টার এডমিন)' : 'লক করুন'}
-                        >
-                          {row.isLocked ? (
-                            <Lock className="w-3.5 h-3.5" />
-                          ) : (
-                            <Unlock className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        {canEdit && !row.isLocked && (
+                            }
+                            placeholder="০"
+                            className={`flex-1 sm:flex-none sm:w-24 min-w-0 px-2 py-1.5 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
+                              row.isLocked
+                                ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-800 dark:text-amber-200 cursor-not-allowed'
+                                : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-600'
+                            }`}
+                          />
                           <button
                             type="button"
-                            onClick={() => handleRemoveOfficeRow('credit', row.id)}
-                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer shrink-0"
-                            title="মুছুন"
+                            onClick={() => toggleOfficeRowLock('credit', row.id)}
+                            disabled={!canEdit}
+                            className={`p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg border cursor-pointer shrink-0 disabled:opacity-50 ${
+                              row.isLocked
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                                : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
+                            }`}
+                            title={row.isLocked ? 'লকড (শুধু মাস্টার এডমিন)' : 'লক করুন'}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {row.isLocked ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : (
+                              <Unlock className="w-3.5 h-3.5" />
+                            )}
                           </button>
-                        )}
+                          {canEdit && !row.isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOfficeRow('credit', row.id)}
+                              className="p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer shrink-0"
+                              title="মুছুন"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2312,7 +2340,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               </div>
 
               {/* RIGHT SIDE: খরচ ও দেনা (DEBIT) */}
-              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-[#f8fafc] dark:bg-[#0b162c] flex flex-col justify-between overflow-hidden">
+              <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-[#f8fafc] dark:bg-[#0b162c] flex flex-col justify-between overflow-hidden min-w-0">
                 <div>
                   <div className="px-3.5 py-2.5 bg-rose-50 dark:bg-rose-950/35 border-b border-rose-200 dark:border-rose-900/60 flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-rose-900 dark:text-rose-300">
@@ -2373,7 +2401,10 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
 
                     {/* Editable / Locked Debit Rows */}
                     {officeDebitRows.map((row) => (
-                      <div key={row.id} className="flex items-center gap-1.5">
+                      <div
+                        key={row.id}
+                        className="flex flex-col sm:flex-row sm:items-center gap-1.5 min-w-0 p-1.5 sm:p-0 rounded-lg sm:rounded-none bg-white/80 sm:bg-transparent dark:bg-[#0f1d36]/60 sm:dark:bg-transparent border sm:border-0 border-slate-200/80 dark:border-[#1e3358]"
+                      >
                         <input
                           type="text"
                           value={row.title}
@@ -2386,58 +2417,60 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                             )
                           }
                           placeholder="খাতের নাম (যেমন: ব্যাংক জমা / গুলিস্থান)"
-                          className={`flex-1 px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
+                          className={`w-full sm:w-auto sm:flex-1 min-w-0 px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
                             row.isLocked
                               ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-800 dark:text-amber-200 cursor-not-allowed'
                               : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-600'
                           }`}
                         />
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={row.amount}
-                          readOnly={!canEdit || row.isLocked}
-                          onChange={(e) =>
-                            setOfficeDebitRows((prev) =>
-                              prev.map((x) =>
-                                x.id === row.id ? { ...x, amount: e.target.value } : x
+                        <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0 min-w-0">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.amount}
+                            readOnly={!canEdit || row.isLocked}
+                            onChange={(e) =>
+                              setOfficeDebitRows((prev) =>
+                                prev.map((x) =>
+                                  x.id === row.id ? { ...x, amount: e.target.value } : x
+                                )
                               )
-                            )
-                          }
-                          placeholder="০"
-                          className={`w-24 px-2 py-1.5 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
-                            row.isLocked
-                              ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-800 dark:text-amber-200 cursor-not-allowed'
-                              : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-600'
-                          }`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => toggleOfficeRowLock('debit', row.id)}
-                          disabled={!canEdit}
-                          className={`p-1.5 rounded-lg border cursor-pointer shrink-0 disabled:opacity-50 ${
-                            row.isLocked
-                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
-                              : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
-                          }`}
-                          title={row.isLocked ? 'লকড (শুধু মাস্টার এডমিন)' : 'লক করুন'}
-                        >
-                          {row.isLocked ? (
-                            <Lock className="w-3.5 h-3.5" />
-                          ) : (
-                            <Unlock className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        {canEdit && !row.isLocked && (
+                            }
+                            placeholder="০"
+                            className={`flex-1 sm:flex-none sm:w-24 min-w-0 px-2 py-1.5 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
+                              row.isLocked
+                                ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-800 dark:text-amber-200 cursor-not-allowed'
+                                : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-600'
+                            }`}
+                          />
                           <button
                             type="button"
-                            onClick={() => handleRemoveOfficeRow('debit', row.id)}
-                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer shrink-0"
-                            title="মুছুন"
+                            onClick={() => toggleOfficeRowLock('debit', row.id)}
+                            disabled={!canEdit}
+                            className={`p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg border cursor-pointer shrink-0 disabled:opacity-50 ${
+                              row.isLocked
+                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                                : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
+                            }`}
+                            title={row.isLocked ? 'লকড (শুধু মাস্টার এডমিন)' : 'লক করুন'}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {row.isLocked ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : (
+                              <Unlock className="w-3.5 h-3.5" />
+                            )}
                           </button>
-                        )}
+                          {canEdit && !row.isLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOfficeRow('debit', row.id)}
+                              className="p-1.5 min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer shrink-0"
+                              title="মুছুন"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2860,12 +2893,6 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                           <td className="wb-num">{formatTaka(liveSettlement.autoDownCredit)}</td>
                         </tr>
                       )}
-                      <tr>
-                        <td>গাড়ি ভাড়া (আপ+ডাউন) (অটো)</td>
-                        <td className="wb-num">
-                          {formatTaka(liveSettlement.autoVehicleRentCredit)}
-                        </td>
-                      </tr>
                       {liveOfficeCreditItems.map((c) => (
                         <tr key={c.id}>
                           <td>

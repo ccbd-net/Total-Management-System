@@ -1334,47 +1334,47 @@ export const DailySchedulesPage: React.FC<{
         {/* Inputs row: Dates & Vehicle Select & Search */}
         <div className="flex flex-wrap items-center gap-3">
           {dateMode === 'single' ? (
-            <div className="flex items-center gap-2 bg-[#f8fafc] px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold">
-              <Calendar className="w-4 h-4 text-[#1d4ed8]" />
-              <span className="text-slate-500 text-[11px]">তারিখ:</span>
+            <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+              <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+              <span className="text-slate-500 dark:text-slate-400 text-[11px]">তারিখ:</span>
               <DateInput
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+                className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
               />
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2 bg-[#f8fafc] px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold">
-                <Calendar className="w-4 h-4 text-[#1d4ed8]" />
-                <span className="text-slate-500 text-[11px]">শুরু:</span>
+              <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+                <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+                <span className="text-slate-500 dark:text-slate-400 text-[11px]">শুরু:</span>
                 <DateInput
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+                  className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
                 />
               </div>
               <span className="text-xs text-slate-400 font-bold">হতে</span>
-              <div className="flex items-center gap-2 bg-[#f8fafc] px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold">
-                <Calendar className="w-4 h-4 text-[#1d4ed8]" />
-                <span className="text-slate-500 text-[11px]">শেষ:</span>
+              <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+                <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+                <span className="text-slate-500 dark:text-slate-400 text-[11px]">শেষ:</span>
                 <DateInput
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+                  className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
                 />
               </div>
             </div>
           )}
 
           {/* Vehicle Filter Dropdown */}
-          <div className="flex items-center gap-2 bg-[#f8fafc] px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold">
-            <Bus className="w-4 h-4 text-[#1d4ed8]" />
-            <span className="text-slate-500 text-[11px]">গাড়ি ফিল্টার:</span>
+          <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+            <Bus className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
+            <span className="text-slate-500 dark:text-slate-400 text-[11px]">গাড়ি ফিল্টার:</span>
             <select
               value={selectedVehicle}
               onChange={(e) => setSelectedVehicle(e.target.value)}
-              className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+              className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
             >
               <option value="ALL">সকল গাড়ি ({vehicles.length} টি)</option>
               {vehicles.map((v) => (
