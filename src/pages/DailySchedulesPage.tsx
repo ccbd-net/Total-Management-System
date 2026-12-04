@@ -2888,11 +2888,17 @@ export const DailySchedulesPage: React.FC<{
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">রুট পরিবর্তন</label>
                     <select
-                      value={editRouteId}
+                      value={routesList.some((r) => r.status === 'active' && r.id === editRouteId) ? editRouteId : ''}
                       onChange={(e) => setEditRouteId(e.target.value)}
                       className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8]"
                     >
-                      <option value="">বর্তমান রুট ({stripRouteNumberPrefix(editingSchedule.routeName)})</option>
+                      <option value="">
+                        বর্তমান রুট ({stripRouteNumberPrefix(editingSchedule.routeName)}
+                        {editingSchedule.routeId && !routesList.some((r) => r.id === editingSchedule.routeId)
+                          ? ' — ডিলিটকৃত রুট'
+                          : ''}
+                        )
+                      </option>
                       {routesList
                         .filter((r) => r.status === 'active')
                         .map((r) => (

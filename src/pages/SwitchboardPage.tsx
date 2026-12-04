@@ -9,6 +9,7 @@ import {
   CalendarDays,
   CalendarPlus,
   Database,
+  FileSpreadsheet,
   Fuel,
   Layers,
   MapPin,
@@ -233,6 +234,15 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
           iconColor: 'text-rose-600 dark:text-[#ff3b5c]',
           onClick: () => onNavigateTo('trip_expenses'),
+        },
+        {
+          id: 'waybill_report',
+          label: 'ওয়েবিল রিপোর্ট',
+          subtitle: '৩-অংশ হিসাব ও অফিস সেটেলমেন্ট',
+          icon: FileSpreadsheet,
+          iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
+          iconColor: 'text-emerald-600 dark:text-[#00ff88]',
+          onClick: () => onNavigateTo('waybill_report'),
         }
       );
     }

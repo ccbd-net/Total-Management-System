@@ -14,6 +14,7 @@ import { ScheduleMakerPage } from './pages/ScheduleMakerPage.tsx';
 import { TripChartPage } from './pages/TripChartPage.tsx';
 import { ReconciliationPage } from './pages/ReconciliationPage.tsx';
 import { TripExpensesPage } from './pages/TripExpensesPage.tsx';
+import { WaybillReportPage } from './pages/WaybillReportPage.tsx';
 import { CountersPage } from './pages/CountersPage.tsx';
 import { VehiclesPage, type VehiclesSubTab } from './pages/VehiclesPage.tsx';
 import { RoutesPage } from './pages/RoutesPage.tsx';
@@ -36,6 +37,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   schedule_maker: 'শিডিউল মেকার',
   reconciliation: 'ট্রিপ হিসাব সমন্বয়',
   trip_expenses: 'ট্রিপ খরচ এন্ট্রি ও খাত ব্যবস্থাপনা',
+  waybill_report: '৩-অংশ ওয়েবিল রিপোর্ট (অফিস ও অতিরিক্ত হিসাব)',
   fuel_management: 'জ্বালানি ব্যবস্থাপনা ও ডিজেল লগ',
   counters: 'কাউন্টার ব্যবস্থাপনা',
   vehicles: 'শেয়ার হোল্ডার ও গাড়ি ব্যবস্থাপনা',
@@ -78,6 +80,7 @@ function MainLayout() {
     return 'UP';
   });
   const [pendingBookingTripId, setPendingBookingTripId] = useState<string>('');
+  const [waybillTarget, setWaybillTarget] = useState<{ date?: string; vehicleRegNo?: string }>({});
   const [usersSubTab, setUsersSubTab] = useState<UsersSubTab>('users');
   const [vehiclesSubTab, setVehiclesSubTab] = useState<VehiclesSubTab>('fleet');
   const [dailySchedulesSubTab, setDailySchedulesSubTabState] = useState<DailySchedulesSubTab>(() => {
@@ -157,6 +160,7 @@ function MainLayout() {
         tab === 'daily_schedules' ||
         tab === 'reconciliation' ||
         tab === 'trip_expenses' ||
+        tab === 'waybill_report' ||
         tab === 'fuel_management' ||
         tab === 'vehicles' ||
         tab === 'routes' ||
@@ -175,7 +179,7 @@ function MainLayout() {
     if (tab === 'users') return isManager1Only;
     if (tab === 'schedule_maker' || tab === 'trip_chart') return canManageTrips;
     if (tab === 'fuel_management') return canManageFuel;
-    if (tab === 'routes' || tab === 'reconciliation' || tab === 'trip_expenses' || tab === 'counters' || tab === 'vehicles') return isModerator;
+    if (tab === 'routes' || tab === 'reconciliation' || tab === 'trip_expenses' || tab === 'waybill_report' || tab === 'counters' || tab === 'vehicles') return isModerator;
     return true;
   };
 
@@ -249,7 +253,21 @@ function MainLayout() {
       case 'reconciliation':
         return <ReconciliationPage />;
       case 'trip_expenses':
-        return <TripExpensesPage />;
+        return (
+          <TripExpensesPage
+            onOpenWaybillReport={(targetDate, vehicleRegNo) => {
+              setWaybillTarget({ date: targetDate, vehicleRegNo });
+              setCurrentTab('waybill_report');
+            }}
+          />
+        );
+      case 'waybill_report':
+        return (
+          <WaybillReportPage
+            initialDate={waybillTarget.date}
+            initialVehicleRegNo={waybillTarget.vehicleRegNo}
+          />
+        );
       case 'fuel_management':
         return <FuelManagementPage />;
       case 'counters':

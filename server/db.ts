@@ -27,10 +27,14 @@ import type {
   TripCustomExpenseItem,
   TripExpenseCategoryConfig,
   TripExpenseSplitValues,
+  WaybillOfficePresetItem,
+  WaybillCustomEntry,
+  WaybillSettlementSummary,
 } from '../src/types/index.ts';
 import {
   DEFAULT_TRIP_EXPENSE_CATEGORIES,
   normalizeTripExpenseCategories,
+  normalizeWaybillOfficePresets,
 } from '../src/utils/tripCompleteness.ts';
 import { generateValidSeatList } from '../src/utils/seatPlan.ts';
 import { isSqlConfigured } from '../src/db/index.ts';
@@ -954,10 +958,59 @@ class Database {
       }
     }
 
+    const opOrphanRes = this.purgeOrphanedOperationalRecords(false);
+    removedCount += opOrphanRes.removedCount;
+
     if (shouldSave && removedCount > 0) {
       this.save();
     }
     return { removedCount };
+  }
+
+  public purgeOrphanedOperationalRecords(shouldSave: boolean = true): {
+    removedBookings: number;
+    removedReconciliations: number;
+    removedCount: number;
+  } {
+    const validScheduleIds = new Set((this.data.schedules || []).map((s) => s.id));
+    let removedBookings = 0;
+    let removedReconciliations = 0;
+
+    if (Array.isArray(this.data.bookings)) {
+      const before = this.data.bookings.length;
+      this.data.bookings = this.data.bookings.filter((b) => validScheduleIds.has(b.scheduleId));
+      removedBookings = before - this.data.bookings.length;
+    }
+
+    if (Array.isArray(this.data.reconciliations)) {
+      const before = this.data.reconciliations.length;
+      this.data.reconciliations = this.data.reconciliations.filter((r) => {
+        const hasUp = Boolean(r.upTripId);
+        const hasDown = Boolean(r.downTripId);
+        const upValid = hasUp && validScheduleIds.has(r.upTripId!);
+        const downValid = hasDown && validScheduleIds.has(r.downTripId!);
+        // Keep only if at least one linked trip exists in schedules (or if reconciliation had no trip IDs at all)
+        if (hasUp || hasDown) {
+          if (upValid && !downValid && hasDown) {
+            r.downTripId = undefined;
+            r.downTripNo = undefined;
+          }
+          if (downValid && !upValid && hasUp) {
+            r.upTripId = undefined;
+            r.upTripNo = undefined;
+          }
+          return upValid || downValid;
+        }
+        return true;
+      });
+      removedReconciliations = before - this.data.reconciliations.length;
+    }
+
+    const removedCount = removedBookings + removedReconciliations;
+    if (shouldSave && removedCount > 0) {
+      this.save();
+    }
+    return { removedBookings, removedReconciliations, removedCount };
   }
 
   public deleteCompany(id: string): { deletedName: string; removedCount: number } {
@@ -1074,8 +1127,10 @@ class Database {
     return route;
   }
 
-  public deleteRoute(id: string) {
-    const index = this.data.routes.findIndex((r) => r.id === id);
+  public deleteRoute(id: string, companyId?: string) {
+    const index = this.data.routes.findIndex(
+      (r) => r.id === id && (!companyId || r.companyId === companyId)
+    );
     if (index === -1) throw new Error('রুট খুঁজে পাওয়া যায়নি!');
     this.data.routes.splice(index, 1);
     this.save();
@@ -1117,6 +1172,37 @@ class Database {
         if (s.direction === 'UP') {
           s.returnTripCreated = false;
         }
+      }
+    }
+
+    // Unlink from reconciliations and remove any reconciliation left with no valid schedules
+    if (Array.isArray(this.data.reconciliations)) {
+      const validIds = new Set(this.data.schedules.map((s) => s.id));
+      this.data.reconciliations = this.data.reconciliations.filter((r) => {
+        if (r.upTripId === id) {
+          r.upTripId = undefined;
+          r.upTripNo = undefined;
+        }
+        if (r.downTripId === id) {
+          r.downTripId = undefined;
+          r.downTripNo = undefined;
+        }
+        const hadTripRef = r.upTripId !== undefined || r.downTripId !== undefined;
+        if (!hadTripRef) {
+          // Was only linked to the deleted schedule(s) -> remove stale reconciliation
+          return false;
+        }
+        const upValid = r.upTripId ? validIds.has(r.upTripId) : false;
+        const downValid = r.downTripId ? validIds.has(r.downTripId) : false;
+        return upValid || downValid;
+      });
+    }
+
+    // Unlink deleted schedule reference from trip expenses
+    if (target.companyId && this.data.tripExpenses?.[target.companyId]) {
+      for (const exp of this.data.tripExpenses[target.companyId]) {
+        if (exp.upTripId === id) exp.upTripId = undefined;
+        if (exp.downTripId === id) exp.downTripId = undefined;
       }
     }
 
@@ -1206,10 +1292,16 @@ class Database {
       if (!includeBookings) return false;
       if (preservedScheduleIds.has(b.scheduleId)) return false;
       const bDate = normalizeComparableDate(b.tripDate);
-      return Boolean(bDate && bDate <= cutoffDate);
+      if (bDate && bDate <= cutoffDate) return true;
+      // Also remove orphan bookings whose scheduleId no longer exists anywhere in schedules
+      if (!companySchedules.some((s) => s.id === b.scheduleId) && (!bDate || bDate <= cutoffDate)) {
+        return true;
+      }
+      return false;
     };
 
     // Reconciliations to remove: never touch a reconciliation linked to any preserved (> cutoffDate) schedule
+    const allCompanySchedIds = new Set(companySchedules.map((s) => s.id));
     const shouldDeleteReconciliation = (r: Reconciliation) => {
       if (!includeReconciliations || r.companyId !== companyId) return false;
       if (
@@ -1219,8 +1311,17 @@ class Database {
         return false;
       }
       const rDate = normalizeComparableDate(r.operationalDate);
-      if (rDate && rDate > cutoffDate) return false;
       if (rDate && rDate <= cutoffDate) return true;
+      const hasUpRef = Boolean(r.upTripId);
+      const hasDownRef = Boolean(r.downTripId);
+      const upDeletedOrMissing = hasUpRef && (deleteScheduleIds.has(r.upTripId!) || !allCompanySchedIds.has(r.upTripId!));
+      const downDeletedOrMissing = hasDownRef && (deleteScheduleIds.has(r.downTripId!) || !allCompanySchedIds.has(r.downTripId!));
+      if (hasUpRef || hasDownRef) {
+        if ((!hasUpRef || upDeletedOrMissing) && (!hasDownRef || downDeletedOrMissing)) {
+          return true;
+        }
+      }
+      if (rDate && rDate > cutoffDate) return false;
       return Boolean(
         (r.upTripId && deleteScheduleIds.has(r.upTripId)) ||
           (r.downTripId && deleteScheduleIds.has(r.downTripId))
@@ -2345,6 +2446,65 @@ class Database {
     return normalized;
   }
 
+  public getWaybillOfficePresets(companyId: string): WaybillOfficePresetItem[] {
+    const settings = this.getSettings(companyId);
+    return normalizeWaybillOfficePresets(settings?.waybillOfficePresets);
+  }
+
+  public updateWaybillOfficePresets(
+    companyId: string,
+    presets: WaybillOfficePresetItem[]
+  ): WaybillOfficePresetItem[] {
+    const normalized = normalizeWaybillOfficePresets(presets);
+    this.updateSettings({ waybillOfficePresets: normalized }, companyId);
+    return normalized;
+  }
+
+  public findMatchingTripExpenseRecord(
+    companyId: string,
+    payload: {
+      id?: string;
+      operationalDate: string;
+      vehicleId?: string;
+      vehicleRegNo: string;
+      upTripId?: string;
+      downTripId?: string;
+      reconciliationId?: string;
+    }
+  ): TripExpenseRecord | undefined {
+    const list = this.data.tripExpenses?.[companyId] || [];
+    const normalizeReg = (s: string) =>
+      String(s || '').replace(/ঢাকা\s*মেট্রো-ব\s*/g, '').replace(/\s+/g, '').trim().toLowerCase();
+    const normVehReg = normalizeReg(payload.vehicleRegNo);
+
+    if (payload.id) {
+      const byId = list.find((e) => e.id === payload.id);
+      if (byId) return byId;
+    }
+    if (payload.reconciliationId) {
+      const byRec = list.find((e) => e.reconciliationId === payload.reconciliationId);
+      if (byRec) return byRec;
+    }
+    if (payload.upTripId || payload.downTripId) {
+      const byTrip = list.find(
+        (e) =>
+          (payload.upTripId && e.upTripId && e.upTripId === payload.upTripId) ||
+          (payload.downTripId && e.downTripId && e.downTripId === payload.downTripId)
+      );
+      if (byTrip) return byTrip;
+    }
+    return list.find((e) => {
+      if (e.operationalDate !== payload.operationalDate) return false;
+      const sameVeh =
+        (payload.vehicleId && e.vehicleId && e.vehicleId === payload.vehicleId) ||
+        (normVehReg && normalizeReg(e.vehicleRegNo) === normVehReg);
+      if (!sameVeh) return false;
+      if (payload.upTripId && e.upTripId && e.upTripId !== payload.upTripId) return false;
+      if (payload.downTripId && e.downTripId && e.downTripId !== payload.downTripId) return false;
+      return true;
+    });
+  }
+
   public upsertTripExpense(
     companyId: string,
     payload: {
@@ -2358,14 +2518,33 @@ class Database {
       reconciliationId?: string;
       upExpenses?: TripExpenseSplitValues;
       downExpenses?: TripExpenseSplitValues;
-      upCustomExpenses?: Array<{ id?: string; title?: string; amount?: number }>;
-      downCustomExpenses?: Array<{ id?: string; title?: string; amount?: number }>;
+      upCustomExpenses?: Array<{ id?: string; title?: string; amount?: number; isLocked?: boolean }>;
+      downCustomExpenses?: Array<{ id?: string; title?: string; amount?: number; isLocked?: boolean }>;
+      lockedUpKeys?: string[];
+      lockedDownKeys?: string[];
+      officeCreditItems?: Array<{
+        id?: string;
+        side?: 'credit' | 'debit';
+        title?: string;
+        amount?: number;
+        isLocked?: boolean;
+        presetId?: string;
+      }>;
+      officeDebitItems?: Array<{
+        id?: string;
+        side?: 'credit' | 'debit';
+        title?: string;
+        amount?: number;
+        isLocked?: boolean;
+        presetId?: string;
+      }>;
+      waybillSummary?: WaybillSettlementSummary;
       tollExpense?: number;
       driverAllowance?: number;
       supervisorAllowance?: number;
       helperAllowance?: number;
       maintenanceExpense?: number;
-      customExpenses?: Array<{ id?: string; title?: string; amount?: number }>;
+      customExpenses?: Array<{ id?: string; title?: string; amount?: number; isLocked?: boolean }>;
       notes?: string;
     },
     updatedBy: string
@@ -2426,7 +2605,7 @@ class Database {
     };
 
     const cleanCustomArray = (
-      raw?: Array<{ id?: string; title?: string; amount?: number }>,
+      raw?: Array<{ id?: string; title?: string; amount?: number; isLocked?: boolean }>,
       prefix = 'cexp'
     ): TripCustomExpenseItem[] =>
       Array.isArray(raw)
@@ -2435,9 +2614,42 @@ class Database {
               id: String(item?.id || `${prefix}-${Date.now()}-${idx}`),
               title: String(item?.title || '').trim(),
               amount: cleanMoney(item?.amount),
+              ...(item?.isLocked ? { isLocked: true } : {}),
             }))
-            .filter((item) => item.title.length > 0 || item.amount > 0)
+            .filter((item) => item.title.length > 0 || item.amount > 0 || item.isLocked)
         : [];
+
+    const cleanWaybillEntries = (
+      raw:
+        | Array<{
+            id?: string;
+            side?: 'credit' | 'debit';
+            title?: string;
+            amount?: number;
+            isLocked?: boolean;
+            presetId?: string;
+          }>
+        | undefined,
+      side: 'credit' | 'debit',
+      prefix: string
+    ): WaybillCustomEntry[] =>
+      Array.isArray(raw)
+        ? raw
+            .map((item, idx) => ({
+              id: String(item?.id || `${prefix}-${Date.now()}-${idx}`),
+              side,
+              title: String(item?.title || '').trim(),
+              amount: cleanMoney(item?.amount),
+              ...(item?.isLocked ? { isLocked: true } : {}),
+              ...(item?.presetId ? { presetId: String(item.presetId).trim() } : {}),
+            }))
+            .filter((item) => item.title.length > 0 || item.amount > 0 || item.isLocked)
+        : [];
+
+    const cleanKeyArray = (raw?: unknown): string[] | undefined => {
+      if (!Array.isArray(raw)) return undefined;
+      return Array.from(new Set(raw.map((k) => String(k || '').trim()).filter(Boolean)));
+    };
 
     const hasSplitPayload = Boolean(
       payload.upExpenses !== undefined ||
@@ -2531,6 +2743,19 @@ class Database {
     }
 
     const previous = matchIdx >= 0 ? { ...list[matchIdx] } : undefined;
+    const lockedUpKeys = cleanKeyArray(payload.lockedUpKeys) ?? previous?.lockedUpKeys;
+    const lockedDownKeys = cleanKeyArray(payload.lockedDownKeys) ?? previous?.lockedDownKeys;
+    const officeCreditItems =
+      payload.officeCreditItems !== undefined
+        ? cleanWaybillEntries(payload.officeCreditItems, 'credit', 'wbcred')
+        : previous?.officeCreditItems;
+    const officeDebitItems =
+      payload.officeDebitItems !== undefined
+        ? cleanWaybillEntries(payload.officeDebitItems, 'debit', 'wbdeb')
+        : previous?.officeDebitItems;
+    const waybillSummary =
+      payload.waybillSummary !== undefined ? payload.waybillSummary : previous?.waybillSummary;
+
     const record: TripExpenseRecord = {
       id: previous?.id || `texp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       companyId,
@@ -2551,6 +2776,11 @@ class Database {
             downTotalExpense,
           }
         : {}),
+      ...(lockedUpKeys ? { lockedUpKeys } : {}),
+      ...(lockedDownKeys ? { lockedDownKeys } : {}),
+      ...(officeCreditItems !== undefined ? { officeCreditItems } : {}),
+      ...(officeDebitItems !== undefined ? { officeDebitItems } : {}),
+      ...(waybillSummary !== undefined ? { waybillSummary } : {}),
       tollExpense: Math.round(tollExpense * 100) / 100,
       driverAllowance: Math.round(driverAllowance * 100) / 100,
       supervisorAllowance: Math.round(supervisorAllowance * 100) / 100,
@@ -2558,7 +2788,7 @@ class Database {
       maintenanceExpense: Math.round(maintenanceExpense * 100) / 100,
       customExpenses,
       totalOperationalExpense,
-      notes: String(payload.notes || '').trim(),
+      notes: payload.notes !== undefined ? String(payload.notes || '').trim() : previous?.notes || '',
       updatedBy,
       updatedAt: new Date().toISOString(),
     };

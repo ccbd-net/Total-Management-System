@@ -108,7 +108,7 @@ export function toBnDigits(num: number | string): string {
  * Shared standalone pure-HEX print/PDF stylesheet (zero Tailwind oklch/oklab rules so html2canvas never crashes)
  */
 function getIsolatedDocumentStyles(
-  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = 'A4-landscape'
+  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = 'A4-landscape'
 ): { pageCss: string; containerWidth: string; cssText: string } {
   let pageCss = '';
   let containerWidth = '100%';
@@ -120,6 +120,10 @@ function getIsolatedDocumentStyles(
   } else if (paperSize === '80mm') {
     pageCss = '@page { size: 80mm auto; margin: 1mm; }';
     containerWidth = '74mm';
+  } else if (paperSize === 'legal-portrait') {
+    pageCss = '@page { size: legal portrait; margin: 4mm; }';
+    containerWidth = '100%';
+    wrapperPadding = '4px 6px';
   } else if (paperSize === 'legal-landscape') {
     pageCss = '@page { size: legal landscape; margin: 3mm; }';
     containerWidth = '100%';
@@ -388,6 +392,277 @@ function getIsolatedDocumentStyles(
       letter-spacing: 1px !important;
     }
 
+    /* Legal Portrait 3-Part Waybill Sheet Styles (Pure HEX, zero Tailwind dependency) */
+    .wb-sheet {
+      width: 100%;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: 'Hind Siliguri', Arial, sans-serif;
+    }
+    .wb-banner {
+      text-align: center;
+      border-bottom: 2px solid #1e3a8a;
+      padding-bottom: 6px;
+      margin-bottom: 8px;
+    }
+    .wb-company-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: #1e3a8a;
+      line-height: 1.25;
+    }
+    .wb-route-subtitle {
+      font-size: 11px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-top: 2px;
+    }
+    .wb-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 5px;
+      padding: 4px 8px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .wb-parts-split {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      gap: 8px;
+      width: 100%;
+      margin-bottom: 8px;
+    }
+    .wb-part-box {
+      width: calc(50% - 4px);
+      flex: 1 1 0;
+      border: 1.5px solid #1e3a8a;
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .wb-part-header {
+      background: #eff6ff;
+      border-bottom: 1.5px solid #1e3a8a;
+      padding: 4px 6px;
+    }
+    .wb-part-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #1e3a8a;
+      line-height: 1.3;
+    }
+    .wb-part-sub-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #1e293b;
+      line-height: 1.3;
+    }
+    .wb-inner-split {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      width: 100%;
+      flex: 1 1 auto;
+    }
+    .wb-sub-col-left {
+      width: 52%;
+      border-right: 1.5px solid #1e3a8a;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .wb-sub-col-right {
+      width: 48%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .wb-sub-title {
+      background: #1e3a8a;
+      color: #ffffff;
+      text-align: center;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 4px;
+      line-height: 1.3;
+    }
+    table.wb-mini-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+    }
+    table.wb-mini-table th,
+    table.wb-mini-table td {
+      border-bottom: 1px solid #cbd5e1;
+      border-right: 1px solid #cbd5e1;
+      padding: 2.5px 4px;
+      font-size: 9px;
+      line-height: 1.35;
+      color: #0f172a;
+      vertical-align: middle;
+      word-break: break-word;
+    }
+    table.wb-mini-table th:last-child,
+    table.wb-mini-table td:last-child {
+      border-right: none;
+    }
+    table.wb-mini-table th {
+      background: #f1f5f9;
+      color: #1e3a8a;
+      font-weight: 800;
+      border-bottom: 1px solid #1e3a8a;
+    }
+    table.wb-mini-table tr.wb-row-alt td {
+      background: #f8fafc;
+      font-weight: 700;
+    }
+    .wb-sub-footer {
+      background: #1e3a8a;
+      color: #ffffff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 3.5px 5px;
+      font-size: 9.5px;
+      font-weight: 800;
+      line-height: 1.3;
+      border-top: 1px solid #1e3a8a;
+    }
+    .wb-part-result {
+      background: #f8fafc;
+      border-top: 1.5px solid #1e3a8a;
+      padding: 4px 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .wb-part-result.is-debit {
+      background: #fff1f2;
+      color: #b91c1c;
+    }
+    .wb-part-result.is-credit {
+      background: #ecfdf5;
+      color: #065f46;
+    }
+    .wb-part3-box {
+      border: 1.5px solid #1e3a8a;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .wb-part3-header {
+      background: #1e3a8a;
+      color: #ffffff;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 800;
+      text-align: center;
+    }
+    .wb-part3-split {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      width: 100%;
+    }
+    .wb-part3-col {
+      width: 50%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .wb-part3-col-left {
+      border-right: 1.5px solid #1e3a8a;
+    }
+    .wb-part3-col-head-credit {
+      background: #ecfdf5;
+      color: #065f46;
+      border-bottom: 1px solid #1e3a8a;
+      padding: 3.5px 6px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .wb-part3-col-head-debit {
+      background: #fff1f2;
+      color: #b91c1c;
+      border-bottom: 1px solid #1e3a8a;
+      padding: 3.5px 6px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .wb-settlement-bar {
+      border-top: 1.5px solid #1e3a8a;
+      padding: 6px 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+    .wb-settlement-bar.is-debit {
+      background: #fff1f2;
+      color: #991b1b;
+    }
+    .wb-settlement-bar.is-credit {
+      background: #ecfdf5;
+      color: #065f46;
+    }
+    .wb-settlement-bar.is-settled {
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .wb-notes {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+    .wb-sigs {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      padding-top: 22px;
+    }
+    .wb-sig-item {
+      flex: 1 1 0;
+      text-align: center;
+      border-top: 1px solid #0f172a;
+      padding-top: 3px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .wb-num {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .wb-ctr {
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+      white-space: nowrap;
+    }
+
     @media print {
       body {
         width: 100% !important;
@@ -429,10 +704,12 @@ export async function downloadElementAsPDF(
     throw new Error(`Element #${elementId} not found for PDF export.`);
   }
 
-  const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = Array.isArray(paperFormat)
+  const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = Array.isArray(paperFormat)
     ? '80mm'
     : paperFormat === 'legal' && orientation === 'landscape'
     ? 'legal-landscape'
+    : paperFormat === 'legal'
+    ? 'legal-portrait'
     : orientation === 'landscape'
     ? 'A4-landscape'
     : 'A4';
@@ -441,6 +718,8 @@ export async function downloadElementAsPDF(
     ? 320
     : paperFormat === 'legal' && orientation === 'landscape'
     ? 1680
+    : paperFormat === 'legal'
+    ? 1040
     : orientation === 'landscape'
     ? 1440
     : 820;
@@ -572,7 +851,7 @@ export async function downloadTicketPDF(booking: Booking, companyName?: string) 
 export function openPrintWindow(
   htmlContent: string,
   title: string = 'প্রিন্ট ডকুমেন্ট',
-  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = '58mm'
+  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = '58mm'
 ) {
   const existing = document.getElementById('zb-print-iframe');
   if (existing) {
@@ -585,7 +864,13 @@ export function openPrintWindow(
   iframe.style.left = '-10000px';
   iframe.style.top = '0';
   iframe.style.width =
-    paperSize === 'legal-landscape' ? '1680px' : paperSize === 'A4-landscape' ? '1440px' : '820px';
+    paperSize === 'legal-landscape'
+      ? '1680px'
+      : paperSize === 'legal-portrait'
+      ? '1040px'
+      : paperSize === 'A4-landscape'
+      ? '1440px'
+      : '820px';
   iframe.style.height = '900px';
   iframe.style.border = 'none';
   document.body.appendChild(iframe);
@@ -634,7 +919,7 @@ export function openPrintWindow(
 export function printElementById(
   elementId: string,
   title: string = 'প্রিন্ট ডকুমেন্ট',
-  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-landscape' = 'A4-landscape'
+  paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = 'A4-landscape'
 ) {
   const el = document.getElementById(elementId);
   if (el) {

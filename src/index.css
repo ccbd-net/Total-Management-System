@@ -700,6 +700,7 @@
 
     #printable-reconciliation-report,
     #printable-supervisor-waybill,
+    #printable-waybill-accounting-sheet,
     #printable-trip-report,
     #printable-database-report,
     #printable-fuel-log-sheet,
@@ -733,5 +734,44 @@
       page-break-before: avoid !important;
       break-before: avoid !important;
     }
+
+    /* Fallback browser Ctrl+P styling for Legal Portrait 3-Part Waybill */
+    .wb-sheet { width: 100%; background: #ffffff !important; color: #0f172a !important; }
+    .wb-banner { text-align: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 6px; margin-bottom: 8px; }
+    .wb-company-title { font-size: 18px; font-weight: 800; color: #1e3a8a; }
+    .wb-route-subtitle { font-size: 11px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    .wb-meta-row { display: flex; justify-content: space-between; margin-top: 5px; padding: 4px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 10px; font-weight: 700; }
+    .wb-parts-split { display: flex; align-items: stretch; gap: 8px; width: 100%; margin-bottom: 8px; }
+    .wb-part-box { flex: 1 1 0; border: 1.5px solid #1e3a8a; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; }
+    .wb-part-header { background: #eff6ff; border-bottom: 1.5px solid #1e3a8a; padding: 4px 6px; }
+    .wb-part-title-row { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; color: #1e3a8a; }
+    .wb-part-sub-row { display: flex; justify-content: space-between; margin-top: 2px; font-size: 9px; font-weight: 700; }
+    .wb-inner-split { display: flex; align-items: stretch; flex: 1 1 auto; }
+    .wb-sub-col-left { width: 52%; border-right: 1.5px solid #1e3a8a; display: flex; flex-direction: column; justify-content: space-between; }
+    .wb-sub-col-right { width: 48%; display: flex; flex-direction: column; justify-content: space-between; }
+    .wb-sub-title { background: #1e3a8a; color: #ffffff; text-align: center; font-size: 9.5px; font-weight: 800; padding: 3px 4px; }
+    table.wb-mini-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+    table.wb-mini-table th, table.wb-mini-table td { border-bottom: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; padding: 2px 4px; font-size: 8.5px; }
+    table.wb-mini-table th:last-child, table.wb-mini-table td:last-child { border-right: none; }
+    table.wb-mini-table th { background: #f1f5f9; color: #1e3a8a; font-weight: 800; border-bottom: 1px solid #1e3a8a; }
+    .wb-sub-footer { background: #1e3a8a; color: #ffffff; display: flex; justify-content: space-between; padding: 3px 5px; font-size: 9px; font-weight: 800; }
+    .wb-part-result { border-top: 1.5px solid #1e3a8a; padding: 4px 6px; display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; }
+    .wb-part-result.is-debit { background: #fff1f2; color: #b91c1c; }
+    .wb-part-result.is-credit { background: #ecfdf5; color: #065f46; }
+    .wb-part3-box { border: 1.5px solid #1e3a8a; border-radius: 4px; margin-bottom: 8px; }
+    .wb-part3-header { background: #1e3a8a; color: #ffffff; padding: 4px 8px; font-size: 10.5px; font-weight: 800; text-align: center; }
+    .wb-part3-split { display: flex; align-items: stretch; }
+    .wb-part3-col { width: 50%; display: flex; flex-direction: column; justify-content: space-between; }
+    .wb-part3-col-left { border-right: 1.5px solid #1e3a8a; }
+    .wb-part3-col-head-credit { background: #ecfdf5; color: #065f46; border-bottom: 1px solid #1e3a8a; padding: 3px 6px; font-size: 9.5px; font-weight: 800; }
+    .wb-part3-col-head-debit { background: #fff1f2; color: #b91c1c; border-bottom: 1px solid #1e3a8a; padding: 3px 6px; font-size: 9.5px; font-weight: 800; }
+    .wb-settlement-bar { border-top: 1.5px solid #1e3a8a; padding: 6px 10px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; }
+    .wb-settlement-bar.is-debit { background: #fff1f2; color: #991b1b; }
+    .wb-settlement-bar.is-credit { background: #ecfdf5; color: #065f46; }
+    .wb-notes { font-size: 9px; margin-bottom: 6px; }
+    .wb-sigs { display: flex; justify-content: space-between; gap: 24px; padding-top: 22px; }
+    .wb-sig-item { flex: 1 1 0; text-align: center; border-top: 1px solid #0f172a; padding-top: 3px; font-size: 9.5px; font-weight: 700; }
+    .wb-num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+    .wb-ctr { font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
   }
 }

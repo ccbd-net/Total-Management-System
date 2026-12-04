@@ -42,6 +42,7 @@ import {
   UserCheck,
   Hash,
   Receipt,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -60,6 +61,7 @@ export type NavTab =
   | 'ticket_print'
   | 'reconciliation'
   | 'trip_expenses'
+  | 'waybill_report'
   | 'fuel_management'
   | 'database'
   | 'settings';
@@ -366,6 +368,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconColorClass: 'text-rose-600 dark:text-[#ff3b5c]',
       group: 'trips',
       badge: 'খরচ',
+      modOrAdvisor: true,
+      companyScoped: true,
+    },
+    {
+      id: 'waybill_report',
+      label: 'ওয়েবিল রিপোর্ট',
+      icon: FileSpreadsheet,
+      iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
+      group: 'trips',
+      badge: '৩-অংশ',
       modOrAdvisor: true,
       companyScoped: true,
     },

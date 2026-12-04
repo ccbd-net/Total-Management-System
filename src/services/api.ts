@@ -28,11 +28,17 @@ import type {
   TripCustomExpenseItem,
   TripExpenseCategoryConfig,
   TripExpenseSplitValues,
+  WaybillOfficePresetItem,
+  WaybillCustomEntry,
+  WaybillSettlementSummary,
   CompleteTripDetailResponse,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
 import { sortVehiclesAscending } from '../utils/sortUtils.ts';
-import { normalizeTripExpenseCategories } from '../utils/tripCompleteness.ts';
+import {
+  normalizeTripExpenseCategories,
+  normalizeWaybillOfficePresets,
+} from '../utils/tripCompleteness.ts';
 
 const API_BASE = '/api';
 
@@ -1632,6 +1638,49 @@ export const api = {
     return result;
   },
 
+  async getWaybillPresets(): Promise<{ success: boolean; presets: WaybillOfficePresetItem[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    try {
+      const res = await fetchWithAutoRehydrate(`${API_BASE}/waybill-presets`, {
+        headers: { ...getAuthHeader() },
+      });
+      const data = await handleResponse<{ success: boolean; presets: WaybillOfficePresetItem[] }>(res);
+      return {
+        ...data,
+        presets: normalizeWaybillOfficePresets(data?.presets),
+      };
+    } catch (err) {
+      const vault = await browserDb.getFullVault().catch(() => null);
+      const cachedPresets =
+        (activeCompanyId && vault?.companySettings?.[activeCompanyId]?.waybillOfficePresets) ||
+        vault?.settings?.waybillOfficePresets;
+      if (cachedPresets && cachedPresets.length > 0) {
+        return { success: true, presets: normalizeWaybillOfficePresets(cachedPresets) };
+      }
+      throw err;
+    }
+  },
+
+  async saveWaybillPresets(
+    presets: WaybillOfficePresetItem[]
+  ): Promise<{ success: boolean; presets: WaybillOfficePresetItem[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/waybill-presets`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ presets }),
+    });
+    const result = await handleResponse<{ success: boolean; presets: WaybillOfficePresetItem[] }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({
+        type: 'TRIP_EXPENSE_UPDATED',
+        companyId: activeCompanyId,
+      });
+    }
+    return result;
+  },
+
   async saveTripExpense(data: {
     id?: string;
     operationalDate: string;
@@ -1645,6 +1694,11 @@ export const api = {
     downExpenses?: TripExpenseSplitValues;
     upCustomExpenses?: TripCustomExpenseItem[];
     downCustomExpenses?: TripCustomExpenseItem[];
+    lockedUpKeys?: string[];
+    lockedDownKeys?: string[];
+    officeCreditItems?: WaybillCustomEntry[];
+    officeDebitItems?: WaybillCustomEntry[];
+    waybillSummary?: WaybillSettlementSummary;
     tollExpense?: number;
     driverAllowance?: number;
     supervisorAllowance?: number;

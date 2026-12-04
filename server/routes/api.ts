@@ -37,12 +37,15 @@ import type {
   Vehicle,
   RouteItem,
   Schedule,
+  Booking,
   Reconciliation,
   SystemSettings,
   SeatCapacity,
   TripChartDateSummary,
   TripExpenseRecord,
   TripExpenseCategoryConfig,
+  WaybillOfficePresetItem,
+  WaybillCustomEntry,
   CompleteTripCounterBreakdown,
 } from '../../src/types/index.ts';
 import { compareVehicleRegNo } from '../../src/utils/sortUtils.ts';
@@ -54,6 +57,10 @@ import {
 } from '../../src/utils/seatPlan.ts';
 
 export const apiRouter = express.Router();
+
+apiRouter.get('/health', (_req, res) => {
+  res.json({ status: 'ok', time: new Date().toISOString() });
+});
 
 // Ensure container memory is synchronized with Cloud SQL PostgreSQL before handling requests
 apiRouter.use(async (req, res, next) => {
@@ -179,6 +186,57 @@ function getScheduleCollectionBreakdown(
   };
 }
 
+function buildScheduleCounterBreakdown(
+  s: Schedule | undefined,
+  activeBookings: Booking[]
+): CompleteTripCounterBreakdown[] {
+  if (!s) return [];
+  const sBookings = activeBookings.filter((b) => b.scheduleId === s.id);
+  const map = new Map<string, CompleteTripCounterBreakdown>();
+
+  for (const b of sBookings) {
+    const key = `${b.counterId || b.counterCode || b.counterName}`;
+    const parts = getBookingBreakdown(b);
+    const grossSeat =
+      b.grossSeatFare !== undefined && b.grossSeatFare !== null && !isNaN(Number(b.grossSeatFare))
+        ? Math.max(0, Number(b.grossSeatFare))
+        : parts.seatFare + Math.max(0, Number(b.commissionAmount) || 0);
+    const commission =
+      b.commissionAmount !== undefined && b.commissionAmount !== null && !isNaN(Number(b.commissionAmount))
+        ? Math.max(0, Number(b.commissionAmount))
+        : Math.max(0, grossSeat - parts.seatFare);
+    const seatsCount =
+      Number(b.totalSeats) || (Array.isArray(b.seatNumbers) ? b.seatNumbers.length : 0);
+
+    if (!map.has(key)) {
+      map.set(key, {
+        counterId: b.counterId || '',
+        counterName: b.counterName || 'কাউন্টার',
+        counterCode: b.counterCode || '',
+        counterColor: b.counterColor || '#1d4ed8',
+        direction: s.direction === 'DOWN' ? 'DOWN' : 'UP',
+        ticketCount: 0,
+        seatsCount: 0,
+        grossSeatFare: 0,
+        commissionAmount: 0,
+        netSeatFare: 0,
+        cargoFare: 0,
+        netTotalFare: 0,
+      });
+    }
+    const entry = map.get(key)!;
+    entry.ticketCount += 1;
+    entry.seatsCount += seatsCount;
+    entry.grossSeatFare += grossSeat;
+    entry.commissionAmount += commission;
+    entry.netSeatFare += parts.seatFare;
+    entry.cargoFare += parts.cargoFare;
+    entry.netTotalFare += parts.totalFare;
+  }
+
+  return Array.from(map.values());
+}
+
 // ==========================================
 // 1. AUTHENTICATION ROUTES
 // ==========================================
@@ -200,6 +258,14 @@ export function canManageTripExpenses(user?: User): boolean {
   if (isSystemDeveloperRole(user)) return false;
   const role = normalizeUserRole(user.role, user.companyId, user.loginId);
   return isCompanyManagerRole(role);
+}
+
+// Strictly Master Admin (Manager-01 / Company Admin) for Waybill Presets & Unlocking Locked Fields
+export function isWaybillMasterAdmin(user?: User): boolean {
+  if (!user) return false;
+  if (isSystemDeveloperRole(user)) return false;
+  const role = normalizeUserRole(user.role, user.companyId, user.loginId);
+  return role === 'manager_1' || role === 'master_admin' || role === 'company_admin';
 }
 
 // Middleware to block System Developer from accessing any company's internal dashboard/operational data
@@ -1861,11 +1927,12 @@ apiRouter.delete(
   authMiddleware,
   requireCompanyScope,
   requireRole(['manager_1', 'manager_2', 'manager_3']),
-  (req: AuthenticatedRequest, res) => {
-
+  async (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req)!;
     try {
-      db.deleteRoute(req.params.id);
+      db.deleteRoute(req.params.id, companyId);
       db.logAudit({
+        companyId,
         userId: req.user!.id,
         userName: req.user!.name,
         role: req.user!.role,
@@ -1874,6 +1941,7 @@ apiRouter.delete(
         entityId: req.params.id,
         details: `রুট আইডি "${req.params.id}" সফলভাবে মুছে ফেলা হয়েছে।`,
       });
+      await db.flushToSql();
       res.json({ success: true, message: 'রুট মুছে ফেলা হয়েছে।' });
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -3123,7 +3191,7 @@ apiRouter.put(
     }
 
     if (routeId && routeId !== schedule.routeId) {
-      const rt = db.getRoutes().find((r) => r.id === routeId);
+      const rt = db.getRoutes(schedule.companyId).find((r) => r.id === routeId);
       if (rt) {
         changes.push(`রুট: ${schedule.routeName} ➜ ${rt.name}`);
         schedule.routeId = rt.id;
@@ -3479,6 +3547,8 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
     driver?: string;
     upTrip?: Schedule;
     downTrip?: Schedule;
+    upCounterBreakdown: ReturnType<typeof buildScheduleCounterBreakdown>;
+    downCounterBreakdown: ReturnType<typeof buildScheduleCounterBreakdown>;
     upSeatCollection: number;
     upCargoCollection: number;
     upCollection: number;
@@ -3516,6 +3586,8 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
     if (upTrip || downTrip) {
       const upPartsCol = getScheduleCollectionBreakdown(upTrip, activeBookings);
       const downPartsCol = getScheduleCollectionBreakdown(downTrip, activeBookings);
+      const upCounterBreakdown = buildScheduleCounterBreakdown(upTrip, activeBookings);
+      const downCounterBreakdown = buildScheduleCounterBreakdown(downTrip, activeBookings);
       const upSeatCollection = upPartsCol.seatCollection;
       const upCargoCollection = upPartsCol.cargoCollection;
       const upCollection = upPartsCol.totalCollection;
@@ -3526,7 +3598,19 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
       const totalCargoCollection = upCargoCollection + downCargoCollection;
       const combinedCollection = totalSeatCollection + totalCargoCollection;
 
-      const existing = existingReconciliations.find((r) => r.vehicleId === veh.id);
+      const activeScheduleIds = new Set(allSchedules.map((s) => s.id));
+      const existing = existingReconciliations.find((r) => {
+        if ((upTrip && r.upTripId === upTrip.id) || (downTrip && r.downTripId === downTrip.id)) {
+          return true;
+        }
+        if (r.vehicleId !== veh.id) return false;
+        const hasUp = Boolean(r.upTripId);
+        const hasDown = Boolean(r.downTripId);
+        if (!hasUp && !hasDown) return true;
+        const upExists = hasUp && activeScheduleIds.has(r.upTripId!);
+        const downExists = hasDown && activeScheduleIds.has(r.downTripId!);
+        return upExists || downExists;
+      });
 
       let status: 'reconciled' | 'ready' | 'incomplete' = 'incomplete';
       if (existing) {
@@ -3573,6 +3657,8 @@ apiRouter.get('/reconciliations/candidates', authMiddleware, requireCompanyScope
         driver: upTrip?.driver || downTrip?.driver || veh.ownerName || 'আল আমিন',
         upTrip,
         downTrip,
+        upCounterBreakdown,
+        downCounterBreakdown,
         upSeatCollection,
         upCargoCollection,
         upCollection,
@@ -3739,10 +3825,9 @@ apiRouter.post(
 
     let createdCount = 0;
 
-    for (const veh of vehicles) {
-      // If already reconciled, skip
-      if (existingReconciliations.some((r) => r.vehicleId === veh.id)) continue;
+    const activeScheduleIds = new Set(allSchedules.map((s) => s.id));
 
+    for (const veh of vehicles) {
       const sameDayUpTrips = tripsOnDate.filter((s) => s.vehicleId === veh.id && s.direction === 'UP');
       const nightHoldUpTrips = allSchedules.filter(
         (s) =>
@@ -3755,6 +3840,19 @@ apiRouter.post(
       const upTrip = sameDayUpTrips[0] || nightHoldUpTrips[0];
       const downTrips = tripsOnDate.filter((s) => s.vehicleId === veh.id && s.direction === 'DOWN');
       const downTrip = downTrips[0];
+
+      // Skip only if these trips or an active non-orphaned reconciliation for this vehicle already exist
+      const alreadyReconciled = existingReconciliations.some((r) => {
+        if ((upTrip && r.upTripId === upTrip.id) || (downTrip && r.downTripId === downTrip.id)) {
+          return true;
+        }
+        if (r.vehicleId !== veh.id) return false;
+        const hasUp = Boolean(r.upTripId);
+        const hasDown = Boolean(r.downTripId);
+        if (!hasUp && !hasDown) return true;
+        return (hasUp && activeScheduleIds.has(r.upTripId!)) || (hasDown && activeScheduleIds.has(r.downTripId!));
+      });
+      if (alreadyReconciled) continue;
 
       // Reconcile if both UP and DOWN trips exist
       if (upTrip && downTrip) {
@@ -3956,6 +4054,83 @@ apiRouter.put(
   }
 );
 
+apiRouter.get('/waybill-presets', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const presets = db.getWaybillOfficePresets(companyId);
+  res.json({ success: true, presets });
+});
+
+apiRouter.put(
+  '/waybill-presets',
+  authMiddleware,
+  requireCompanyScope,
+  async (req: AuthenticatedRequest, res) => {
+    if (!isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({
+        error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) অফিস খাত প্রিসেট ও লক সেটিংস পরিবর্তন করতে পারবেন।',
+      });
+    }
+
+    const companyId = getRequestCompanyId(req)!;
+    const rawPresets = req.body?.presets;
+    if (!Array.isArray(rawPresets) || rawPresets.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি বৈধ অফিস/অতিরিক্ত খাত প্রদান করুন।' });
+    }
+
+    const sanitized: WaybillOfficePresetItem[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < rawPresets.length; i++) {
+      const item = rawPresets[i];
+      const title = String(item?.title || '').trim();
+      if (!title) {
+        return res.status(400).json({ error: 'সব প্রিসেট খাতের নাম সঠিকভাবে লিখুন।' });
+      }
+      if (title.length > 80) {
+        return res.status(400).json({ error: 'খাতের নাম ৮০ অক্ষরের মধ্যে রাখুন।' });
+      }
+      const amt = Number(item?.defaultAmount || 0);
+      if (!Number.isFinite(amt) || amt < 0) {
+        return res.status(400).json({ error: 'প্রিসেট খাতের অ্যামাউন্ট ঋণাত্মক হতে পারবে না।' });
+      }
+      const id = String(item?.id || `wb-preset-${Date.now()}-${i}`).trim().slice(0, 64);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      sanitized.push({
+        id,
+        side: item?.side === 'credit' ? 'credit' : 'debit',
+        title,
+        defaultAmount: Math.round(amt * 100) / 100,
+        isLocked: Boolean(item?.isLocked),
+        enabled: item?.enabled !== false,
+        order: i + 1,
+      });
+    }
+
+    if (sanitized.length === 0) {
+      return res.status(400).json({ error: 'কমপক্ষে একটি বৈধ অফিস/অতিরিক্ত খাত প্রদান করুন।' });
+    }
+
+    const previous = db.getWaybillOfficePresets(companyId);
+    const presets = db.updateWaybillOfficePresets(companyId, sanitized);
+
+    db.logAudit({
+      companyId,
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE_WAYBILL_PRESETS',
+      entityType: 'SYSTEM',
+      entityId: 'waybill_office_presets',
+      details: `ওয়েবিল ৩য় অংশের স্থায়ী খাত ও লক প্রিসেট তালিকা হালনাগাদ করা হয়েছে (${presets.filter((p) => p.enabled).length}টি সক্রিয়)।`,
+      previousValues: previous,
+      newValues: presets,
+    });
+
+    await db.flushToSql();
+    res.json({ success: true, presets });
+  }
+);
+
 apiRouter.put(
   '/trip-expenses',
   authMiddleware,
@@ -4035,11 +4210,19 @@ apiRouter.put(
     const customExpensesInput = Array.isArray(body.customExpenses) ? body.customExpenses : [];
     const upCustomExpensesInput = Array.isArray(body.upCustomExpenses) ? body.upCustomExpenses : undefined;
     const downCustomExpensesInput = Array.isArray(body.downCustomExpenses) ? body.downCustomExpenses : undefined;
+    const officeCreditItemsInput: WaybillCustomEntry[] | undefined = Array.isArray(body.officeCreditItems)
+      ? body.officeCreditItems
+      : undefined;
+    const officeDebitItemsInput: WaybillCustomEntry[] | undefined = Array.isArray(body.officeDebitItems)
+      ? body.officeDebitItems
+      : undefined;
 
     const customErr =
       validateCustomList(customExpensesInput, 'ট্রিপ') ||
       validateCustomList(upCustomExpensesInput, 'আপ ট্রিপ') ||
-      validateCustomList(downCustomExpensesInput, 'ডাউন ট্রিপ');
+      validateCustomList(downCustomExpensesInput, 'ডাউন ট্রিপ') ||
+      validateCustomList(officeCreditItemsInput, 'ওয়েবিল বাম পাশ (জমা)') ||
+      validateCustomList(officeDebitItemsInput, 'ওয়েবিল ডান পাশ (খরচ)');
     if (customErr) {
       return res.status(400).json({ error: customErr });
     }
@@ -4069,6 +4252,125 @@ apiRouter.put(
       return res.status(403).json({ error: 'নির্বাচিত সমন্বয় রেকর্ডটি আপনার কোম্পানির অন্তর্ভুক্ত নয়।' });
     }
 
+    const existingRecord = db.findMatchingTripExpenseRecord(companyId, {
+      id: body.id ? String(body.id) : undefined,
+      operationalDate,
+      vehicleId,
+      vehicleRegNo,
+      upTripId,
+      downTripId,
+      reconciliationId,
+    });
+
+    // Server-side Admin-Only Lock Enforcement:
+    // Non-Master-Admin managers cannot modify, delete, or unlock previously locked items or locked presets.
+    if (!isWaybillMasterAdmin(req.user)) {
+      const lockErrorMsg =
+        'লকড করা খাতের অ্যামাউন্ট বা তালা শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) পরিবর্তন বা আনলক করতে পারবেন।';
+
+      if (existingRecord) {
+        const prevLockedUp = Array.isArray(existingRecord.lockedUpKeys) ? existingRecord.lockedUpKeys : [];
+        if (prevLockedUp.length > 0) {
+          const nextLockedUp = new Set(
+            Array.isArray(body.lockedUpKeys)
+              ? body.lockedUpKeys.map((k: unknown) => String(k || '').trim())
+              : prevLockedUp
+          );
+          for (const key of prevLockedUp) {
+            if (!nextLockedUp.has(key)) {
+              return res.status(403).json({ error: lockErrorMsg });
+            }
+            if (body.upExpenses !== undefined) {
+              const prevAmt = Math.round((Number(existingRecord.upExpenses?.[key]) || 0) * 100) / 100;
+              const nextAmt = Math.round((Number(body.upExpenses?.[key]) || 0) * 100) / 100;
+              if (prevAmt !== nextAmt) {
+                return res.status(403).json({ error: lockErrorMsg });
+              }
+            }
+          }
+        }
+
+        const prevLockedDown = Array.isArray(existingRecord.lockedDownKeys)
+          ? existingRecord.lockedDownKeys
+          : [];
+        if (prevLockedDown.length > 0) {
+          const nextLockedDown = new Set(
+            Array.isArray(body.lockedDownKeys)
+              ? body.lockedDownKeys.map((k: unknown) => String(k || '').trim())
+              : prevLockedDown
+          );
+          for (const key of prevLockedDown) {
+            if (!nextLockedDown.has(key)) {
+              return res.status(403).json({ error: lockErrorMsg });
+            }
+            if (body.downExpenses !== undefined) {
+              const prevAmt = Math.round((Number(existingRecord.downExpenses?.[key]) || 0) * 100) / 100;
+              const nextAmt = Math.round((Number(body.downExpenses?.[key]) || 0) * 100) / 100;
+              if (prevAmt !== nextAmt) {
+                return res.status(403).json({ error: lockErrorMsg });
+              }
+            }
+          }
+        }
+
+        const verifyLockedArray = (
+          prevArr?: Array<{ id?: string; title?: string; amount?: number; isLocked?: boolean }>,
+          nextArr?: Array<{ id?: string; title?: string; amount?: number; isLocked?: boolean }>
+        ) => {
+          if (!Array.isArray(prevArr) || nextArr === undefined) return true;
+          const lockedPrev = prevArr.filter((x) => x?.isLocked);
+          for (const p of lockedPrev) {
+            const match = nextArr.find((n) => n?.id === p.id);
+            if (!match || !match.isLocked) return false;
+            if (String(match.title || '').trim() !== String(p.title || '').trim()) return false;
+            const pAmt = Math.round((Number(p.amount) || 0) * 100) / 100;
+            const nAmt = Math.round((Number(match.amount) || 0) * 100) / 100;
+            if (pAmt !== nAmt) return false;
+          }
+          return true;
+        };
+
+        if (
+          !verifyLockedArray(existingRecord.upCustomExpenses, upCustomExpensesInput) ||
+          !verifyLockedArray(existingRecord.downCustomExpenses, downCustomExpensesInput) ||
+          !verifyLockedArray(existingRecord.officeCreditItems, officeCreditItemsInput) ||
+          !verifyLockedArray(existingRecord.officeDebitItems, officeDebitItemsInput)
+        ) {
+          return res.status(403).json({ error: lockErrorMsg });
+        }
+      }
+
+      // Also enforce locked company presets for any newly initialized / submitted preset entries
+      const companyPresets = db.getWaybillOfficePresets(companyId).filter((p) => p.enabled && p.isLocked);
+      const checkPresetsSide = (
+        side: 'credit' | 'debit',
+        incoming?: WaybillCustomEntry[],
+        existing?: WaybillCustomEntry[]
+      ) => {
+        if (!incoming) return true;
+        for (const preset of companyPresets.filter((p) => p.side === side)) {
+          const prevItem = existing?.find((e) => e.presetId === preset.id || e.title === preset.title);
+          if (prevItem && !prevItem.isLocked) {
+            // Explicitly unlocked earlier by Master Admin
+            continue;
+          }
+          const incItem = incoming.find((e) => e.presetId === preset.id || e.title === preset.title);
+          if (!incItem || !incItem.isLocked) return false;
+          if (Math.round((Number(incItem.amount) || 0) * 100) / 100 !== preset.defaultAmount) {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      if (
+        !checkPresetsSide('credit', officeCreditItemsInput, existingRecord?.officeCreditItems) ||
+        !checkPresetsSide('debit', officeDebitItemsInput, existingRecord?.officeDebitItems)
+      ) {
+        return res.status(403).json({ error: lockErrorMsg });
+      }
+    }
+
     const { record, previous } = db.upsertTripExpense(
       companyId,
       {
@@ -4084,6 +4386,11 @@ apiRouter.put(
         downExpenses: body.downExpenses,
         upCustomExpenses: upCustomExpensesInput,
         downCustomExpenses: downCustomExpensesInput,
+        lockedUpKeys: Array.isArray(body.lockedUpKeys) ? body.lockedUpKeys : undefined,
+        lockedDownKeys: Array.isArray(body.lockedDownKeys) ? body.lockedDownKeys : undefined,
+        officeCreditItems: officeCreditItemsInput,
+        officeDebitItems: officeDebitItemsInput,
+        waybillSummary: body.waybillSummary,
         tollExpense: body.tollExpense,
         driverAllowance: body.driverAllowance,
         supervisorAllowance: body.supervisorAllowance,
@@ -4104,7 +4411,7 @@ apiRouter.put(
       entityType: 'TRIP_EXPENSE',
       entityId: record.id,
       tripIdAffected: upTripId || downTripId,
-      details: `গাড়ি "${record.vehicleRegNo}" (${operationalDate}) এর ট্রিপ খরচ সংরক্ষণ করা হয়েছে। আপ: ৳${record.upTotalExpense ?? 0}, ডাউন: ৳${record.downTotalExpense ?? 0}, মোট: ৳${record.totalOperationalExpense}`,
+      details: `গাড়ি "${record.vehicleRegNo}" (${operationalDate}) এর ট্রিপ খরচ/ওয়েবিল সংরক্ষণ করা হয়েছে। আপ: ৳${record.upTotalExpense ?? 0}, ডাউন: ৳${record.downTotalExpense ?? 0}, মোট: ৳${record.totalOperationalExpense}`,
       previousValues: previous,
       newValues: record,
     });
@@ -4126,6 +4433,21 @@ apiRouter.delete(
     }
     try {
       const companyId = getRequestCompanyId(req)!;
+      const target = db.getTripExpenses(companyId).find((e) => e.id === req.params.id);
+      if (target && !isWaybillMasterAdmin(req.user)) {
+        const hasAnyLocks =
+          (target.lockedUpKeys?.length || 0) > 0 ||
+          (target.lockedDownKeys?.length || 0) > 0 ||
+          Boolean(target.upCustomExpenses?.some((i) => i.isLocked)) ||
+          Boolean(target.downCustomExpenses?.some((i) => i.isLocked)) ||
+          Boolean(target.officeCreditItems?.some((i) => i.isLocked)) ||
+          Boolean(target.officeDebitItems?.some((i) => i.isLocked));
+        if (hasAnyLocks) {
+          return res.status(403).json({
+            error: 'লকড করা খাত থাকায় এই রেকর্ডটি শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) মুছতে পারবেন।',
+          });
+        }
+      }
       const deleted = db.deleteTripExpense(companyId, req.params.id);
       db.logAudit({
         companyId,
@@ -5447,9 +5769,10 @@ apiRouter.post(
   '/sync/cleanup-orphans',
   authMiddleware,
   requireRole(['system_developer']),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const { removedCount } = db.purgeOrphanedCompanyRecords(true);
+      await db.flushToSql();
       res.json({
         success: true,
         removedCount,

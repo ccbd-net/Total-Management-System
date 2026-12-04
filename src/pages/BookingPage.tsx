@@ -154,15 +154,23 @@ export const BookingPage: React.FC<{
         api.getReconciliations(date).catch(() => ({ reconciliations: [] })),
       ]);
       const reconciliations = reconRes?.reconciliations || [];
+      const activeScheduleIds = new Set((res.schedules || []).map((s) => s.id));
       const reconciledTripIds = new Set<string>();
-      const reconciledVehicleIds = new Set<string>();
-      const reconciledVehicleRegs = new Set<string>();
+      const legacyReconciledVehicleIds = new Set<string>();
+      const legacyReconciledVehicleRegs = new Set<string>();
       reconciliations.forEach((r) => {
         if (r.upTripId) reconciledTripIds.add(r.upTripId);
         if (r.downTripId) reconciledTripIds.add(r.downTripId);
-        if (r.vehicleId) reconciledVehicleIds.add(r.vehicleId);
-        if (r.vehicleRegNo && r.vehicleRegNo.trim() !== 'অনির্ধারিত') {
-          reconciledVehicleRegs.add(r.vehicleRegNo.trim().toUpperCase());
+        // Only apply vehicle-level lock if the reconciliation actually matches an active trip OR has no trip IDs at all
+        const matchesActiveTrip =
+          (r.upTripId && activeScheduleIds.has(r.upTripId)) ||
+          (r.downTripId && activeScheduleIds.has(r.downTripId));
+        const hasNoTripRef = !r.upTripId && !r.downTripId;
+        if (matchesActiveTrip || hasNoTripRef) {
+          if (r.vehicleId) legacyReconciledVehicleIds.add(r.vehicleId);
+          if (r.vehicleRegNo && r.vehicleRegNo.trim() !== 'অনির্ধারিত') {
+            legacyReconciledVehicleRegs.add(r.vehicleRegNo.trim().toUpperCase());
+          }
         }
       });
 
@@ -170,11 +178,11 @@ export const BookingPage: React.FC<{
         if (s.date !== date || s.direction !== direction || s.status === 'cancelled') return false;
         if (s.reconciled) return false;
         if (reconciledTripIds.has(s.id)) return false;
-        if (s.vehicleId && reconciledVehicleIds.has(s.vehicleId)) return false;
+        if (s.vehicleId && legacyReconciledVehicleIds.has(s.vehicleId)) return false;
         if (
           s.vehicleRegNo &&
           s.vehicleRegNo.trim() !== 'অনির্ধারিত' &&
-          reconciledVehicleRegs.has(s.vehicleRegNo.trim().toUpperCase())
+          legacyReconciledVehicleRegs.has(s.vehicleRegNo.trim().toUpperCase())
         ) {
           return false;
         }

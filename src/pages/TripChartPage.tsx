@@ -370,15 +370,16 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       }
     }
 
-    // Pass 2: Fallback by (departureTime + routeId)
+    // Pass 2: Fallback by (departureTime + routeId, ignoring deleted/missing routeIds)
     for (const sec of sections) {
       for (const row of sec.rows || []) {
         if (map.has(row.id)) continue;
-        const effRouteId = row.routeId || sec.defaultRouteId || upRoutes[0]?.id || '';
+        const rawEffRouteId = row.routeId || sec.defaultRouteId || upRoutes[0]?.id || '';
+        const effRouteExists = rawEffRouteId ? upRoutes.some((r) => r.id === rawEffRouteId) : false;
         const match = existingSchedules.find((s) => {
           if (consumedScheduleIds.has(s.id)) return false;
           if (s.departureTime.trim() !== row.departureTime.trim()) return false;
-          if (effRouteId && s.routeId !== effRouteId) return false;
+          if (effRouteExists && s.routeId !== rawEffRouteId) return false;
           return true;
         });
         if (match) {

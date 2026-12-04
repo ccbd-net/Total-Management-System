@@ -80,7 +80,11 @@ interface UnifiedTripRow {
   grandTotal: number;
 }
 
-export const TripExpensesPage: React.FC = () => {
+interface TripExpensesPageProps {
+  onOpenWaybillReport?: (date: string, vehicleRegNo?: string) => void;
+}
+
+export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybillReport }) => {
   const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin } = useAuth();
   const canEdit = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin));
 
@@ -642,6 +646,17 @@ export const TripExpensesPage: React.FC = () => {
                 className="bg-transparent outline-none cursor-pointer text-[11px]"
               />
             </div>
+
+            {onOpenWaybillReport && (
+              <button
+                type="button"
+                onClick={() => onOpenWaybillReport(date, selectedVehicleRegNo || undefined)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white text-[#1e3a8a] hover:bg-slate-100 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                <span>ওয়েবিল (৩-অংশ)</span>
+              </button>
+            )}
 
             {canEdit && (
               <button

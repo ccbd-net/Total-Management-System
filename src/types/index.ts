@@ -317,6 +317,18 @@ export interface TripExpenseCategoryConfig {
   order: number;
 }
 
+export type WaybillSide = 'credit' | 'debit';
+
+export interface WaybillOfficePresetItem {
+  id: string;
+  side: WaybillSide;
+  title: string;
+  defaultAmount: number;
+  isLocked: boolean;
+  enabled: boolean;
+  order: number;
+}
+
 export interface SystemSettings {
   companyName: string;
   subTitle: string;
@@ -328,6 +340,7 @@ export interface SystemSettings {
   brandAssetVersion?: number;
   brandLogoUpdatedAt?: string;
   tripExpenseCategories?: TripExpenseCategoryConfig[];
+  waybillOfficePresets?: WaybillOfficePresetItem[];
 }
 
 export interface AnalyticsVehicleRow {
@@ -532,6 +545,40 @@ export interface TripCustomExpenseItem {
   id: string;
   title: string;
   amount: number;
+  isLocked?: boolean;
+}
+
+export interface WaybillCustomEntry {
+  id: string;
+  side: WaybillSide;
+  title: string;
+  amount: number;
+  isLocked?: boolean;
+  presetId?: string;
+}
+
+export type WaybillFinalDirection = 'OFFICE_PAY' | 'SUPERVISOR_DEPOSIT' | 'SETTLED';
+
+export interface WaybillSettlementSummary {
+  upCollection: number;
+  upTripExpense: number;
+  fuelPaidExpense: number;
+  upNetResult: number;
+  downCollection: number;
+  downTripExpense: number;
+  vehicleRentTotal: number;
+  downNetResult: number;
+  autoUpCredit: number;
+  autoUpDebit: number;
+  autoDownCredit: number;
+  autoDownDebit: number;
+  autoVehicleRentCredit: number;
+  extraCreditTotal: number;
+  extraDebitTotal: number;
+  finalCreditTotal: number;
+  finalDebitTotal: number;
+  finalNetAmount: number;
+  finalDirection: WaybillFinalDirection;
 }
 
 export type TripExpenseSplitValues = Record<string, number>;
@@ -552,6 +599,11 @@ export interface TripExpenseRecord {
   downCustomExpenses?: TripCustomExpenseItem[];
   upTotalExpense?: number;
   downTotalExpense?: number;
+  lockedUpKeys?: string[];
+  lockedDownKeys?: string[];
+  officeCreditItems?: WaybillCustomEntry[];
+  officeDebitItems?: WaybillCustomEntry[];
+  waybillSummary?: WaybillSettlementSummary;
   tollExpense: number;
   driverAllowance: number;
   supervisorAllowance: number;

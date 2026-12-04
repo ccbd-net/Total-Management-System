@@ -38,6 +38,8 @@ export const RoutesPage: React.FC = () => {
 
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
+  const [deleteTargetRoute, setDeleteTargetRoute] = useState<RouteItem | null>(null);
+  const [deletingRoute, setDeletingRoute] = useState<boolean>(false);
 
   const fetchRoutes = async () => {
     setLoading(true);
@@ -135,17 +137,25 @@ export const RoutesPage: React.FC = () => {
     }
   };
 
-  const handleDelete = async (r: RouteItem) => {
-    if (!window.confirm(`আপনি কি নিশ্চিতভাবে "${r.name}" রুটটি মুছে ফেলতে চান?`)) {
-      return;
-    }
+  const handleDelete = (r: RouteItem) => {
+    setDeleteTargetRoute(r);
+    setErrorMsg('');
+  };
 
+  const handleConfirmDeleteRoute = async () => {
+    if (!deleteTargetRoute) return;
+    setDeletingRoute(true);
+    setErrorMsg('');
     try {
-      await api.deleteRoute(r.id);
-      setSuccessMsg(`রুট "${r.name}" সফলভাবে মুছে ফেলা হয়েছে!`);
+      await api.deleteRoute(deleteTargetRoute.id);
+      setSuccessMsg(`রুট "${deleteTargetRoute.name}" সফলভাবে মুছে ফেলা হয়েছে!`);
+      setDeleteTargetRoute(null);
       await fetchRoutes();
     } catch (err: any) {
       setErrorMsg(err.message || 'রুট মোছা ব্যর্থ হয়েছে।');
+      setDeleteTargetRoute(null);
+    } finally {
+      setDeletingRoute(false);
     }
   };
 
@@ -554,6 +564,53 @@ export const RoutesPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* In-App Delete Route Confirmation Modal */}
+      {deleteTargetRoute && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 bg-[#be123c] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-200" />
+                <h3 className="text-sm font-black text-white">রুট মুছে ফেলার নিশ্চিতকরণ</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !deletingRoute && setDeleteTargetRoute(null)}
+                className="p-1 text-rose-100 hover:text-white rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-2.5 text-slate-900">
+              <p className="text-xs font-bold text-slate-800">
+                আপনি কি নিশ্চিতভাবে <span className="text-[#be123c]">"{deleteTargetRoute.name}"</span> রুটটি মুছে ফেলতে চান?
+              </p>
+              <p className="text-[11px] text-slate-600">
+                রুট মুছে ফেললেও এই রুটে পূর্বে তৈরি করা ট্রিপ বা বুকিং অক্ষত থাকবে এবং স্বাভাবিক নিয়মে দেখা ও পরিচালনা করা যাবে।
+              </p>
+            </div>
+            <div className="px-4 py-3 bg-[#f8fafc] border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingRoute}
+                onClick={() => setDeleteTargetRoute(null)}
+                className="px-4 py-2 min-h-[40px] bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={deletingRoute}
+                onClick={handleConfirmDeleteRoute}
+                className="px-4 py-2 min-h-[40px] bg-[#be123c] hover:bg-[#9f1239] text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingRoute ? 'মুছে ফেলা হচ্ছে...' : 'রুট মুছে ফেলুন'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -5,6 +5,9 @@ import type {
   TripExpenseSplitValues,
   TripCustomExpenseItem,
   Reconciliation,
+  WaybillOfficePresetItem,
+  WaybillCustomEntry,
+  WaybillSettlementSummary,
 } from '../types/index.ts';
 import { normalizeRegNo } from './whatsapp.ts';
 
@@ -301,5 +304,167 @@ export function evaluateTripCompleteness(params: {
     isComplete: percent === 100,
     steps,
     missingLabels,
+  };
+}
+
+export const DEFAULT_WAYBILL_OFFICE_PRESETS: WaybillOfficePresetItem[] = [
+  {
+    id: 'wb-preset-bank',
+    side: 'debit',
+    title: 'ব্যাংক জমা',
+    defaultAmount: 0,
+    isLocked: false,
+    enabled: true,
+    order: 1,
+  },
+  {
+    id: 'wb-preset-gulistan',
+    side: 'debit',
+    title: 'গুলিস্থান',
+    defaultAmount: 0,
+    isLocked: false,
+    enabled: true,
+    order: 2,
+  },
+  {
+    id: 'wb-preset-kadamtali',
+    side: 'debit',
+    title: 'কদমতলী',
+    defaultAmount: 0,
+    isLocked: false,
+    enabled: true,
+    order: 3,
+  },
+  {
+    id: 'wb-preset-jatrabari',
+    side: 'debit',
+    title: 'যাত্রাবাড়ী',
+    defaultAmount: 0,
+    isLocked: false,
+    enabled: true,
+    order: 4,
+  },
+];
+
+function roundMoney2(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.round(n * 100) / 100;
+}
+
+export function normalizeWaybillOfficePresets(
+  raw?: WaybillOfficePresetItem[] | null
+): WaybillOfficePresetItem[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_WAYBILL_OFFICE_PRESETS.map((p) => ({ ...p }));
+  }
+
+  const seen = new Set<string>();
+  const cleaned: WaybillOfficePresetItem[] = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || `wb-preset-${i + 1}`).trim();
+    const title = String(item.title || '').trim();
+    if (!id || !title || seen.has(id)) continue;
+    seen.add(id);
+
+    const side = item.side === 'credit' ? 'credit' : 'debit';
+    const rawAmt = Number(item.defaultAmount);
+    const defaultAmount = Number.isFinite(rawAmt) && rawAmt >= 0 ? roundMoney2(rawAmt) : 0;
+
+    cleaned.push({
+      id,
+      side,
+      title,
+      defaultAmount,
+      isLocked: Boolean(item.isLocked),
+      enabled: item.enabled !== false,
+      order: Number.isFinite(Number(item.order)) ? Number(item.order) : i + 1,
+    });
+  }
+
+  if (cleaned.length === 0) {
+    return DEFAULT_WAYBILL_OFFICE_PRESETS.map((p) => ({ ...p }));
+  }
+
+  return cleaned
+    .sort((a, b) => a.order - b.order)
+    .map((item, idx) => ({ ...item, order: idx + 1 }));
+}
+
+export function computeWaybillSettlement(params: {
+  upCollection: number;
+  upTripExpense: number;
+  fuelPaidExpense: number;
+  downCollection: number;
+  downTripExpense: number;
+  vehicleRentTotal: number;
+  officeCreditItems?: WaybillCustomEntry[] | null;
+  officeDebitItems?: WaybillCustomEntry[] | null;
+}): WaybillSettlementSummary {
+  const upCollection = roundMoney2(Math.max(0, Number(params.upCollection) || 0));
+  const upTripExpense = roundMoney2(Math.max(0, Number(params.upTripExpense) || 0));
+  const fuelPaidExpense = roundMoney2(Math.max(0, Number(params.fuelPaidExpense) || 0));
+  const downCollection = roundMoney2(Math.max(0, Number(params.downCollection) || 0));
+  const downTripExpense = roundMoney2(Math.max(0, Number(params.downTripExpense) || 0));
+  const vehicleRentTotal = roundMoney2(Math.max(0, Number(params.vehicleRentTotal) || 0));
+
+  // Part 1: Up Trip Result = Up Collection - (Up Expense + Fuel Paid)
+  const upNetResult = roundMoney2(upCollection - (upTripExpense + fuelPaidExpense));
+  const autoUpCredit = upNetResult >= 0 ? upNetResult : 0;
+  const autoUpDebit = upNetResult < 0 ? roundMoney2(Math.abs(upNetResult)) : 0;
+
+  // Part 2: Down Trip Result = Down Collection - (Down Expense + Vehicle Rent (UP+DOWN))
+  const downNetResult = roundMoney2(downCollection - (downTripExpense + vehicleRentTotal));
+  const autoDownCredit = downNetResult >= 0 ? downNetResult : 0;
+  const autoDownDebit = downNetResult < 0 ? roundMoney2(Math.abs(downNetResult)) : 0;
+
+  // Part 3: Left (Credit) & Right (Debit)
+  const autoVehicleRentCredit = vehicleRentTotal;
+
+  const extraCreditTotal = roundMoney2(
+    (Array.isArray(params.officeCreditItems) ? params.officeCreditItems : []).reduce(
+      (sum, item) => sum + Math.max(0, Number(item?.amount) || 0),
+      0
+    )
+  );
+  const extraDebitTotal = roundMoney2(
+    (Array.isArray(params.officeDebitItems) ? params.officeDebitItems : []).reduce(
+      (sum, item) => sum + Math.max(0, Number(item?.amount) || 0),
+      0
+    )
+  );
+
+  const finalCreditTotal = roundMoney2(
+    autoUpCredit + autoDownCredit + autoVehicleRentCredit + extraCreditTotal
+  );
+  const finalDebitTotal = roundMoney2(autoUpDebit + autoDownDebit + extraDebitTotal);
+
+  const diff = roundMoney2(finalCreditTotal - finalDebitTotal);
+  const finalNetAmount = roundMoney2(Math.abs(diff));
+  const finalDirection =
+    diff < 0 ? 'OFFICE_PAY' : diff > 0 ? 'SUPERVISOR_DEPOSIT' : 'SETTLED';
+
+  return {
+    upCollection,
+    upTripExpense,
+    fuelPaidExpense,
+    upNetResult,
+    downCollection,
+    downTripExpense,
+    vehicleRentTotal,
+    downNetResult,
+    autoUpCredit,
+    autoUpDebit,
+    autoDownCredit,
+    autoDownDebit,
+    autoVehicleRentCredit,
+    extraCreditTotal,
+    extraDebitTotal,
+    finalCreditTotal,
+    finalDebitTotal,
+    finalNetAmount,
+    finalDirection,
   };
 }
