@@ -4006,6 +4006,7 @@ apiRouter.put(
       return res.status(400).json({ error: 'কমপক্ষে একটি বৈধ খরচ খাত প্রদান করুন।' });
     }
 
+    const previous = db.getTripExpenseCategories(companyId);
     const sanitized: TripExpenseCategoryConfig[] = [];
     const seen = new Set<string>();
     for (let i = 0; i < rawCats.length; i++) {
@@ -4020,10 +4021,21 @@ apiRouter.put(
       const id = String(item?.id || `expcat-${Date.now()}-${i}`).trim().slice(0, 64);
       if (!id || seen.has(id)) continue;
       seen.add(id);
+
+      const upAmt = Number(item?.defaultUpAmount || 0);
+      const downAmt = Number(item?.defaultDownAmount || 0);
+      if (!Number.isFinite(upAmt) || upAmt < 0 || !Number.isFinite(downAmt) || downAmt < 0) {
+        return res.status(400).json({ error: 'খরচ খাতের এমাউন্ট ঋণাত্মক হতে পারবে না।' });
+      }
+
       sanitized.push({
         id,
         label,
         legacyKey: item?.legacyKey,
+        defaultUpAmount: Math.round(upAmt * 100) / 100,
+        defaultDownAmount: Math.round(downAmt * 100) / 100,
+        isUpLocked: Boolean(item?.isUpLocked),
+        isDownLocked: Boolean(item?.isDownLocked),
         enabled: item?.enabled !== false,
         order: i + 1,
       });
@@ -4033,7 +4045,42 @@ apiRouter.put(
       return res.status(400).json({ error: 'কমপক্ষে একটি বৈধ খরচ খাত প্রদান করুন।' });
     }
 
-    const previous = db.getTripExpenseCategories(companyId);
+    if (!isWaybillMasterAdmin(req.user)) {
+      const prevMap = new Map(previous.map((c) => [c.id, c]));
+      for (const prevCat of previous) {
+        const isPrevLocked = Boolean(prevCat.isUpLocked || prevCat.isDownLocked);
+        const nextCat = sanitized.find((c) => c.id === prevCat.id);
+        if (isPrevLocked) {
+          if (
+            !nextCat ||
+            nextCat.label !== prevCat.label ||
+            nextCat.enabled !== prevCat.enabled ||
+            Boolean(nextCat.isUpLocked) !== Boolean(prevCat.isUpLocked) ||
+            Boolean(nextCat.isDownLocked) !== Boolean(prevCat.isDownLocked) ||
+            (prevCat.isUpLocked && (nextCat.defaultUpAmount || 0) !== (prevCat.defaultUpAmount || 0)) ||
+            (prevCat.isDownLocked && (nextCat.defaultDownAmount || 0) !== (prevCat.defaultDownAmount || 0))
+          ) {
+            return res.status(403).json({
+              error:
+                'লকড করা ফ্যাক্টরি খরচ খাত বা এমাউন্ট শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) পরিবর্তন বা আনলক করতে পারবেন।',
+            });
+          }
+        }
+      }
+      for (const nextCat of sanitized) {
+        const prevCat = prevMap.get(nextCat.id);
+        if (
+          (nextCat.isUpLocked && !prevCat?.isUpLocked) ||
+          (nextCat.isDownLocked && !prevCat?.isDownLocked)
+        ) {
+          return res.status(403).json({
+            error:
+              'ফ্যাক্টরি খরচ খাত লক করার অনুমতি শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) এর রয়েছে।',
+          });
+        }
+      }
+    }
+
     const categories = db.updateTripExpenseCategories(companyId, sanitized);
 
     db.logAudit({
@@ -4044,7 +4091,7 @@ apiRouter.put(
       actionType: 'UPDATE_TRIP_EXPENSE_CATEGORIES',
       entityType: 'SYSTEM',
       entityId: 'trip_expense_categories',
-      details: `ট্রিপ খরচের বিল্ট-ইন খাত তালিকা হালনাগাদ করা হয়েছে (${categories.filter((c) => c.enabled).length}টি সক্রিয়)।`,
+      details: `খরচ ডাটা ফ্যাক্টরির খাত ও লক তালিকা হালনাগাদ করা হয়েছে (${categories.filter((c) => c.enabled).length}টি সক্রিয়)।`,
       previousValues: previous,
       newValues: categories,
     });
@@ -4369,6 +4416,49 @@ apiRouter.put(
       ) {
         return res.status(403).json({ error: lockErrorMsg });
       }
+
+      // Enforce factory category locks on brand-new records
+      if (!existingRecord) {
+        const factoryCats = db.getTripExpenseCategories(companyId).filter((c) => c.enabled);
+        for (const cat of factoryCats) {
+          if (cat.isUpLocked && body.upExpenses !== undefined) {
+            const expectedUp = Math.round((Number(cat.defaultUpAmount) || 0) * 100) / 100;
+            const submittedUp = Math.round((Number(body.upExpenses?.[cat.id]) || 0) * 100) / 100;
+            if (submittedUp !== expectedUp) {
+              return res.status(403).json({ error: lockErrorMsg });
+            }
+          }
+          if (cat.isDownLocked && body.downExpenses !== undefined) {
+            const expectedDown = Math.round((Number(cat.defaultDownAmount) || 0) * 100) / 100;
+            const submittedDown = Math.round((Number(body.downExpenses?.[cat.id]) || 0) * 100) / 100;
+            if (submittedDown !== expectedDown) {
+              return res.status(403).json({ error: lockErrorMsg });
+            }
+          }
+        }
+      }
+    }
+
+    // Automatically attach factory locked category keys on new records if not overridden by Master Admin
+    let finalLockedUpKeys: string[] | undefined = Array.isArray(body.lockedUpKeys)
+      ? body.lockedUpKeys
+      : undefined;
+    let finalLockedDownKeys: string[] | undefined = Array.isArray(body.lockedDownKeys)
+      ? body.lockedDownKeys
+      : undefined;
+
+    if (!existingRecord && !isWaybillMasterAdmin(req.user)) {
+      const factoryCats = db.getTripExpenseCategories(companyId).filter((c) => c.enabled);
+      const factoryLockedUp = factoryCats.filter((c) => c.isUpLocked).map((c) => c.id);
+      const factoryLockedDown = factoryCats.filter((c) => c.isDownLocked).map((c) => c.id);
+      if (factoryLockedUp.length > 0) {
+        finalLockedUpKeys = Array.from(new Set([...(finalLockedUpKeys || []), ...factoryLockedUp]));
+      }
+      if (factoryLockedDown.length > 0) {
+        finalLockedDownKeys = Array.from(
+          new Set([...(finalLockedDownKeys || []), ...factoryLockedDown])
+        );
+      }
     }
 
     const { record, previous } = db.upsertTripExpense(
@@ -4386,8 +4476,8 @@ apiRouter.put(
         downExpenses: body.downExpenses,
         upCustomExpenses: upCustomExpensesInput,
         downCustomExpenses: downCustomExpensesInput,
-        lockedUpKeys: Array.isArray(body.lockedUpKeys) ? body.lockedUpKeys : undefined,
-        lockedDownKeys: Array.isArray(body.lockedDownKeys) ? body.lockedDownKeys : undefined,
+        lockedUpKeys: finalLockedUpKeys,
+        lockedDownKeys: finalLockedDownKeys,
         officeCreditItems: officeCreditItemsInput,
         officeDebitItems: officeDebitItemsInput,
         waybillSummary: body.waybillSummary,

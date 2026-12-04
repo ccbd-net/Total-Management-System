@@ -36,8 +36,8 @@ const TAB_TITLES: Record<NavTab, string> = {
   trip_chart: 'ডিজিটাল আপ ট্রিপ চার্ট',
   schedule_maker: 'শিডিউল মেকার',
   reconciliation: 'ট্রিপ হিসাব সমন্বয়',
-  trip_expenses: 'ট্রিপ খরচ এন্ট্রি ও খাত ব্যবস্থাপনা',
-  waybill_report: '৩-অংশ ওয়েবিল রিপোর্ট (অফিস ও অতিরিক্ত হিসাব)',
+  trip_expenses: 'খরচ ডাটা ফ্যাক্টরী ও খরচের ডাটাবেজ',
+  waybill_report: '৩-অংশ ওয়েবিল রিপোর্ট (সরাসরি খরচ ও অফিস হিসাব)',
   fuel_management: 'জ্বালানি ব্যবস্থাপনা ও ডিজেল লগ',
   counters: 'কাউন্টার ব্যবস্থাপনা',
   vehicles: 'শেয়ার হোল্ডার ও গাড়ি ব্যবস্থাপনা',
@@ -266,6 +266,7 @@ function MainLayout() {
           <WaybillReportPage
             initialDate={waybillTarget.date}
             initialVehicleRegNo={waybillTarget.vehicleRegNo}
+            onOpenExpenseFactory={() => setCurrentTab('trip_expenses')}
           />
         );
       case 'fuel_management':

@@ -1586,9 +1586,12 @@ export const api = {
         ? vault.tripExpenses[activeCompanyId]
         : [];
       if (cached.length > 0) {
-        const filtered = params?.date
-          ? cached.filter((e) => e.operationalDate === params.date)
-          : cached;
+        const filtered = cached.filter((e) => {
+          if (params?.date) return e.operationalDate === params.date;
+          if (params?.startDate && e.operationalDate < params.startDate) return false;
+          if (params?.endDate && e.operationalDate > params.endDate) return false;
+          return true;
+        });
         return { success: true, expenses: filtered };
       }
       throw err;

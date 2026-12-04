@@ -3,49 +3,42 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
 import type {
   Vehicle,
-  Supervisor,
   TripExpenseRecord,
   TripExpenseCategoryConfig,
-  TripExpenseSplitValues,
-  TripCustomExpenseItem,
+  WaybillOfficePresetItem,
+  WaybillSide,
 } from '../types/index.ts';
 import {
   formatTaka,
   toBengaliDigits,
   getTodayDhakaDate,
   formatBengaliDate,
-  formatTime12Hour,
 } from '../utils/formatters.ts';
 import {
   DEFAULT_TRIP_EXPENSE_CATEGORIES,
+  DEFAULT_WAYBILL_OFFICE_PRESETS,
   normalizeTripExpenseCategories,
+  normalizeWaybillOfficePresets,
   hasSplitExpenseData,
   computeTripExpenseUpTotal,
   computeTripExpenseDownTotal,
   computeTripExpenseTotal,
-  findMatchingTripExpense,
 } from '../utils/tripCompleteness.ts';
-import {
-  compareVehicleRegNo,
-  sortVehiclesAscending,
-  sortSupervisorsBengali,
-} from '../utils/sortUtils.ts';
+import { compareVehicleRegNo, sortVehiclesAscending } from '../utils/sortUtils.ts';
 import { normalizeRegNo } from '../utils/whatsapp.ts';
-import { combineRouteNames, downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
+import { downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
 import { DateInput } from '../components/DateInput.tsx';
-import { ExpenseCategoryManagerModal } from '../components/ExpenseCategoryManagerModal.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import {
-  Receipt,
-  Calendar,
-  RefreshCw,
+  Database,
+  Factory,
   SlidersHorizontal,
-  ArrowUpCircle,
-  ArrowDownCircle,
-  Bus,
-  User,
+  Lock,
+  Unlock,
   Plus,
   Trash2,
+  ArrowUp,
+  ArrowDown,
   Save,
   RotateCcw,
   CheckCircle2,
@@ -53,8 +46,14 @@ import {
   Printer,
   Download,
   FileSpreadsheet,
-  Edit3,
+  RefreshCw,
+  Search,
+  ExternalLink,
+  Copy,
+  Bus,
 } from 'lucide-react';
+
+type FactoryTab = 'category_factory' | 'office_factory' | 'expense_database';
 
 function parseMoneyInput(raw: string): number {
   const ascii = String(raw || '')
@@ -65,19 +64,11 @@ function parseMoneyInput(raw: string): number {
   return Math.round(n * 100) / 100;
 }
 
-interface UnifiedTripRow {
-  key: string;
-  vehicleId?: string;
-  vehicleRegNo: string;
-  upTrip?: any;
-  downTrip?: any;
-  routeLabel: string;
-  supervisor: string;
-  reconciliationId?: string;
-  expense?: TripExpenseRecord;
-  upTotal: number;
-  downTotal: number;
-  grandTotal: number;
+function getDateDaysAgo(days: number): string {
+  const today = getTodayDhakaDate();
+  const dt = new Date(`${today}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - days);
+  return dt.toISOString().slice(0, 10);
 }
 
 interface TripExpensesPageProps {
@@ -85,39 +76,51 @@ interface TripExpensesPageProps {
 }
 
 export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybillReport }) => {
-  const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin } = useAuth();
+  const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin, isManager1Only } =
+    useAuth();
   const canEdit = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin));
+  const canManageLocks = Boolean(!isSystemDeveloper && isManager1Only);
 
-  const [date, setDate] = useState<string>(getTodayDhakaDate());
+  const [activeTab, setActiveTab] = useState<FactoryTab>('category_factory');
   const [loading, setLoading] = useState<boolean>(true);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [supervisors, setSupervisors] = useState<Supervisor[]>([]);
-  const [pairs, setPairs] = useState<any[]>([]);
-  const [tripExpenses, setTripExpenses] = useState<TripExpenseRecord[]>([]);
+  const [successMsg, setSuccessMsg] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string>('');
+
+  // Factory 1: Built-in Trip Expense Categories (UP & DOWN amounts + locks)
   const [categories, setCategories] = useState<TripExpenseCategoryConfig[]>(
     DEFAULT_TRIP_EXPENSE_CATEGORIES
   );
+  const [savedCategories, setSavedCategories] = useState<TripExpenseCategoryConfig[]>(
+    DEFAULT_TRIP_EXPENSE_CATEGORIES
+  );
+  const [newCatLabel, setNewCatLabel] = useState<string>('');
+  const [newCatUpAmount, setNewCatUpAmount] = useState<string>('');
+  const [newCatDownAmount, setNewCatDownAmount] = useState<string>('');
+  const [newCatUpLocked, setNewCatUpLocked] = useState<boolean>(false);
+  const [newCatDownLocked, setNewCatDownLocked] = useState<boolean>(false);
+  const [savingCats, setSavingCats] = useState<boolean>(false);
 
-  // Selected Target & Form State
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
-  const [selectedVehicleRegNo, setSelectedVehicleRegNo] = useState<string>('');
-  const [selectedSupervisor, setSelectedSupervisor] = useState<string>('');
-  const [editingExpenseId, setEditingExpenseId] = useState<string | undefined>(undefined);
-  const [linkedUpTripId, setLinkedUpTripId] = useState<string | undefined>(undefined);
-  const [linkedDownTripId, setLinkedDownTripId] = useState<string | undefined>(undefined);
-  const [linkedReconciliationId, setLinkedReconciliationId] = useState<string | undefined>(undefined);
+  // Factory 2: Part 3 Office / Counter Presets (Side + Amount + Admin Lock)
+  const [presets, setPresets] = useState<WaybillOfficePresetItem[]>(DEFAULT_WAYBILL_OFFICE_PRESETS);
+  const [savedPresets, setSavedPresets] = useState<WaybillOfficePresetItem[]>(
+    DEFAULT_WAYBILL_OFFICE_PRESETS
+  );
+  const [newPresetSide, setNewPresetSide] = useState<WaybillSide>('debit');
+  const [newPresetTitle, setNewPresetTitle] = useState<string>('');
+  const [newPresetAmount, setNewPresetAmount] = useState<string>('');
+  const [newPresetLocked, setNewPresetLocked] = useState<boolean>(true);
+  const [savingPresets, setSavingPresets] = useState<boolean>(false);
 
-  const [upValues, setUpValues] = useState<Record<string, string>>({});
-  const [downValues, setDownValues] = useState<Record<string, string>>({});
-  const [upCustomRows, setUpCustomRows] = useState<Array<{ id: string; title: string; amount: string }>>([]);
-  const [downCustomRows, setDownCustomRows] = useState<Array<{ id: string; title: string; amount: string }>>([]);
-  const [notes, setNotes] = useState<string>('');
-  const [loadedFromLegacy, setLoadedFromLegacy] = useState<boolean>(false);
+  // Tab 3: Central Expense Database (Date Range + Search + Vehicle Filter)
+  const todayStr = getTodayDhakaDate();
+  const [startDate, setStartDate] = useState<string>(getDateDaysAgo(30));
+  const [endDate, setEndDate] = useState<string>(todayStr);
+  const [showAllDates, setShowAllDates] = useState<boolean>(false);
+  const [filterVehicleRegNo, setFilterVehicleRegNo] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const [saving, setSaving] = useState<boolean>(false);
-  const [successMsg, setSuccessMsg] = useState<string>('');
-  const [errorMsg, setErrorMsg] = useState<string>('');
-  const [showCatManager, setShowCatManager] = useState<boolean>(false);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [dbExpenses, setDbExpenses] = useState<TripExpenseRecord[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<TripExpenseRecord | null>(null);
   const [deleting, setDeleting] = useState<boolean>(false);
 
@@ -125,27 +128,35 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
     setLoading(true);
     setErrorMsg('');
     try {
-      const [vRes, sRes, reconRes, expRes, catRes] = await Promise.all([
+      const expParams = showAllDates
+        ? undefined
+        : {
+            startDate: startDate || undefined,
+            endDate: endDate || undefined,
+          };
+
+      const [vRes, catRes, presetRes, expRes] = await Promise.all([
         api.getVehicles().catch(() => ({ vehicles: [] as Vehicle[] })),
-        api.getSupervisors().catch(() => ({ supervisors: [] as Supervisor[] })),
-        api.getReconciliationCandidates(date).catch(() => ({ pairs: [] as any[] })),
-        api.getTripExpenses({ date }).catch(() => ({ expenses: [] as TripExpenseRecord[] })),
         api.getTripExpenseCategories().catch(() => ({ categories: DEFAULT_TRIP_EXPENSE_CATEGORIES })),
+        api.getWaybillPresets().catch(() => ({ presets: DEFAULT_WAYBILL_OFFICE_PRESETS })),
+        api.getTripExpenses(expParams).catch(() => ({ expenses: [] as TripExpenseRecord[] })),
       ]);
 
+      const normCats = normalizeTripExpenseCategories(catRes.categories);
+      const normPresets = normalizeWaybillOfficePresets(presetRes.presets);
+
       setVehicles(sortVehiclesAscending(vRes.vehicles || []));
-      setSupervisors(
-        sortSupervisorsBengali((sRes.supervisors || []).filter((s) => s.status !== 'inactive'))
-      );
-      setPairs(reconRes.pairs || []);
-      setTripExpenses(expRes.expenses || []);
-      setCategories(normalizeTripExpenseCategories(catRes.categories));
+      setCategories(normCats);
+      setSavedCategories(normCats);
+      setPresets(normPresets);
+      setSavedPresets(normPresets);
+      setDbExpenses(expRes.expenses || []);
     } catch (err: any) {
-      setErrorMsg(err.message || 'ট্রিপ খরচ তথ্য লোড করা যায়নি।');
+      setErrorMsg(err.message || 'খরচ ডাটা ফ্যাক্টরী ও ডাটাবেজ লোড করা যায়নি।');
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [showAllDates, startDate, endDate]);
 
   useEffect(() => {
     loadData();
@@ -157,372 +168,309 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
     }, [loadData])
   );
 
-  // Strictly sorted ascending vehicles list (০১৬৩, ০১৬৬, ১৫৫৩...)
-  const sortedVehicles = useMemo(() => sortVehiclesAscending(vehicles), [vehicles]);
-
-  // Strictly sorted Bengali alphabetical supervisor names (অ, আ, ই, ঈ ... ক, খ, গ, ঘ...)
-  const sortedSupervisors = useMemo(() => sortSupervisorsBengali(supervisors), [supervisors]);
-
-  const activeCategories = useMemo(
-    () => normalizeTripExpenseCategories(categories).filter((c) => c.enabled),
-    [categories]
+  // Track unsaved changes inside Factories
+  const catsDirty = useMemo(
+    () => JSON.stringify(categories) !== JSON.stringify(savedCategories),
+    [categories, savedCategories]
+  );
+  const presetsDirty = useMemo(
+    () => JSON.stringify(presets) !== JSON.stringify(savedPresets),
+    [presets, savedPresets]
   );
 
-  // Build unified daily rows sorted ascending by vehicle number
-  const unifiedRows: UnifiedTripRow[] = useMemo(() => {
-    const rows: UnifiedTripRow[] = [];
-    const consumedExpenseIds = new Set<string>();
+  // ==========================================
+  // FACTORY 1 HANDLERS (Trip Expense Categories)
+  // ==========================================
+  const isCatLockedForUser = (cat: TripExpenseCategoryConfig) =>
+    !canManageLocks && Boolean(cat.isUpLocked || cat.isDownLocked);
 
-    for (const p of pairs) {
-      const matched = findMatchingTripExpense(tripExpenses, {
-        operationalDate: date,
-        vehicleId: p.vehicleId,
-        vehicleRegNo: p.vehicleRegNo,
-        upTripId: p.upTrip?.id,
-        downTripId: p.downTrip?.id,
-        reconciliationId: p.existingReconciliation?.id,
-      });
-      if (matched) consumedExpenseIds.add(matched.id);
-
-      const upTotal = matched
-        ? hasSplitExpenseData(matched)
-          ? computeTripExpenseUpTotal(matched)
-          : computeTripExpenseTotal(matched)
-        : 0;
-      const downTotal = matched && hasSplitExpenseData(matched) ? computeTripExpenseDownTotal(matched) : 0;
-      const grandTotal = matched ? computeTripExpenseTotal(matched) : 0;
-
-      rows.push({
-        key: `${p.vehicleId || p.vehicleRegNo}-${p.upTrip?.id || ''}-${p.downTrip?.id || ''}`,
-        vehicleId: p.vehicleId,
-        vehicleRegNo: p.vehicleRegNo,
-        upTrip: p.upTrip,
-        downTrip: p.downTrip,
-        routeLabel: combineRouteNames(p.upRouteName, p.downRouteName),
-        supervisor:
-          matched?.supervisor ||
-          p.supervisor ||
-          p.upTrip?.supervisor ||
-          p.downTrip?.supervisor ||
-          '',
-        reconciliationId: p.existingReconciliation?.id,
-        expense: matched,
-        upTotal,
-        downTotal,
-        grandTotal,
-      });
-    }
-
-    // Also include standalone trip expenses on this date not yet paired
-    for (const exp of tripExpenses) {
-      if (consumedExpenseIds.has(exp.id)) continue;
-      const upTotal = hasSplitExpenseData(exp)
-        ? computeTripExpenseUpTotal(exp)
-        : computeTripExpenseTotal(exp);
-      const downTotal = hasSplitExpenseData(exp) ? computeTripExpenseDownTotal(exp) : 0;
-      const grandTotal = computeTripExpenseTotal(exp);
-
-      rows.push({
-        key: `exp-${exp.id}`,
-        vehicleId: exp.vehicleId,
-        vehicleRegNo: exp.vehicleRegNo,
-        routeLabel: 'সরাসরি এন্ট্রি',
-        supervisor: exp.supervisor || '',
-        reconciliationId: exp.reconciliationId,
-        expense: exp,
-        upTotal,
-        downTotal,
-        grandTotal,
-      });
-    }
-
-    return rows.sort((a, b) => compareVehicleRegNo(a.vehicleRegNo, b.vehicleRegNo));
-  }, [pairs, tripExpenses, date]);
-
-  const populateFormFromRecord = (
-    exp?: TripExpenseRecord | null,
-    defaults?: {
-      vehicleId?: string;
-      vehicleRegNo?: string;
-      supervisor?: string;
-      upTripId?: string;
-      downTripId?: string;
-      reconciliationId?: string;
-    }
-  ) => {
-    setEditingExpenseId(exp?.id);
-    setSelectedVehicleId(exp?.vehicleId || defaults?.vehicleId || '');
-    setSelectedVehicleRegNo(exp?.vehicleRegNo || defaults?.vehicleRegNo || '');
-    setSelectedSupervisor(exp?.supervisor || defaults?.supervisor || '');
-    setLinkedUpTripId(exp?.upTripId || defaults?.upTripId);
-    setLinkedDownTripId(exp?.downTripId || defaults?.downTripId);
-    setLinkedReconciliationId(exp?.reconciliationId || defaults?.reconciliationId);
-
-    if (!exp) {
-      setUpValues({});
-      setDownValues({});
-      setUpCustomRows([]);
-      setDownCustomRows([]);
-      setNotes('');
-      setLoadedFromLegacy(false);
-      return;
-    }
-
-    if (hasSplitExpenseData(exp)) {
-      const nextUp: Record<string, string> = {};
-      for (const [k, v] of Object.entries(exp.upExpenses || {})) {
-        if (Number(v) > 0) nextUp[k] = String(v);
-      }
-      const nextDown: Record<string, string> = {};
-      for (const [k, v] of Object.entries(exp.downExpenses || {})) {
-        if (Number(v) > 0) nextDown[k] = String(v);
-      }
-      setUpValues(nextUp);
-      setDownValues(nextDown);
-      setUpCustomRows(
-        Array.isArray(exp.upCustomExpenses)
-          ? exp.upCustomExpenses.map((c) => ({
-              id: c.id,
-              title: c.title,
-              amount: c.amount ? String(c.amount) : '',
-            }))
-          : []
-      );
-      setDownCustomRows(
-        Array.isArray(exp.downCustomExpenses)
-          ? exp.downCustomExpenses.map((c) => ({
-              id: c.id,
-              title: c.title,
-              amount: c.amount ? String(c.amount) : '',
-            }))
-          : []
-      );
-      setLoadedFromLegacy(false);
-    } else {
-      const nextUp: Record<string, string> = {};
-      if (exp.tollExpense) nextUp['tollExpense'] = String(exp.tollExpense);
-      if (exp.driverAllowance) nextUp['driverAllowance'] = String(exp.driverAllowance);
-      if (exp.supervisorAllowance) nextUp['supervisorAllowance'] = String(exp.supervisorAllowance);
-      if (exp.helperAllowance) nextUp['helperAllowance'] = String(exp.helperAllowance);
-      if (exp.maintenanceExpense) nextUp['maintenanceExpense'] = String(exp.maintenanceExpense);
-      setUpValues(nextUp);
-      setDownValues({});
-      setUpCustomRows(
-        Array.isArray(exp.customExpenses)
-          ? exp.customExpenses.map((c) => ({
-              id: c.id,
-              title: c.title,
-              amount: c.amount ? String(c.amount) : '',
-            }))
-          : []
-      );
-      setDownCustomRows([]);
-      setLoadedFromLegacy(computeTripExpenseTotal(exp) > 0);
-    }
-    setNotes(exp.notes || '');
+  const handleUpdateCategory = (id: string, patch: Partial<TripExpenseCategoryConfig>) => {
+    if (!canEdit) return;
+    setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
 
-  const handleVehicleDropdownChange = (vehicleId: string) => {
-    setSuccessMsg('');
-    setErrorMsg('');
-    if (!vehicleId) {
-      populateFormFromRecord(null);
-      return;
-    }
-
-    const vObj = sortedVehicles.find((v) => v.id === vehicleId);
-    const vReg = vObj?.regNo || '';
-    const normVReg = normalizeRegNo(vReg);
-
-    // Match existing row/pair or expense on this date for the chosen vehicle
-    const matchedRow = unifiedRows.find(
-      (r) =>
-        (r.vehicleId && r.vehicleId === vehicleId) ||
-        (normVReg && normalizeRegNo(r.vehicleRegNo) === normVReg)
-    );
-
-    if (matchedRow) {
-      populateFormFromRecord(matchedRow.expense || null, {
-        vehicleId: matchedRow.vehicleId || vehicleId,
-        vehicleRegNo: matchedRow.vehicleRegNo || vReg,
-        supervisor: matchedRow.supervisor,
-        upTripId: matchedRow.upTrip?.id,
-        downTripId: matchedRow.downTrip?.id,
-        reconciliationId: matchedRow.reconciliationId,
-      });
-    } else {
-      populateFormFromRecord(null, {
-        vehicleId,
-        vehicleRegNo: vReg,
-      });
-    }
-  };
-
-  const handleSelectRowForEdit = (row: UnifiedTripRow) => {
-    setSuccessMsg('');
-    setErrorMsg('');
-    populateFormFromRecord(row.expense || null, {
-      vehicleId: row.vehicleId,
-      vehicleRegNo: row.vehicleRegNo,
-      supervisor: row.supervisor,
-      upTripId: row.upTrip?.id,
-      downTripId: row.downTrip?.id,
-      reconciliationId: row.reconciliationId,
+  const handleMoveCategory = (index: number, dir: -1 | 1) => {
+    if (!canEdit) return;
+    setCategories((prev) => {
+      const targetIdx = index + dir;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(targetIdx, 0, moved);
+      return copy.map((c, idx) => ({ ...c, order: idx + 1 }));
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const resetForm = () => {
-    populateFormFromRecord(null);
+  const handleDeleteCategory = (cat: TripExpenseCategoryConfig) => {
+    if (!canEdit) return;
+    if (isCatLockedForUser(cat)) {
+      setErrorMsg('লকড করা খাত শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) মুছতে পারবেন।');
+      return;
+    }
+    setCategories((prev) => {
+      if (prev.length <= 1) {
+        setErrorMsg('কমপক্ষে একটি খরচ খাত ফ্যাক্টরিতে থাকতে হবে।');
+        return prev;
+      }
+      return prev.filter((c) => c.id !== cat.id).map((c, idx) => ({ ...c, order: idx + 1 }));
+    });
+  };
+
+  const handleAddCategory = () => {
+    if (!canEdit) return;
     setErrorMsg('');
+    setSuccessMsg('');
+    const clean = newCatLabel.trim();
+    if (!clean) {
+      setErrorMsg('নতুন খরচ খাতের নাম লিখুন।');
+      return;
+    }
+    if (categories.some((c) => c.label.trim().toLowerCase() === clean.toLowerCase())) {
+      setErrorMsg('এই নামের খরচ খাত ইতিমধ্যেই ফ্যাক্টরিতে রয়েছে।');
+      return;
+    }
+    setCategories((prev) => [
+      ...prev,
+      {
+        id: `expcat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label: clean,
+        defaultUpAmount: parseMoneyInput(newCatUpAmount),
+        defaultDownAmount: parseMoneyInput(newCatDownAmount),
+        isUpLocked: canManageLocks ? newCatUpLocked : false,
+        isDownLocked: canManageLocks ? newCatDownLocked : false,
+        enabled: true,
+        order: prev.length + 1,
+      },
+    ]);
+    setNewCatLabel('');
+    setNewCatUpAmount('');
+    setNewCatDownAmount('');
+    setNewCatUpLocked(false);
+    setNewCatDownLocked(false);
   };
 
-  // Live totals calculation
-  const liveUpSplitMap: TripExpenseSplitValues = useMemo(() => {
-    const out: TripExpenseSplitValues = {};
-    for (const [k, raw] of Object.entries(upValues)) {
-      const amt = parseMoneyInput(raw);
-      if (amt > 0) out[k] = amt;
+  const handleCopyUpToDown = (cat: TripExpenseCategoryConfig) => {
+    if (!canEdit) return;
+    if (!canManageLocks && cat.isDownLocked) {
+      setErrorMsg('ডাউন এমাউন্ট লকড থাকায় শুধু মাস্টার এডমিন (ম্যানেজার-০১) বদলাতে পারবেন।');
+      return;
     }
-    return out;
-  }, [upValues]);
-
-  const liveDownSplitMap: TripExpenseSplitValues = useMemo(() => {
-    const out: TripExpenseSplitValues = {};
-    for (const [k, raw] of Object.entries(downValues)) {
-      const amt = parseMoneyInput(raw);
-      if (amt > 0) out[k] = amt;
-    }
-    return out;
-  }, [downValues]);
-
-  const liveUpCustomItems: TripCustomExpenseItem[] = useMemo(
-    () =>
-      upCustomRows.map((item) => ({
-        id: item.id,
-        title: item.title.trim(),
-        amount: parseMoneyInput(item.amount),
-      })),
-    [upCustomRows]
-  );
-
-  const liveDownCustomItems: TripCustomExpenseItem[] = useMemo(
-    () =>
-      downCustomRows.map((item) => ({
-        id: item.id,
-        title: item.title.trim(),
-        amount: parseMoneyInput(item.amount),
-      })),
-    [downCustomRows]
-  );
-
-  const liveUpTotal = useMemo(() => {
-    const catSum = Object.values(liveUpSplitMap).reduce((s, v) => s + v, 0);
-    const cusSum = liveUpCustomItems.reduce((s, i) => s + i.amount, 0);
-    return Math.round((catSum + cusSum) * 100) / 100;
-  }, [liveUpSplitMap, liveUpCustomItems]);
-
-  const liveDownTotal = useMemo(() => {
-    const catSum = Object.values(liveDownSplitMap).reduce((s, v) => s + v, 0);
-    const cusSum = liveDownCustomItems.reduce((s, i) => s + i.amount, 0);
-    return Math.round((catSum + cusSum) * 100) / 100;
-  }, [liveDownSplitMap, liveDownCustomItems]);
-
-  const liveGrandTotal = Math.round((liveUpTotal + liveDownTotal) * 100) / 100;
-
-  // Daily summary KPIs
-  const summaryStats = useMemo(() => {
-    const totalUp = unifiedRows.reduce((s, r) => s + r.upTotal, 0);
-    const totalDown = unifiedRows.reduce((s, r) => s + r.downTotal, 0);
-    const grandTotal = unifiedRows.reduce((s, r) => s + r.grandTotal, 0);
-    const enteredCount = unifiedRows.filter((r) => Boolean(r.expense)).length;
-    return {
-      totalUp: Math.round(totalUp * 100) / 100,
-      totalDown: Math.round(totalDown * 100) / 100,
-      grandTotal: Math.round(grandTotal * 100) / 100,
-      enteredCount,
-      totalRows: unifiedRows.length,
-    };
-  }, [unifiedRows]);
-
-  const handleAddCustomRow = (part: 'UP' | 'DOWN') => {
-    const row = {
-      id: `${part.toLowerCase()}cexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: '',
-      amount: '',
-    };
-    if (part === 'UP') {
-      setUpCustomRows((prev) => [...prev, row]);
-    } else {
-      setDownCustomRows((prev) => [...prev, row]);
-    }
+    handleUpdateCategory(cat.id, { defaultDownAmount: cat.defaultUpAmount || 0 });
   };
 
-  const handleRemoveCustomRow = (part: 'UP' | 'DOWN', id: string) => {
-    if (part === 'UP') {
-      setUpCustomRows((prev) => prev.filter((x) => x.id !== id));
-    } else {
-      setDownCustomRows((prev) => prev.filter((x) => x.id !== id));
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSaveCategories = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit) return;
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!selectedVehicleRegNo.trim()) {
-      setErrorMsg('দয়া করে ড্রপডাউন থেকে একটি গাড়ি নাম্বার নির্বাচন করুন।');
+    const cleaned = categories.map((c, idx) => ({
+      ...c,
+      label: c.label.trim(),
+      defaultUpAmount: Math.max(0, Number(c.defaultUpAmount) || 0),
+      defaultDownAmount: Math.max(0, Number(c.defaultDownAmount) || 0),
+      isUpLocked: Boolean(c.isUpLocked),
+      isDownLocked: Boolean(c.isDownLocked),
+      order: idx + 1,
+    }));
+
+    if (cleaned.some((c) => !c.label)) {
+      setErrorMsg('প্রতিটি খরচ খাতের নাম পূরণ করুন।');
+      return;
+    }
+    if (!cleaned.some((c) => c.enabled)) {
+      setErrorMsg('কমপক্ষে একটি খরচ খাত চালু (Active) রাখুন।');
       return;
     }
 
-    for (const item of upCustomRows) {
-      if (parseMoneyInput(item.amount) > 0 && !item.title.trim()) {
-        setErrorMsg('আপ ট্রিপের অতিরিক্ত খরচের নামের ঘরে বিবরণ লিখুন।');
-        return;
-      }
-    }
-    for (const item of downCustomRows) {
-      if (parseMoneyInput(item.amount) > 0 && !item.title.trim()) {
-        setErrorMsg('ডাউন ট্রিপের অতিরিক্ত খরচের নামের ঘরে বিবরণ লিখুন।');
-        return;
-      }
-    }
-
-    setSaving(true);
+    setSavingCats(true);
     try {
-      const res = await api.saveTripExpense({
-        id: editingExpenseId,
-        operationalDate: date,
-        vehicleId: selectedVehicleId || undefined,
-        vehicleRegNo: selectedVehicleRegNo.trim(),
-        supervisor: selectedSupervisor.trim() || undefined,
-        upTripId: linkedUpTripId,
-        downTripId: linkedDownTripId,
-        reconciliationId: linkedReconciliationId,
-        upExpenses: liveUpSplitMap,
-        downExpenses: liveDownSplitMap,
-        upCustomExpenses: liveUpCustomItems.filter((i) => i.title.length > 0 || i.amount > 0),
-        downCustomExpenses: liveDownCustomItems.filter((i) => i.title.length > 0 || i.amount > 0),
-        notes: notes.trim(),
-      });
-      setEditingExpenseId(res.expense.id);
-      setLoadedFromLegacy(false);
+      const res = await api.saveTripExpenseCategories(cleaned);
+      const norm = normalizeTripExpenseCategories(res.categories);
+      setCategories(norm);
+      setSavedCategories(norm);
       setSuccessMsg(
-        `গাড়ি "${res.expense.vehicleRegNo}" (${formatBengaliDate(date)}) এর ট্রিপ খরচ সংরক্ষিত হয়েছে — আপ: ${formatTaka(
-          res.expense.upTotalExpense ?? liveUpTotal
-        )}, ডাউন: ${formatTaka(res.expense.downTotalExpense ?? liveDownTotal)}, মোট: ${formatTaka(
-          res.expense.totalOperationalExpense
-        )}`
+        'খরচ ডাটা ফ্যাক্টরির খাত, এমাউন্ট ও লক সেটিংস সংরক্ষিত হয়েছে! নতুন ওয়েবিলে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
       );
-      await loadData();
     } catch (err: any) {
-      setErrorMsg(err.message || 'ট্রিপ খরচ সংরক্ষণ ব্যর্থ হয়েছে।');
+      setErrorMsg(err.message || 'খাত ফ্যাক্টরি সংরক্ষণ ব্যর্থ হয়েছে।');
     } finally {
-      setSaving(false);
+      setSavingCats(false);
     }
   };
+
+  // ==========================================
+  // FACTORY 2 HANDLERS (Part 3 Office Presets)
+  // ==========================================
+  const handleUpdatePreset = (id: string, patch: Partial<WaybillOfficePresetItem>) => {
+    if (!canManageLocks) return;
+    setPresets((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  };
+
+  const handleMovePreset = (index: number, dir: -1 | 1) => {
+    if (!canManageLocks) return;
+    setPresets((prev) => {
+      const targetIdx = index + dir;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(targetIdx, 0, moved);
+      return copy.map((p, idx) => ({ ...p, order: idx + 1 }));
+    });
+  };
+
+  const handleDeletePreset = (id: string) => {
+    if (!canManageLocks) return;
+    setPresets((prev) => {
+      if (prev.length <= 1) {
+        setErrorMsg('কমপক্ষে একটি ৩য় অংশ অফিস খাত তালিকাভুক্ত থাকতে হবে।');
+        return prev;
+      }
+      return prev.filter((p) => p.id !== id).map((p, idx) => ({ ...p, order: idx + 1 }));
+    });
+  };
+
+  const handleAddPreset = () => {
+    if (!canManageLocks) return;
+    setErrorMsg('');
+    setSuccessMsg('');
+    const clean = newPresetTitle.trim();
+    if (!clean) {
+      setErrorMsg('নতুন অফিস/কাউন্টার খাতের নাম লিখুন।');
+      return;
+    }
+    if (
+      presets.some(
+        (p) => p.side === newPresetSide && p.title.trim().toLowerCase() === clean.toLowerCase()
+      )
+    ) {
+      setErrorMsg('এই দিকে একই নামের খাত ইতিমধ্যেই তালিকায় রয়েছে।');
+      return;
+    }
+    setPresets((prev) => [
+      ...prev,
+      {
+        id: `wb-preset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        side: newPresetSide,
+        title: clean,
+        defaultAmount: parseMoneyInput(newPresetAmount),
+        isLocked: newPresetLocked,
+        enabled: true,
+        order: prev.length + 1,
+      },
+    ]);
+    setNewPresetTitle('');
+    setNewPresetAmount('');
+    setNewPresetLocked(true);
+  };
+
+  const handleSavePresets = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canManageLocks) {
+      setErrorMsg('অফিস খাত প্রিসেট ও লক কেবল মাস্টার এডমিন (ম্যানেজার-০১) সংরক্ষণ করতে পারবেন।');
+      return;
+    }
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    const cleaned = presets.map((p, idx) => ({
+      ...p,
+      title: p.title.trim(),
+      defaultAmount: Math.max(0, Number(p.defaultAmount) || 0),
+      order: idx + 1,
+    }));
+
+    if (cleaned.some((p) => !p.title)) {
+      setErrorMsg('প্রতিটি অফিস খাতের নাম পূরণ করুন।');
+      return;
+    }
+    if (!cleaned.some((p) => p.enabled)) {
+      setErrorMsg('কমপক্ষে একটি অফিস খাত সক্রিয় রাখুন।');
+      return;
+    }
+
+    setSavingPresets(true);
+    try {
+      const res = await api.saveWaybillPresets(cleaned);
+      const norm = normalizeWaybillOfficePresets(res.presets);
+      setPresets(norm);
+      setSavedPresets(norm);
+      setSuccessMsg('ওয়েবিল ৩য় অংশের অফিস খাত ও লক ফ্যাক্টরি সংরক্ষিত হয়েছে!');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'অফিস খাত ফ্যাক্টরি সংরক্ষণ ব্যর্থ হয়েছে।');
+    } finally {
+      setSavingPresets(false);
+    }
+  };
+
+  // ==========================================
+  // TAB 3: EXPENSE DATABASE COMPUTATIONS
+  // ==========================================
+  const filteredDbRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const normFilterVeh = normalizeRegNo(filterVehicleRegNo);
+
+    return [...dbExpenses]
+      .filter((exp) => {
+        if (normFilterVeh && normalizeRegNo(exp.vehicleRegNo) !== normFilterVeh) {
+          return false;
+        }
+        if (q) {
+          const hay = [
+            exp.vehicleRegNo,
+            exp.supervisor,
+            exp.notes,
+            exp.operationalDate,
+            ...(exp.upCustomExpenses || []).map((c) => c.title),
+            ...(exp.downCustomExpenses || []).map((c) => c.title),
+            ...(exp.officeCreditItems || []).map((c) => c.title),
+            ...(exp.officeDebitItems || []).map((c) => c.title),
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const dateCmp = (b.operationalDate || '').localeCompare(a.operationalDate || '');
+        if (dateCmp !== 0) return dateCmp;
+        return compareVehicleRegNo(a.vehicleRegNo, b.vehicleRegNo);
+      });
+  }, [dbExpenses, filterVehicleRegNo, searchQuery]);
+
+  const dbSummary = useMemo(() => {
+    let totalUp = 0;
+    let totalDown = 0;
+    let totalAll = 0;
+    let lockedRecordCount = 0;
+
+    for (const exp of filteredDbRows) {
+      const up = hasSplitExpenseData(exp) ? computeTripExpenseUpTotal(exp) : computeTripExpenseTotal(exp);
+      const down = hasSplitExpenseData(exp) ? computeTripExpenseDownTotal(exp) : 0;
+      const tot = computeTripExpenseTotal(exp);
+      totalUp += up;
+      totalDown += down;
+      totalAll += tot;
+      const hasLocks =
+        (exp.lockedUpKeys?.length || 0) > 0 ||
+        (exp.lockedDownKeys?.length || 0) > 0 ||
+        Boolean(exp.upCustomExpenses?.some((i) => i.isLocked)) ||
+        Boolean(exp.downCustomExpenses?.some((i) => i.isLocked)) ||
+        Boolean(exp.officeCreditItems?.some((i) => i.isLocked)) ||
+        Boolean(exp.officeDebitItems?.some((i) => i.isLocked));
+      if (hasLocks) lockedRecordCount += 1;
+    }
+
+    return {
+      count: filteredDbRows.length,
+      totalUp: Math.round(totalUp * 100) / 100,
+      totalDown: Math.round(totalDown * 100) / 100,
+      totalAll: Math.round(totalAll * 100) / 100,
+      lockedRecordCount,
+    };
+  }, [filteredDbRows]);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !canEdit) return;
@@ -531,729 +479,1162 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
     setSuccessMsg('');
     try {
       await api.deleteTripExpense(deleteTarget.id);
-      if (editingExpenseId === deleteTarget.id) {
-        resetForm();
-      }
-      setSuccessMsg(`গাড়ি "${deleteTarget.vehicleRegNo}" এর ট্রিপ খরচ রেকর্ড মুছে ফেলা হয়েছে।`);
+      setSuccessMsg(
+        `গাড়ি "${deleteTarget.vehicleRegNo}" (${formatBengaliDate(deleteTarget.operationalDate)}) এর খরচ রেকর্ড ডাটাবেজ থেকে মুছে ফেলা হয়েছে।`
+      );
       setDeleteTarget(null);
       await loadData();
     } catch (err: any) {
-      setErrorMsg(err.message || 'ট্রিপ খরচ মুছে ফেলা যায়নি।');
+      setErrorMsg(err.message || 'খরচ রেকর্ড মুছে ফেলা যায়নি।');
     } finally {
       setDeleting(false);
     }
   };
 
   const handleExportCSV = () => {
-    if (unifiedRows.length === 0) {
-      setErrorMsg('এক্সপোর্ট করার মতো কোনো ডাটা নেই।');
+    if (filteredDbRows.length === 0) {
+      setErrorMsg('এক্সপোর্ট করার মতো কোনো খরচ রেকর্ড নেই।');
       return;
     }
     const headers = [
       'ক্রম',
       'তারিখ',
       'গাড়ি নং',
-      'রুট',
       'সুপারভাইজার',
       'আপ ট্রিপ খরচ (৳)',
       'ডাউন ট্রিপ খরচ (৳)',
-      'সর্বমোট খরচ (৳)',
+      'সর্বমোট ট্রিপ খরচ (৳)',
+      'ওয়েবিল ফলাফল',
       'নোট',
     ];
-    const rows = unifiedRows.map((r, idx) =>
-      [
+    const rows = filteredDbRows.map((exp, idx) => {
+      const up = hasSplitExpenseData(exp) ? computeTripExpenseUpTotal(exp) : computeTripExpenseTotal(exp);
+      const down = hasSplitExpenseData(exp) ? computeTripExpenseDownTotal(exp) : 0;
+      const tot = computeTripExpenseTotal(exp);
+      const ws = exp.waybillSummary;
+      const wbLabel = ws
+        ? ws.finalDirection === 'OFFICE_PAY'
+          ? `দেনা ${ws.finalNetAmount} (অফিস প্রদান)`
+          : ws.finalDirection === 'SUPERVISOR_DEPOSIT'
+          ? `জমা ${ws.finalNetAmount} (সুপারভাইজার দিন)`
+          : 'সমান'
+        : '—';
+      return [
         idx + 1,
-        `"${formatBengaliDate(date)}"`,
-        `"${r.vehicleRegNo}"`,
-        `"${r.routeLabel}"`,
-        `"${r.supervisor || '-'}"`,
-        r.upTotal,
-        r.downTotal,
-        r.grandTotal,
-        `"${(r.expense?.notes || '').replace(/"/g, '""')}"`,
-      ].join(',')
-    );
+        `"${formatBengaliDate(exp.operationalDate)}"`,
+        `"${exp.vehicleRegNo}"`,
+        `"${exp.supervisor || '-'}"`,
+        up,
+        down,
+        tot,
+        `"${wbLabel}"`,
+        `"${(exp.notes || '').replace(/"/g, '""')}"`,
+      ].join(',');
+    });
     const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `TripExpenses-${date}.csv`;
+    a.download = `Expense-Database-${showAllDates ? 'All' : `${startDate}_to_${endDate}`}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
-  const handlePrint = () => {
+  const handlePrintDb = () => {
     printElementById(
-      'printable-trip-expenses-sheet',
-      `দৈনিক ট্রিপ খরচ বিবরণী — ${formatBengaliDate(date)}`,
-      'A4'
+      'printable-trip-expenses-database',
+      `খরচের ডাটাবেজ — ${user?.company?.name || ''}`,
+      'A4-landscape'
     );
   };
 
-  const handleDownloadPDF = async () => {
+  const handleDownloadDbPDF = async () => {
     try {
       await downloadElementAsPDF(
-        'printable-trip-expenses-sheet',
-        `Trip-Expenses-${date}.pdf`,
-        'portrait',
+        'printable-trip-expenses-database',
+        `Expense-Database-${showAllDates ? 'All' : `${startDate}_${endDate}`}.pdf`,
+        'landscape',
         'a4'
       );
     } catch {
-      handlePrint();
+      handlePrintDb();
     }
   };
 
-  // Current matched row info for badge display above form
-  const matchedPairForSelection = useMemo(() => {
-    if (!selectedVehicleRegNo) return undefined;
-    const norm = normalizeRegNo(selectedVehicleRegNo);
-    return unifiedRows.find(
-      (r) =>
-        (selectedVehicleId && r.vehicleId === selectedVehicleId) ||
-        (norm && normalizeRegNo(r.vehicleRegNo) === norm)
-    );
-  }, [unifiedRows, selectedVehicleId, selectedVehicleRegNo]);
+  // Factory totals preview
+  const factoryUpLockedSum = useMemo(
+    () =>
+      categories
+        .filter((c) => c.enabled)
+        .reduce((s, c) => s + Math.max(0, Number(c.defaultUpAmount) || 0), 0),
+    [categories]
+  );
+  const factoryDownLockedSum = useMemo(
+    () =>
+      categories
+        .filter((c) => c.enabled)
+        .reduce((s, c) => s + Math.max(0, Number(c.defaultDownAmount) || 0), 0),
+    [categories]
+  );
+  const factoryLockedCount = useMemo(
+    () => categories.filter((c) => c.isUpLocked || c.isDownLocked).length,
+    [categories]
+  );
 
   return (
     <div className="space-y-3.5">
-      {/* Header Control Bar */}
+      {/* Top Header Banner */}
       <div className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] shadow-2xs overflow-hidden print:hidden">
-        <div className="bg-[#1d4ed8] px-3.5 py-2.5 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="bg-[#1d4ed8] px-4 py-3 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Receipt className="w-5 h-5 text-[#bfdbfe] shrink-0" />
+            <Factory className="w-5 h-5 text-[#bfdbfe] shrink-0" />
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-black leading-tight truncate">
-                ট্রিপ খরচ এন্ট্রি (আপ ট্রিপ ও ডাউন ট্রিপ)
+                খরচ ডাটা ফ্যাক্টরী ও খরচের ডাটাবেজ
               </h2>
-              <p className="text-[10.5px] text-[#dbeafe] truncate">
-                সরাসরি গাড়ি ও সুপারভাইজার নির্বাচন করে আপ ও ডাউন ট্রিপের খরচ এন্ট্রি এবং বিল্ট-ইন খরচ খাত কাস্টমাইজ করুন
+              <p className="text-[11px] text-[#dbeafe] truncate">
+                খরচের খাত, নির্ধারিত এমাউন্ট ও এডমিন লক সেটআপ করুন — ওয়েবিলে এক-বারে হিসাব সম্পন্ন হবে
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <DateInput
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  resetForm();
-                }}
-                className="bg-transparent outline-none cursor-pointer text-[11px]"
-              />
-            </div>
-
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onOpenWaybillReport && (
               <button
                 type="button"
-                onClick={() => onOpenWaybillReport(date, selectedVehicleRegNo || undefined)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white text-[#1e3a8a] hover:bg-slate-100 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onOpenWaybillReport(todayStr)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#1e3a8a] hover:bg-slate-100 rounded-lg text-xs font-extrabold cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8]" />
-                <span>ওয়েবিল (৩-অংশ)</span>
-              </button>
-            )}
-
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setShowCatManager(true)}
-                className="vms-bevel-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>বিল্ট-ইন খাত এডিট</span>
+                <FileSpreadsheet className="w-4 h-4 text-[#1d4ed8]" />
+                <span>ওয়েবিলে সরাসরি খরচ এন্ট্রি দিন</span>
+                <ExternalLink className="w-3.5 h-3.5" />
               </button>
             )}
 
             <button
               type="button"
               onClick={loadData}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-lg border border-[#3b82f6]/40 cursor-pointer"
+              className="p-2 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-lg border border-[#3b82f6]/40 cursor-pointer"
               title="রিফ্রেশ"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadPDF}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0f172a] hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>প্রিন্ট</span>
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
+        </div>
+
+        {/* 3 Clean Factory & Database Sub-Tabs */}
+        <div className="px-3.5 py-2.5 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('category_factory')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 border cursor-pointer transition-all ${
+              activeTab === 'category_factory'
+                ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
+                : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>১. ট্রিপ খরচ খাত ফ্যাক্টরী (আপ/ডাউন ও লক)</span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                activeTab === 'category_factory'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {toBengaliDigits(categories.filter((c) => c.enabled).length)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('office_factory')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 border cursor-pointer transition-all ${
+              activeTab === 'office_factory'
+                ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
+                : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>২. ৩য় অংশ অফিস খাত ও লক ফ্যাক্টরী</span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                activeTab === 'office_factory'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {toBengaliDigits(presets.filter((p) => p.enabled).length)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('expense_database')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 border cursor-pointer transition-all ${
+              activeTab === 'expense_database'
+                ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
+                : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>৩. খরচের ডাটাবেজ (সকল রেকর্ড)</span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                activeTab === 'expense_database'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {toBengaliDigits(dbExpenses.length)}
+            </span>
+          </button>
         </div>
       </div>
 
       {/* Feedback Alerts */}
       {successMsg && (
-        <div className="p-2.5 bg-[#f0fdf4] dark:bg-emerald-950/35 border border-[#bbf7d0] dark:border-emerald-700 text-[#15803d] dark:text-[#00ff88] rounded-xl text-xs font-bold flex items-center gap-2 print:hidden">
+        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-[#00ff88] rounded-xl text-xs font-bold flex items-center gap-2 print:hidden">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="p-2.5 bg-red-50 dark:bg-rose-950/35 border border-red-200 dark:border-rose-700 text-red-700 dark:text-[#ff3b5c] rounded-xl text-xs font-bold flex items-center gap-2 print:hidden">
+        <div className="p-3 bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-700 text-rose-700 dark:text-[#ff3b5c] rounded-xl text-xs font-bold flex items-center gap-2 print:hidden">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Daily Summary KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 print:hidden">
-        <div className="vms-bevel-card rounded-xl p-3">
-          <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            মোট আপ ট্রিপ খরচ
-          </div>
-          <div className="text-base sm:text-lg font-black text-[#0284c7] dark:text-[#00f0ff] tabular-nums mt-0.5">
-            {formatTaka(summaryStats.totalUp)}
-          </div>
-        </div>
-        <div className="vms-bevel-card rounded-xl p-3">
-          <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            মোট ডাউন ট্রিপ খরচ
-          </div>
-          <div className="text-base sm:text-lg font-black text-[#059669] dark:text-[#00ff88] tabular-nums mt-0.5">
-            {formatTaka(summaryStats.totalDown)}
-          </div>
-        </div>
-        <div className="vms-bevel-card rounded-xl p-3">
-          <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            সর্বমোট ট্রিপ খরচ (আপ + ডাউন)
-          </div>
-          <div className="text-base sm:text-lg font-black text-[#d97706] dark:text-[#ff9f1c] tabular-nums mt-0.5">
-            {formatTaka(summaryStats.grandTotal)}
-          </div>
-        </div>
-        <div className="vms-bevel-card rounded-xl p-3">
-          <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            খরচ এন্ট্রি সম্পন্ন গাড়ি
-          </div>
-          <div className="text-base sm:text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
-            {toBengaliDigits(summaryStats.enteredCount)} / {toBengaliDigits(summaryStats.totalRows)} টি
-          </div>
-        </div>
-      </div>
-
-      {/* Direct Two-Part Trip Expense Entry Form */}
-      <form
-        onSubmit={handleSubmit}
-        className="vms-bevel-card rounded-xl overflow-hidden print:hidden"
-      >
-        <div className="px-3.5 py-2.5 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Receipt className="w-4 h-4 text-[#bfdbfe]" />
-            <span className="text-xs sm:text-sm font-black">
-              {editingExpenseId ? 'ট্রিপ খরচ সম্পাদনা ফরম' : 'নতুন ট্রিপ খরচ এন্ট্রি ফরম'} — {formatBengaliDate(date)}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-xs font-black tabular-nums">
-            <span className="px-2 py-0.5 rounded bg-white/15 text-[#bfdbfe]">
-              মোট: {formatTaka(liveGrandTotal)}
-            </span>
-            {selectedVehicleRegNo && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>রিসেট</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="p-3.5 space-y-3.5">
-          {/* Vehicle (Small-to-Large) & Supervisor (Bengali Alphabet Order) Selectors */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* ========================================================= */}
+      {/* TAB 1: TRIP EXPENSE CATEGORY + AMOUNT + LOCK FACTORY     */}
+      {/* ========================================================= */}
+      {activeTab === 'category_factory' && (
+        <form
+          onSubmit={handleSaveCategories}
+          className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden"
+        >
+          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-b border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1 flex items-center gap-1.5">
-                <Bus className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#00f0ff]" />
-                <span>গাড়ি নাম্বার (ছোট থেকে বড় ক্রমানুসারে) *</span>
-              </label>
-              <select
-                value={selectedVehicleId}
-                disabled={!canEdit}
-                onChange={(e) => handleVehicleDropdownChange(e.target.value)}
-                className="w-full px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-                required
-              >
-                <option value="">-- গাড়ি নির্বাচন করুন --</option>
-                {selectedVehicleRegNo &&
-                  !sortedVehicles.some(
-                    (v) =>
-                      v.id === selectedVehicleId ||
-                      normalizeRegNo(v.regNo) === normalizeRegNo(selectedVehicleRegNo)
-                  ) && (
-                    <option value={selectedVehicleId || selectedVehicleRegNo}>
-                      {selectedVehicleRegNo}
-                    </option>
-                  )}
-                {sortedVehicles.map((v) => {
-                  const norm = normalizeRegNo(v.regNo);
-                  const pairMatch = unifiedRows.find(
-                    (r) => r.vehicleId === v.id || (norm && normalizeRegNo(r.vehicleRegNo) === norm)
-                  );
-                  const statusText = pairMatch?.expense
-                    ? '✓ খরচ সম্পন্ন'
-                    : pairMatch
-                    ? '· ট্রিপ আছে'
-                    : '';
-                  return (
-                    <option key={v.id} value={v.id}>
-                      {v.regNo} {statusText ? `(${statusText})` : ''}
-                    </option>
-                  );
-                })}
-              </select>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                ট্রিপ খরচের খাত, নির্ধারিত এমাউন্ট ও এডমিন লক ফ্যাক্টরী
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                এখানে খাত ও এমাউন্ট লক করে রাখলে ওয়েবিলে এক-বারেই সব ট্রিপের হিসাব চলে আসবে (ডাবল এন্ট্রি লাগবে না)
+              </p>
             </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-[#059669] dark:text-[#00ff88]" />
-                <span>সুপারভাইজার (বাংলা বর্ণক্রমে অ, আ, ই... ক, খ, গ...)</span>
-              </label>
-              <select
-                value={selectedSupervisor}
-                disabled={!canEdit}
-                onChange={(e) => setSelectedSupervisor(e.target.value)}
-                className="w-full px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-              >
-                <option value="">-- সুপারভাইজার নির্বাচন করুন --</option>
-                {selectedSupervisor &&
-                  !sortedSupervisors.some((s) => s.name === selectedSupervisor) && (
-                    <option value={selectedSupervisor}>{selectedSupervisor}</option>
-                  )}
-                {sortedSupervisors.map((s) => (
-                  <option key={s.id} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {matchedPairForSelection && (
-            <div className="p-2.5 bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] rounded-xl text-[11px] font-semibold text-[#1e3a8a] dark:text-slate-200 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                রুট: <strong>{matchedPairForSelection.routeLabel}</strong>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
+              <span className="px-2.5 py-1 rounded-lg bg-[#eff6ff] dark:bg-[#0f1d36] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8]">
+                আপ ফিক্সড: {formatTaka(factoryUpLockedSum)}
               </span>
-              <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                <span>
-                  আপ:{' '}
-                  <strong>
-                    {matchedPairForSelection.upTrip
-                      ? `${matchedPairForSelection.upTrip.tripNo} (${formatTime12Hour(
-                          matchedPairForSelection.upTrip.departureTime
-                        )})`
-                      : 'নেই'}
-                  </strong>
-                </span>
-                <span>
-                  ডাউন:{' '}
-                  <strong>
-                    {matchedPairForSelection.downTrip
-                      ? `${matchedPairForSelection.downTrip.tripNo} (${formatTime12Hour(
-                          matchedPairForSelection.downTrip.departureTime
-                        )})`
-                      : 'নেই'}
-                  </strong>
-                </span>
-              </div>
-            </div>
-          )}
-
-          {loadedFromLegacy && (
-            <div className="p-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-200 rounded-xl text-[11px] font-semibold">
-              পূর্বের একত্রিত খরচ আপ ট্রিপ অংশে প্রি-লোড করা হয়েছে — চাইলে আপ ও ডাউন আলাদা করে সেভ করতে পারেন।
-            </div>
-          )}
-
-          {/* Two Parts: UP Trip Expense & DOWN Trip Expense */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-            {/* Part 1: UP Trip */}
-            <div className="border border-sky-200 dark:border-[#00f0ff]/30 bg-sky-50/35 dark:bg-[#0b162c] rounded-xl overflow-hidden flex flex-col">
-              <div className="px-3.5 py-2.5 bg-[#0284c7] text-white flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ArrowUpCircle className="w-4 h-4 text-white" />
-                  <span className="text-xs sm:text-sm font-black">পার্ট ১: আপ ট্রিপ খরচ (UP)</span>
-                </div>
-                <span className="text-xs sm:text-sm font-black tabular-nums">
-                  আপ মোট: {formatTaka(liveUpTotal)}
-                </span>
-              </div>
-
-              <div className="p-3.5 space-y-2.5 flex-1">
-                {activeCategories.map((cat) => (
-                  <div key={`page-up-${cat.id}`} className="flex items-center justify-between gap-2.5">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex-1">
-                      {cat.label}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      disabled={!canEdit}
-                      value={upValues[cat.id] || ''}
-                      onChange={(e) =>
-                        setUpValues((prev) => ({ ...prev, [cat.id]: e.target.value }))
-                      }
-                      placeholder="০"
-                      className="w-32 px-3 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right text-slate-900 dark:text-white tabular-nums outline-none focus:ring-2 focus:ring-[#0284c7]"
-                    />
-                  </div>
-                ))}
-
-                <div className="border-t border-sky-200/80 dark:border-[#1e3358] pt-2.5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold text-[#0369a1] dark:text-[#00f0ff]">
-                      অতিরিক্ত খরচ খাত (আপ)
-                    </span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddCustomRow('UP')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white dark:bg-[#0f1d36] hover:bg-sky-50 text-[#0284c7] dark:text-[#00f0ff] border border-sky-200 dark:border-[#00f0ff]/40 rounded-lg text-[11px] font-bold cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>খাত যোগ</span>
-                      </button>
-                    )}
-                  </div>
-                  {upCustomRows.map((item) => (
-                    <div key={item.id} className="flex items-center gap-2 mb-1.5">
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        value={item.title}
-                        onChange={(e) =>
-                          setUpCustomRows((prev) =>
-                            prev.map((x) => (x.id === item.id ? { ...x, title: e.target.value } : x))
-                          )
-                        }
-                        placeholder="খরচের নাম"
-                        className="flex-1 px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-[#0284c7]"
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        disabled={!canEdit}
-                        value={item.amount}
-                        onChange={(e) =>
-                          setUpCustomRows((prev) =>
-                            prev.map((x) => (x.id === item.id ? { ...x, amount: e.target.value } : x))
-                          )
-                        }
-                        placeholder="টাকা"
-                        className="w-28 px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right text-slate-900 dark:text-white tabular-nums outline-none focus:border-[#0284c7]"
-                      />
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomRow('UP', item.id)}
-                          className="p-1.5 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Part 2: DOWN Trip */}
-            <div className="border border-emerald-200 dark:border-[#00ff88]/30 bg-emerald-50/35 dark:bg-[#0b162c] rounded-xl overflow-hidden flex flex-col">
-              <div className="px-3.5 py-2.5 bg-[#059669] text-white flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ArrowDownCircle className="w-4 h-4 text-white" />
-                  <span className="text-xs sm:text-sm font-black">পার্ট ২: ডাউন ট্রিপ খরচ (DOWN)</span>
-                </div>
-                <span className="text-xs sm:text-sm font-black tabular-nums">
-                  ডাউন মোট: {formatTaka(liveDownTotal)}
-                </span>
-              </div>
-
-              <div className="p-3.5 space-y-2.5 flex-1">
-                {activeCategories.map((cat) => (
-                  <div key={`page-down-${cat.id}`} className="flex items-center justify-between gap-2.5">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex-1">
-                      {cat.label}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      disabled={!canEdit}
-                      value={downValues[cat.id] || ''}
-                      onChange={(e) =>
-                        setDownValues((prev) => ({ ...prev, [cat.id]: e.target.value }))
-                      }
-                      placeholder="০"
-                      className="w-32 px-3 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right text-slate-900 dark:text-white tabular-nums outline-none focus:ring-2 focus:ring-[#059669]"
-                    />
-                  </div>
-                ))}
-
-                <div className="border-t border-emerald-200/80 dark:border-[#1e3358] pt-2.5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold text-[#047857] dark:text-[#00ff88]">
-                      অতিরিক্ত খরচ খাত (ডাউন)
-                    </span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddCustomRow('DOWN')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white dark:bg-[#0f1d36] hover:bg-emerald-50 text-[#059669] dark:text-[#00ff88] border border-emerald-200 dark:border-[#00ff88]/40 rounded-lg text-[11px] font-bold cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>খাত যোগ</span>
-                      </button>
-                    )}
-                  </div>
-                  {downCustomRows.map((item) => (
-                    <div key={item.id} className="flex items-center gap-2 mb-1.5">
-                      <input
-                        type="text"
-                        disabled={!canEdit}
-                        value={item.title}
-                        onChange={(e) =>
-                          setDownCustomRows((prev) =>
-                            prev.map((x) => (x.id === item.id ? { ...x, title: e.target.value } : x))
-                          )
-                        }
-                        placeholder="খরচের নাম"
-                        className="flex-1 px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-[#059669]"
-                      />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        disabled={!canEdit}
-                        value={item.amount}
-                        onChange={(e) =>
-                          setDownCustomRows((prev) =>
-                            prev.map((x) => (x.id === item.id ? { ...x, amount: e.target.value } : x))
-                          )
-                        }
-                        placeholder="টাকা"
-                        className="w-28 px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right text-slate-900 dark:text-white tabular-nums outline-none focus:border-[#059669]"
-                      />
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomRow('DOWN', item.id)}
-                          className="p-1.5 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-[#00ff88]">
+                ডাউন ফিক্সড: {formatTaka(factoryDownLockedSum)}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+                লকড খাত: {toBengaliDigits(factoryLockedCount)} টি
+              </span>
             </div>
           </div>
 
-          {/* Notes + Save Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1">
-            <div className="flex-1">
-              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                খরচ নোট / মন্তব্য (ঐচ্ছিক)
-              </label>
-              <input
-                type="text"
-                disabled={!canEdit}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="যেকোনো মন্তব্য লিখুন..."
-                className="w-full px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-              />
+          <div className="p-4 space-y-4">
+            {/* Quick Add Category Row */}
+            {canEdit && (
+              <div className="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  ফ্যাক্টরিতে নতুন খরচের খাত ও ফিক্সড এমাউন্ট যোগ করুন
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center">
+                  <input
+                    type="text"
+                    value={newCatLabel}
+                    onChange={(e) => setNewCatLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCategory();
+                      }
+                    }}
+                    placeholder="খরচ খাতের নাম (যেমন: পদ্মা ব্রীজ টোল, হাইওয়ে, স্টাফ, চেকার)"
+                    className="lg:col-span-5 px-3 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                  />
+
+                  <div className="lg:col-span-3 flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#0284c7] shrink-0">আপ ৳</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={newCatUpAmount}
+                      onChange={(e) => setNewCatUpAmount(e.target.value)}
+                      placeholder="০"
+                      className="w-full px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-right font-mono tabular-nums text-slate-900 dark:text-white outline-none"
+                    />
+                    {canManageLocks && (
+                      <button
+                        type="button"
+                        onClick={() => setNewCatUpLocked((p) => !p)}
+                        className={`p-2 rounded-xl border cursor-pointer shrink-0 ${
+                          newCatUpLocked
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-400'
+                        }`}
+                        title={newCatUpLocked ? 'আপ লক চালু' : 'আপ লক বন্ধ'}
+                      >
+                        {newCatUpLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="lg:col-span-3 flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-emerald-700 dark:text-[#00ff88] shrink-0">
+                      ডাউন ৳
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={newCatDownAmount}
+                      onChange={(e) => setNewCatDownAmount(e.target.value)}
+                      placeholder="০"
+                      className="w-full px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-right font-mono tabular-nums text-slate-900 dark:text-white outline-none"
+                    />
+                    {canManageLocks && (
+                      <button
+                        type="button"
+                        onClick={() => setNewCatDownLocked((p) => !p)}
+                        className={`p-2 rounded-xl border cursor-pointer shrink-0 ${
+                          newCatDownLocked
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-400'
+                        }`}
+                        title={newCatDownLocked ? 'ডাউন লক চালু' : 'ডাউন লক বন্ধ'}
+                      >
+                        {newCatDownLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleAddCategory}
+                    className="lg:col-span-1 min-h-[38px] px-3 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span className="lg:hidden">খাত যোগ</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Category Table */}
+            <div className="overflow-x-auto border border-slate-200 dark:border-[#1e3358] rounded-xl">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#eff6ff] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-[#93c5fd] border-b border-slate-200 dark:border-[#1e3358]">
+                    <th className="px-3 py-2.5 text-center w-14">ক্রম</th>
+                    <th className="px-3 py-2.5">খরচ খাতের নাম</th>
+                    <th className="px-3 py-2.5 text-right">আপ ডিফল্ট এমাউন্ট ও লক</th>
+                    <th className="px-3 py-2.5 text-right">ডাউন ডিফল্ট এমাউন্ট ও লক</th>
+                    <th className="px-3 py-2.5 text-center">চালু/বন্ধ</th>
+                    <th className="px-3 py-2.5 text-right">সাজানো / মুছুন</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-[#1e3358]">
+                  {categories.map((cat, idx) => {
+                    const lockRow = isCatLockedForUser(cat);
+                    const lockUp = !canManageLocks && Boolean(cat.isUpLocked);
+                    const lockDown = !canManageLocks && Boolean(cat.isDownLocked);
+                    return (
+                      <tr
+                        key={cat.id}
+                        className={
+                          cat.enabled
+                            ? 'bg-white dark:bg-[#0f1d36]'
+                            : 'bg-slate-50/80 dark:bg-[#091224] opacity-70'
+                        }
+                      >
+                        <td className="px-3 py-2 text-center font-mono font-bold text-slate-500">
+                          {toBengaliDigits(idx + 1)}
+                        </td>
+                        <td className="px-3 py-2 min-w-[180px]">
+                          <input
+                            type="text"
+                            value={cat.label}
+                            readOnly={!canEdit || lockRow}
+                            onChange={(e) => handleUpdateCategory(cat.id, { label: e.target.value })}
+                            className={`w-full px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
+                              lockRow
+                                ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 cursor-not-allowed'
+                                : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-300 dark:border-[#1e3358] focus:ring-2 focus:ring-[#1d4ed8]'
+                            }`}
+                          />
+                        </td>
+
+                        {/* UP Default Amount + Lock */}
+                        <td className="px-3 py-2">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={cat.defaultUpAmount ? String(cat.defaultUpAmount) : ''}
+                              readOnly={!canEdit || lockUp}
+                              onChange={(e) =>
+                                handleUpdateCategory(cat.id, {
+                                  defaultUpAmount: parseMoneyInput(e.target.value),
+                                })
+                              }
+                              placeholder="০"
+                              className={`w-24 px-2.5 py-1.5 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
+                                cat.isUpLocked
+                                  ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-900 dark:text-amber-200'
+                                  : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-300 dark:border-[#1e3358]'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              disabled={!canManageLocks}
+                              onClick={() =>
+                                handleUpdateCategory(cat.id, { isUpLocked: !cat.isUpLocked })
+                              }
+                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55 ${
+                                cat.isUpLocked
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                                  : 'bg-white dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-500'
+                              }`}
+                              title={cat.isUpLocked ? 'আপ লকড (মাস্টার এডমিন)' : 'আপ লক করুন'}
+                            >
+                              {cat.isUpLocked ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Unlock className="w-3.5 h-3.5" />
+                              )}
+                              <span>{cat.isUpLocked ? 'লকড' : 'খোলা'}</span>
+                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyUpToDown(cat)}
+                                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0b162c] text-slate-500 hover:text-[#1d4ed8] cursor-pointer"
+                                title="আপ এমাউন্ট ডাউনে কপি করুন"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* DOWN Default Amount + Lock */}
+                        <td className="px-3 py-2">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={cat.defaultDownAmount ? String(cat.defaultDownAmount) : ''}
+                              readOnly={!canEdit || lockDown}
+                              onChange={(e) =>
+                                handleUpdateCategory(cat.id, {
+                                  defaultDownAmount: parseMoneyInput(e.target.value),
+                                })
+                              }
+                              placeholder="০"
+                              className={`w-24 px-2.5 py-1.5 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
+                                cat.isDownLocked
+                                  ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 text-slate-900 dark:text-amber-200'
+                                  : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-300 dark:border-[#1e3358]'
+                              }`}
+                            />
+                            <button
+                              type="button"
+                              disabled={!canManageLocks}
+                              onClick={() =>
+                                handleUpdateCategory(cat.id, { isDownLocked: !cat.isDownLocked })
+                              }
+                              className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-55 ${
+                                cat.isDownLocked
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
+                                  : 'bg-white dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-500'
+                              }`}
+                              title={cat.isDownLocked ? 'ডাউন লকড (মাস্টার এডমিন)' : 'ডাউন লক করুন'}
+                            >
+                              {cat.isDownLocked ? (
+                                <Lock className="w-3.5 h-3.5" />
+                              ) : (
+                                <Unlock className="w-3.5 h-3.5" />
+                              )}
+                              <span>{cat.isDownLocked ? 'লকড' : 'খোলা'}</span>
+                            </button>
+                          </div>
+                        </td>
+
+                        <td className="px-3 py-2 text-center">
+                          <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={cat.enabled}
+                              disabled={!canEdit || lockRow}
+                              onChange={() => handleUpdateCategory(cat.id, { enabled: !cat.enabled })}
+                              className="accent-[#1d4ed8] cursor-pointer"
+                            />
+                            <span
+                              className={
+                                cat.enabled ? 'text-emerald-700 dark:text-[#00ff88]' : 'text-slate-500'
+                              }
+                            >
+                              {cat.enabled ? 'চালু' : 'বন্ধ'}
+                            </span>
+                          </label>
+                        </td>
+
+                        <td className="px-3 py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!canEdit || idx === 0}
+                              onClick={() => handleMoveCategory(idx, -1)}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0b162c] disabled:opacity-35 cursor-pointer"
+                              title="উপরে তুলুন"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canEdit || idx === categories.length - 1}
+                              onClick={() => handleMoveCategory(idx, 1)}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0b162c] disabled:opacity-35 cursor-pointer"
+                              title="নিচে নামান"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canEdit || lockRow}
+                              onClick={() => handleDeleteCategory(cat)}
+                              className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 disabled:opacity-35 cursor-pointer"
+                              title="খাত মুছুন"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {canManageLocks && (
+                <button
+                  type="button"
+                  onClick={() => setCategories(DEFAULT_TRIP_EXPENSE_CATEGORIES.map((c) => ({ ...c })))}
+                  className="px-3 py-2 rounded-xl border border-slate-300 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ডিফল্ট খাত রিসেট</span>
+                </button>
+              )}
+              {catsDirty && (
+                <span className="text-[11px] font-bold text-amber-600 dark:text-amber-300">
+                  * অসংরক্ষিত পরিবর্তন রয়েছে
+                </span>
+              )}
             </div>
 
             {canEdit && (
               <button
                 type="submit"
-                disabled={saving}
-                className="min-h-[40px] px-5 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-black rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs disabled:opacity-50 shrink-0"
+                disabled={savingCats}
+                className="min-h-[38px] px-5 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold rounded-xl inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'ট্রিপ খরচ সংরক্ষণ করুন'}</span>
+                <span>{savingCats ? 'সংরক্ষণ হচ্ছে...' : 'খাত ফ্যাক্টরী সংরক্ষণ করুন'}</span>
               </button>
             )}
           </div>
-        </div>
-      </form>
+        </form>
+      )}
 
-      {/* Printable & Interactive Daily Trip Expenses Ledger Table */}
-      <div
-        id="printable-trip-expenses-sheet"
-        className="vms-bevel-card rounded-xl overflow-hidden"
-      >
-        <div className="px-3.5 py-2.5 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs sm:text-sm font-black text-white">
-              {user?.company?.name || 'কোম্পানি'} — দৈনিক ট্রিপ খরচ তালিকা ({formatBengaliDate(date)})
-            </h3>
-            <p className="text-[10.5px] text-[#dbeafe]">
-              গাড়ি নাম্বার ছোট থেকে বড় ক্রমে সাজানো • আপ ও ডাউন খরচসহ
-            </p>
+      {/* ========================================================= */}
+      {/* TAB 2: PART 3 OFFICE PRESETS + LOCK FACTORY              */}
+      {/* ========================================================= */}
+      {activeTab === 'office_factory' && (
+        <form
+          onSubmit={handleSavePresets}
+          className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden"
+        >
+          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-b border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                ৩য় অংশ: অফিস, ব্যাংক ও কাউন্টার খাত প্রিসেট ফ্যাক্টরী
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {canManageLocks
+                  ? 'এখানে সেট করা স্থায়ী খাত, এমাউন্ট ও তালা ওয়েবিলের ৩য় অংশে (অফিস ও অতিরিক্ত খাতের হিসাব) স্বয়ংক্রিয়ভাবে লোড হবে'
+                  : 'আপনি প্রিসেট তালিকা দেখতে পারছেন। পরিবর্তন ও লক নিয়ন্ত্রণ কেবল মাস্টার এডমিন (ম্যানেজার-০১) করতে পারবেন।'}
+              </p>
+            </div>
           </div>
-          <span className="text-xs font-black tabular-nums text-[#bfdbfe]">
-            মোট গাড়ি: {toBengaliDigits(unifiedRows.length)} টি
-          </span>
-        </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                <th className="py-2.5 px-2.5 border-r border-blue-600/60 text-center w-12">ক্রম</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60">গাড়ি নং</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60">রুট ও ট্রিপ</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60">সুপারভাইজার</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60 text-right">আপ ট্রিপ খরচ</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60 text-right">ডাউন ট্রিপ খরচ</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60 text-right">সর্বমোট খরচ</th>
-                <th className="py-2.5 px-3 border-r border-blue-600/60 text-center">অবস্থা</th>
-                <th className="py-2.5 px-3 text-right print:hidden">একশন</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-[#1e3358]">
-              {unifiedRows.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                    এই তারিখে এখনো কোনো ট্রিপ বা খরচ রেকর্ড পাওয়া যায়নি। উপরের ফরম থেকে যেকোনো গাড়ির খরচ সরাসরি এন্ট্রি করুন।
-                  </td>
-                </tr>
-              ) : (
-                unifiedRows.map((row, idx) => (
-                  <tr
-                    key={row.key}
-                    className="odd:bg-white even:bg-[#f8fafc] dark:odd:bg-[#0f1d36] dark:even:bg-[#0b162c] hover:bg-[#eff6ff] dark:hover:bg-[#162744] transition-colors"
+          <div className="p-4 space-y-4">
+            {canManageLocks && (
+              <div className="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  নতুন স্থায়ী ৩য় অংশের খাত যোগ করুন
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <select
+                    value={newPresetSide}
+                    onChange={(e) => setNewPresetSide(e.target.value as WaybillSide)}
+                    className="sm:col-span-3 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold outline-none"
                   >
-                    <td className="py-2.5 px-2.5 border-r border-slate-200 dark:border-[#1e3358] text-center font-bold tabular-nums">
-                      {toBengaliDigits(idx + 1)}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358] font-black text-slate-900 dark:text-white whitespace-nowrap">
-                      {row.vehicleRegNo}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358]">
-                      <div className="font-bold text-slate-800 dark:text-slate-200">{row.routeLabel}</div>
-                      {(row.upTrip || row.downTrip) && (
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          আপ: {row.upTrip ? formatTime12Hour(row.upTrip.departureTime) : '-'} · ডাউন:{' '}
-                          {row.downTrip ? formatTime12Hour(row.downTrip.departureTime) : '-'}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358] font-bold text-slate-700 dark:text-slate-200">
-                      {row.supervisor || '-'}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358] text-right font-bold text-[#0284c7] dark:text-[#00f0ff] tabular-nums">
-                      {row.expense ? formatTaka(row.upTotal) : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358] text-right font-bold text-[#059669] dark:text-[#00ff88] tabular-nums">
-                      {row.expense ? formatTaka(row.downTotal) : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358] text-right font-black text-[#d97706] dark:text-[#ff9f1c] tabular-nums">
-                      {row.expense ? formatTaka(row.grandTotal) : '-'}
-                    </td>
-                    <td className="py-2.5 px-3 border-r border-slate-200 dark:border-[#1e3358] text-center">
-                      {row.expense ? (
-                        <span className="inline-block px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-[#00ff88] text-[10.5px] font-black">
-                          সংরক্ষিত
-                        </span>
-                      ) : (
-                        <span className="inline-block px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-[#ff9f1c] text-[10.5px] font-bold">
-                          বাকি
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right print:hidden">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => handleSelectRowForEdit(row)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] dark:bg-[#1e3358] hover:bg-[#dbeafe] text-[#1d4ed8] dark:text-[#00f0ff] rounded-lg text-[11px] font-bold cursor-pointer"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>{row.expense ? 'এডিট' : 'এন্ট্রি'}</span>
-                          </button>
-                        )}
-                        {canEdit && row.expense && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(row.expense!)}
-                            className="p-1.5 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
-                            title="খরচ রেকর্ড মুছে ফেলুন"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-            {unifiedRows.length > 0 && (
-              <tfoot>
-                <tr className="bg-[#eff6ff] dark:bg-[#162744] border-t-2 border-slate-300 dark:border-[#1e3358] font-black text-slate-900 dark:text-white tabular-nums">
-                  <td colSpan={4} className="py-2.5 px-3 text-right border-r border-slate-200 dark:border-[#1e3358]">
-                    সর্বমোট ({toBengaliDigits(unifiedRows.length)} টি গাড়ি):
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#0284c7] dark:text-[#00f0ff] border-r border-slate-200 dark:border-[#1e3358]">
-                    {formatTaka(summaryStats.totalUp)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#059669] dark:text-[#00ff88] border-r border-slate-200 dark:border-[#1e3358]">
-                    {formatTaka(summaryStats.totalDown)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#d97706] dark:text-[#ff9f1c] border-r border-slate-200 dark:border-[#1e3358]">
-                    {formatTaka(summaryStats.grandTotal)}
-                  </td>
-                  <td colSpan={2} className="py-2.5 px-3 text-center">
-                    এন্ট্রি সম্পন্ন: {toBengaliDigits(summaryStats.enteredCount)} টি
-                  </td>
-                </tr>
-              </tfoot>
+                    <option value="debit">ডান পাশ (খরচ ও দেনা)</option>
+                    <option value="credit">বাম পাশ (অতিরিক্ত জমা)</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={newPresetTitle}
+                    onChange={(e) => setNewPresetTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddPreset();
+                      }
+                    }}
+                    placeholder="খাতের নাম (যেমন: ব্যাংক জমা, গুলিস্থান, কদমতলী)"
+                    className="sm:col-span-4 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={newPresetAmount}
+                    onChange={(e) => setNewPresetAmount(e.target.value)}
+                    placeholder="ফিক্সড টাকা (৳)"
+                    className="sm:col-span-2 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-right font-mono tabular-nums outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setNewPresetLocked((p) => !p)}
+                    className={`sm:col-span-1 min-h-[36px] px-2 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center cursor-pointer ${
+                      newPresetLocked
+                        ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                        : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-400'
+                    }`}
+                    title={newPresetLocked ? 'ডিফল্ট লকড' : 'খোলা'}
+                  >
+                    {newPresetLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddPreset}
+                    className="sm:col-span-2 min-h-[36px] px-3 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>যোগ করুন</span>
+                  </button>
+                </div>
+              </div>
             )}
-          </table>
-        </div>
-      </div>
 
-      {/* Customizable Expense Category Manager Modal */}
-      <ExpenseCategoryManagerModal
-        isOpen={showCatManager}
-        onClose={() => setShowCatManager(false)}
-        initialCategories={categories}
-        onSaved={(updatedCats) => {
-          setCategories(normalizeTripExpenseCategories(updatedCats));
-          setSuccessMsg('বিল্ট-ইন ট্রিপ খরচ খাত সফলভাবে হালনাগাদ হয়েছে!');
-        }}
-      />
+            <div className="space-y-2">
+              {presets.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className={`flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl border ${
+                    item.enabled
+                      ? 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
+                      : 'bg-slate-100/80 dark:bg-[#091224] border-slate-200/70 opacity-70'
+                  }`}
+                >
+                  <span className="w-6 text-center text-[11px] font-black text-slate-500 tabular-nums">
+                    {toBengaliDigits(idx + 1)}.
+                  </span>
+                  <select
+                    value={item.side}
+                    disabled={!canManageLocks}
+                    onChange={(e) =>
+                      handleUpdatePreset(item.id, { side: e.target.value as WaybillSide })
+                    }
+                    className="px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold disabled:opacity-70"
+                  >
+                    <option value="debit">ডান (খরচ)</option>
+                    <option value="credit">বাম (জমা)</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={item.title}
+                    disabled={!canManageLocks}
+                    onChange={(e) => handleUpdatePreset(item.id, { title: e.target.value })}
+                    className="flex-1 min-w-[150px] px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold disabled:opacity-75"
+                  />
+                  <div className="flex items-center gap-1 w-28 shrink-0">
+                    <span className="text-[11px] font-bold text-slate-500">৳</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={item.defaultAmount ? String(item.defaultAmount) : ''}
+                      disabled={!canManageLocks}
+                      onChange={(e) =>
+                        handleUpdatePreset(item.id, {
+                          defaultAmount: parseMoneyInput(e.target.value),
+                        })
+                      }
+                      placeholder="০"
+                      className="w-full px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums disabled:opacity-75"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0 ml-auto">
+                    <button
+                      type="button"
+                      disabled={!canManageLocks}
+                      onClick={() => handleUpdatePreset(item.id, { isLocked: !item.isLocked })}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 ${
+                        item.isLocked
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                          : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
+                      }`}
+                    >
+                      {item.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      <span>{item.isLocked ? 'লকড' : 'খোলা'}</span>
+                    </button>
+
+                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={item.enabled}
+                        disabled={!canManageLocks}
+                        onChange={() => handleUpdatePreset(item.id, { enabled: !item.enabled })}
+                        className="accent-[#1d4ed8]"
+                      />
+                      <span>{item.enabled ? 'চালু' : 'বন্ধ'}</span>
+                    </label>
+
+                    {canManageLocks && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleMovePreset(idx, -1)}
+                          disabled={idx === 0}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMovePreset(idx, 1)}
+                          disabled={idx === presets.length - 1}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePreset(item.id)}
+                          className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {canManageLocks && (
+                <button
+                  type="button"
+                  onClick={() => setPresets(DEFAULT_WAYBILL_OFFICE_PRESETS.map((p) => ({ ...p })))}
+                  className="px-3 py-2 rounded-xl border border-slate-300 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>ডিফল্ট প্রিসেট রিসেট</span>
+                </button>
+              )}
+              {presetsDirty && (
+                <span className="text-[11px] font-bold text-amber-600 dark:text-amber-300">
+                  * অসংরক্ষিত পরিবর্তন রয়েছে
+                </span>
+              )}
+            </div>
+
+            {canManageLocks && (
+              <button
+                type="submit"
+                disabled={savingPresets}
+                className="min-h-[38px] px-5 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold rounded-xl inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingPresets ? 'সংরক্ষণ হচ্ছে...' : 'অফিস প্রিসেট ও লক সংরক্ষণ'}</span>
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+
+      {/* ========================================================= */}
+      {/* TAB 3: CENTRAL EXPENSE DATABASE (ALL SAVED WAYBILLS)      */}
+      {/* ========================================================= */}
+      {activeTab === 'expense_database' && (
+        <div className="space-y-3.5">
+          {/* Filter Bar */}
+          <div className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] p-3.5 space-y-3 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAllDates(false);
+                    setStartDate(todayStr);
+                    setEndDate(todayStr);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    !showAllDates && startDate === todayStr && endDate === todayStr
+                      ? 'bg-[#1d4ed8] text-white border-[#1e40af]'
+                      : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
+                  }`}
+                >
+                  আজকে
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAllDates(false);
+                    setStartDate(getDateDaysAgo(6));
+                    setEndDate(todayStr);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    !showAllDates && startDate === getDateDaysAgo(6)
+                      ? 'bg-[#1d4ed8] text-white border-[#1e40af]'
+                      : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
+                  }`}
+                >
+                  শেষ ৭ দিন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAllDates(false);
+                    setStartDate(getDateDaysAgo(30));
+                    setEndDate(todayStr);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    !showAllDates && startDate === getDateDaysAgo(30)
+                      ? 'bg-[#1d4ed8] text-white border-[#1e40af]'
+                      : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
+                  }`}
+                >
+                  শেষ ৩০ দিন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAllDates(true)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    showAllDates
+                      ? 'bg-[#1d4ed8] text-white border-[#1e40af]'
+                      : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
+                  }`}
+                >
+                  সকল তারিখ
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadDbPDF}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintDb}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0f172a] hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>প্রিন্ট</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  শুরুর তারিখ
+                </label>
+                <DateInput
+                  value={startDate}
+                  disabled={showAllDates}
+                  onChange={(e) => {
+                    setShowAllDates(false);
+                    setStartDate(e.target.value);
+                  }}
+                  className="w-full px-3 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold disabled:opacity-50"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  শেষ তারিখ
+                </label>
+                <DateInput
+                  value={endDate}
+                  disabled={showAllDates}
+                  onChange={(e) => {
+                    setShowAllDates(false);
+                    setEndDate(e.target.value);
+                  }}
+                  className="w-full px-3 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold disabled:opacity-50"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1 flex items-center gap-1">
+                  <Bus className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                  <span>গাড়ি নং ফিল্টার</span>
+                </label>
+                <select
+                  value={filterVehicleRegNo}
+                  onChange={(e) => setFilterVehicleRegNo(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold outline-none"
+                >
+                  <option value="">সকল গাড়ি</option>
+                  {vehicles.map((v) => (
+                    <option key={v.id} value={v.regNo}>
+                      {v.regNo}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1 flex items-center gap-1">
+                  <Search className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                  <span>খুঁজুন</span>
+                </label>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="সুপারভাইজার, খাত বা নোট লিখুন..."
+                  className="w-full px-3 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-medium outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 print:hidden">
+            <div className="vms-bevel-card rounded-xl p-3">
+              <div className="text-[11px] font-bold text-slate-500">মোট সংরক্ষিত রেকর্ড</div>
+              <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                {toBengaliDigits(dbSummary.count)} টি
+              </div>
+            </div>
+            <div className="vms-bevel-card rounded-xl p-3">
+              <div className="text-[11px] font-bold text-slate-500">মোট আপ ট্রিপ খরচ</div>
+              <div className="text-lg font-black text-[#0284c7] dark:text-[#00f0ff] tabular-nums mt-0.5">
+                {formatTaka(dbSummary.totalUp)}
+              </div>
+            </div>
+            <div className="vms-bevel-card rounded-xl p-3">
+              <div className="text-[11px] font-bold text-slate-500">মোট ডাউন ট্রিপ খরচ</div>
+              <div className="text-lg font-black text-[#059669] dark:text-[#00ff88] tabular-nums mt-0.5">
+                {formatTaka(dbSummary.totalDown)}
+              </div>
+            </div>
+            <div className="vms-bevel-card rounded-xl p-3">
+              <div className="text-[11px] font-bold text-slate-500">সর্বমোট ট্রিপ খরচ</div>
+              <div className="text-lg font-black text-[#d97706] dark:text-[#ff9f1c] tabular-nums mt-0.5">
+                {formatTaka(dbSummary.totalAll)}
+              </div>
+            </div>
+          </div>
+
+          {/* Central Expense Database Table */}
+          <div
+            id="printable-trip-expenses-database"
+            className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden"
+          >
+            <div className="px-4 py-2.5 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs sm:text-sm font-black">
+                  {user?.company?.name || 'কোম্পানি'} — কেন্দ্রীয় খরচের ডাটাবেজ
+                </h3>
+                <p className="text-[10.5px] text-[#dbeafe]">
+                  {showAllDates
+                    ? 'সকল তারিখের সংরক্ষিত রেকর্ড'
+                    : `${formatBengaliDate(startDate)} থেকে ${formatBengaliDate(endDate)}`}
+                </p>
+              </div>
+              <span className="text-xs font-black tabular-nums text-[#bfdbfe]">
+                মোট: {toBengaliDigits(dbSummary.count)} টি • লকড রেকর্ড:{' '}
+                {toBengaliDigits(dbSummary.lockedRecordCount)} টি
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs report-table">
+                <thead>
+                  <tr className="bg-[#eff6ff] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-[#93c5fd] border-b border-slate-300 dark:border-[#1e3358] font-extrabold">
+                    <th className="py-2.5 px-2.5 text-center w-12">ক্রম</th>
+                    <th className="py-2.5 px-3">তারিখ</th>
+                    <th className="py-2.5 px-3">গাড়ি নং</th>
+                    <th className="py-2.5 px-3">সুপারভাইজার</th>
+                    <th className="py-2.5 px-3 text-right">আপ খরচ</th>
+                    <th className="py-2.5 px-3 text-right">ডাউন খরচ</th>
+                    <th className="py-2.5 px-3 text-right">মোট খরচ</th>
+                    <th className="py-2.5 px-3 text-right">৩য় অংশ ফলাফল</th>
+                    <th className="py-2.5 px-3 text-center">লক অবস্থা</th>
+                    <th className="py-2.5 px-3 text-right print:hidden">একশন</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-[#1e3358]">
+                  {filteredDbRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                        নির্বাচিত ফিল্টারে কোনো খরচ বা ওয়েবিল রেকর্ড পাওয়া যায়নি।
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDbRows.map((exp, idx) => {
+                      const up = hasSplitExpenseData(exp)
+                        ? computeTripExpenseUpTotal(exp)
+                        : computeTripExpenseTotal(exp);
+                      const down = hasSplitExpenseData(exp) ? computeTripExpenseDownTotal(exp) : 0;
+                      const tot = computeTripExpenseTotal(exp);
+                      const ws = exp.waybillSummary;
+                      const hasLocks =
+                        (exp.lockedUpKeys?.length || 0) > 0 ||
+                        (exp.lockedDownKeys?.length || 0) > 0 ||
+                        Boolean(exp.upCustomExpenses?.some((i) => i.isLocked)) ||
+                        Boolean(exp.downCustomExpenses?.some((i) => i.isLocked)) ||
+                        Boolean(exp.officeCreditItems?.some((i) => i.isLocked)) ||
+                        Boolean(exp.officeDebitItems?.some((i) => i.isLocked));
+
+                      return (
+                        <tr
+                          key={exp.id}
+                          className="odd:bg-white even:bg-[#f8fafc] dark:odd:bg-[#0f1d36] dark:even:bg-[#0b162c]"
+                        >
+                          <td className="py-2 px-2.5 text-center font-mono tabular-nums">
+                            {toBengaliDigits(idx + 1)}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap font-semibold">
+                            {formatBengaliDate(exp.operationalDate)}
+                          </td>
+                          <td className="py-2 px-3 font-black whitespace-nowrap">
+                            {exp.vehicleRegNo}
+                          </td>
+                          <td className="py-2 px-3 whitespace-nowrap">{exp.supervisor || '—'}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#0284c7] dark:text-[#00f0ff] font-bold">
+                            {formatTaka(up)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#059669] dark:text-[#00ff88] font-bold">
+                            {formatTaka(down)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums font-black text-slate-900 dark:text-white">
+                            {formatTaka(tot)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap">
+                            {ws ? (
+                              ws.finalDirection === 'OFFICE_PAY' ? (
+                                <span className="text-rose-600 dark:text-[#ff3b5c]">
+                                  দেনা {formatTaka(ws.finalNetAmount)}
+                                </span>
+                              ) : ws.finalDirection === 'SUPERVISOR_DEPOSIT' ? (
+                                <span className="text-emerald-700 dark:text-[#00ff88]">
+                                  জমা {formatTaka(ws.finalNetAmount)}
+                                </span>
+                              ) : (
+                                <span>সমান</span>
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-center">
+                            {hasLocks ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[10.5px] font-bold">
+                                <Lock className="w-3 h-3" />
+                                <span>লকড</span>
+                              </span>
+                            ) : (
+                              <span className="text-[10.5px] text-slate-500">খোলা</span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right print:hidden">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {onOpenWaybillReport && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenWaybillReport(exp.operationalDate, exp.vehicleRegNo)
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] dark:bg-[#1e3358] hover:bg-[#dbeafe] text-[#1d4ed8] dark:text-[#00f0ff] rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                >
+                                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                                  <span>ওয়েবিলে খুলুন</span>
+                                </button>
+                              )}
+                              {canEdit && (!hasLocks || canManageLocks) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(exp)}
+                                  className="p-1.5 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
+                                  title="রেকর্ড মুছুন"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {filteredDbRows.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-[#eff6ff] dark:bg-[#162744] font-black tabular-nums">
+                      <td colSpan={4} className="py-2.5 px-3 text-right">
+                        সর্বমোট ({toBengaliDigits(filteredDbRows.length)} টি):
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-[#0284c7] dark:text-[#00f0ff]">
+                        {formatTaka(dbSummary.totalUp)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-[#059669] dark:text-[#00ff88]">
+                        {formatTaka(dbSummary.totalDown)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-slate-900 dark:text-white">
+                        {formatTaka(dbSummary.totalAll)}
+                      </td>
+                      <td colSpan={3} />
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* In-App Delete Confirmation Modal */}
       {deleteTarget && (
@@ -1264,13 +1645,13 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
         >
           <div className="bg-white dark:bg-[#0f1d36] w-full max-w-sm rounded-2xl border border-slate-200 dark:border-[#1e3358] shadow-2xl overflow-hidden">
             <div className="bg-rose-600 px-4 py-3 text-white font-black text-sm">
-              ট্রিপ খরচ মুছে ফেলার নিশ্চিতকরণ
+              খরচ ডাটাবেজ রেকর্ড মুছে ফেলার নিশ্চিতকরণ
             </div>
             <div className="p-4 space-y-3 text-xs text-slate-700 dark:text-slate-200">
               <p className="font-semibold">
                 আপনি কি নিশ্চিতভাবে গাড়ি <strong>{deleteTarget.vehicleRegNo}</strong> (
                 {formatBengaliDate(deleteTarget.operationalDate)}) এর{' '}
-                <strong>{formatTaka(computeTripExpenseTotal(deleteTarget))}</strong> ট্রিপ খরচ রেকর্ডটি মুছে ফেলতে চান?
+                <strong>{formatTaka(computeTripExpenseTotal(deleteTarget))}</strong> খরচ রেকর্ডটি ডাটাবেজ থেকে মুছে ফেলতে চান?
               </p>
               <div className="flex justify-end gap-2 pt-2">
                 <button

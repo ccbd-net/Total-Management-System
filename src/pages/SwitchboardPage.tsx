@@ -227,22 +227,22 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           onClick: () => onNavigateTo('reconciliation'),
         },
         {
-          id: 'trip_expenses',
-          label: 'ট্রিপ খরচ এন্ট্রি',
-          subtitle: 'আপ/ডাউন ট্রিপ খরচ ও খাত এডিট',
-          icon: Receipt,
-          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
-          iconColor: 'text-rose-600 dark:text-[#ff3b5c]',
-          onClick: () => onNavigateTo('trip_expenses'),
-        },
-        {
           id: 'waybill_report',
           label: 'ওয়েবিল রিপোর্ট',
-          subtitle: '৩-অংশ হিসাব ও অফিস সেটেলমেন্ট',
+          subtitle: 'সরাসরি খরচ এন্ট্রি ও ৩-অংশ হিসাব',
           icon: FileSpreadsheet,
           iconBg: 'bg-emerald-50 dark:bg-[#00ff88]/12 border-emerald-200 dark:border-[#00ff88]/40',
           iconColor: 'text-emerald-600 dark:text-[#00ff88]',
           onClick: () => onNavigateTo('waybill_report'),
+        },
+        {
+          id: 'trip_expenses',
+          label: 'খরচ ডাটা ফ্যাক্টরী',
+          subtitle: 'খরচ খাত, এমাউন্ট লক ও ডাটাবেজ',
+          icon: Receipt,
+          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+          iconColor: 'text-rose-600 dark:text-[#ff3b5c]',
+          onClick: () => onNavigateTo('trip_expenses'),
         }
       );
     }

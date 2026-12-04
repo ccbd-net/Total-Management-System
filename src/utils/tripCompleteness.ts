@@ -16,6 +16,10 @@ export const DEFAULT_TRIP_EXPENSE_CATEGORIES: TripExpenseCategoryConfig[] = [
     id: 'tollExpense',
     label: 'টোল ও ফেরি খরচ',
     legacyKey: 'tollExpense',
+    defaultUpAmount: 0,
+    defaultDownAmount: 0,
+    isUpLocked: false,
+    isDownLocked: false,
     enabled: true,
     order: 1,
   },
@@ -23,6 +27,10 @@ export const DEFAULT_TRIP_EXPENSE_CATEGORIES: TripExpenseCategoryConfig[] = [
     id: 'driverAllowance',
     label: 'ড্রাইভার খোরাকি / ভাতা',
     legacyKey: 'driverAllowance',
+    defaultUpAmount: 0,
+    defaultDownAmount: 0,
+    isUpLocked: false,
+    isDownLocked: false,
     enabled: true,
     order: 2,
   },
@@ -30,6 +38,10 @@ export const DEFAULT_TRIP_EXPENSE_CATEGORIES: TripExpenseCategoryConfig[] = [
     id: 'supervisorAllowance',
     label: 'সুপারভাইজার খোরাকি',
     legacyKey: 'supervisorAllowance',
+    defaultUpAmount: 0,
+    defaultDownAmount: 0,
+    isUpLocked: false,
+    isDownLocked: false,
     enabled: true,
     order: 3,
   },
@@ -37,6 +49,10 @@ export const DEFAULT_TRIP_EXPENSE_CATEGORIES: TripExpenseCategoryConfig[] = [
     id: 'helperAllowance',
     label: 'হেল্পার ভাতা',
     legacyKey: 'helperAllowance',
+    defaultUpAmount: 0,
+    defaultDownAmount: 0,
+    isUpLocked: false,
+    isDownLocked: false,
     enabled: true,
     order: 4,
   },
@@ -44,6 +60,10 @@ export const DEFAULT_TRIP_EXPENSE_CATEGORIES: TripExpenseCategoryConfig[] = [
     id: 'maintenanceExpense',
     label: 'মেরামত / ঘাট / রাস্তা',
     legacyKey: 'maintenanceExpense',
+    defaultUpAmount: 0,
+    defaultDownAmount: 0,
+    isUpLocked: false,
+    isDownLocked: false,
     enabled: true,
     order: 5,
   },
@@ -82,10 +102,21 @@ export function normalizeTripExpenseCategories(
         ? id
         : undefined;
 
+    const rawUpAmt = Number(item.defaultUpAmount);
+    const rawDownAmt = Number(item.defaultDownAmount);
+    const defaultUpAmount =
+      Number.isFinite(rawUpAmt) && rawUpAmt >= 0 ? Math.round(rawUpAmt * 100) / 100 : 0;
+    const defaultDownAmount =
+      Number.isFinite(rawDownAmt) && rawDownAmt >= 0 ? Math.round(rawDownAmt * 100) / 100 : 0;
+
     cleaned.push({
       id,
       label,
       legacyKey,
+      defaultUpAmount,
+      defaultDownAmount,
+      isUpLocked: Boolean(item.isUpLocked),
+      isDownLocked: Boolean(item.isDownLocked),
       enabled: item.enabled !== false,
       order: Number.isFinite(Number(item.order)) ? Number(item.order) : i + 1,
     });

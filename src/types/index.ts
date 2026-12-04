@@ -313,6 +313,10 @@ export interface TripExpenseCategoryConfig {
     | 'supervisorAllowance'
     | 'helperAllowance'
     | 'maintenanceExpense';
+  defaultUpAmount?: number;
+  defaultDownAmount?: number;
+  isUpLocked?: boolean;
+  isDownLocked?: boolean;
   enabled: boolean;
   order: number;
 }

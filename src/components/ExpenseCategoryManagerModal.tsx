@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 import type { TripExpenseCategoryConfig } from '../types/index.ts';
 import {
   DEFAULT_TRIP_EXPENSE_CATEGORIES,
@@ -17,6 +18,8 @@ import {
   SlidersHorizontal,
   AlertCircle,
   CheckCircle2,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 
 interface ExpenseCategoryManagerModalProps {
@@ -26,14 +29,30 @@ interface ExpenseCategoryManagerModalProps {
   onSaved: (categories: TripExpenseCategoryConfig[]) => void;
 }
 
+function parseNonNegativeMoney(raw: string): number {
+  const ascii = String(raw || '')
+    .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+    .replace(/[^0-9.]/g, '');
+  const n = Number(ascii);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n * 100) / 100;
+}
+
 export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalProps> = ({
   isOpen,
   onClose,
   initialCategories,
   onSaved,
 }) => {
+  const { isSystemDeveloper, isManager1Only } = useAuth();
+  const canManageLocks = Boolean(!isSystemDeveloper && isManager1Only);
+
   const [items, setItems] = useState<TripExpenseCategoryConfig[]>([]);
   const [newLabel, setNewLabel] = useState<string>('');
+  const [newUpAmount, setNewUpAmount] = useState<string>('');
+  const [newDownAmount, setNewDownAmount] = useState<string>('');
+  const [newUpLocked, setNewUpLocked] = useState<boolean>(false);
+  const [newDownLocked, setNewDownLocked] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
@@ -41,18 +60,21 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
     if (isOpen) {
       setItems(normalizeTripExpenseCategories(initialCategories));
       setNewLabel('');
+      setNewUpAmount('');
+      setNewDownAmount('');
+      setNewUpLocked(false);
+      setNewDownLocked(false);
       setErrorMsg('');
     }
   }, [isOpen, initialCategories]);
 
   if (!isOpen) return null;
 
-  const handleRename = (id: string, value: string) => {
-    setItems((prev) => prev.map((c) => (c.id === id ? { ...c, label: value } : c)));
-  };
+  const isRowLockedForCurrentUser = (cat: TripExpenseCategoryConfig) =>
+    !canManageLocks && Boolean(cat.isUpLocked || cat.isDownLocked);
 
-  const handleToggleEnabled = (id: string) => {
-    setItems((prev) => prev.map((c) => (c.id === id ? { ...c, enabled: !c.enabled } : c)));
+  const handleUpdate = (id: string, patch: Partial<TripExpenseCategoryConfig>) => {
+    setItems((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
 
   const handleMove = (index: number, dir: -1 | 1) => {
@@ -66,14 +88,18 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
     });
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = (cat: TripExpenseCategoryConfig) => {
+    if (isRowLockedForCurrentUser(cat)) {
+      setErrorMsg('লকড করা খাত শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) মুছতে পারবেন।');
+      return;
+    }
     setItems((prev) => {
       if (prev.length <= 1) {
         setErrorMsg('কমপক্ষে একটি খরচ খাত তালিকাভুক্ত থাকতে হবে।');
         return prev;
       }
       return prev
-        .filter((c) => c.id !== id)
+        .filter((c) => c.id !== cat.id)
         .map((c, idx) => ({ ...c, order: idx + 1 }));
     });
   };
@@ -94,14 +120,26 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
       {
         id: `expcat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         label: clean,
+        defaultUpAmount: parseNonNegativeMoney(newUpAmount),
+        defaultDownAmount: parseNonNegativeMoney(newDownAmount),
+        isUpLocked: canManageLocks ? newUpLocked : false,
+        isDownLocked: canManageLocks ? newDownLocked : false,
         enabled: true,
         order: prev.length + 1,
       },
     ]);
     setNewLabel('');
+    setNewUpAmount('');
+    setNewDownAmount('');
+    setNewUpLocked(false);
+    setNewDownLocked(false);
   };
 
   const handleResetDefaults = () => {
+    if (!canManageLocks && items.some((c) => c.isUpLocked || c.isDownLocked)) {
+      setErrorMsg('লকড করা খাত থাকায় শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) রিসেট করতে পারবেন।');
+      return;
+    }
     setErrorMsg('');
     setItems(DEFAULT_TRIP_EXPENSE_CATEGORIES.map((c) => ({ ...c })));
   };
@@ -113,6 +151,10 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
     const cleaned = items.map((c, idx) => ({
       ...c,
       label: c.label.trim(),
+      defaultUpAmount: Math.max(0, Number(c.defaultUpAmount) || 0),
+      defaultDownAmount: Math.max(0, Number(c.defaultDownAmount) || 0),
+      isUpLocked: Boolean(c.isUpLocked),
+      isDownLocked: Boolean(c.isDownLocked),
       order: idx + 1,
     }));
 
@@ -144,7 +186,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
       role="dialog"
       aria-modal="true"
     >
-      <div className="bg-white dark:bg-[#0f1d36] w-full max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-[#1e3358] flex flex-col max-h-[92dvh] overflow-hidden">
+      <div className="bg-white dark:bg-[#0f1d36] w-full max-w-3xl rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-[#1e3358] flex flex-col max-h-[92dvh] overflow-hidden">
         {/* Header */}
         <div className="shrink-0 bg-[#1d4ed8] px-4 py-3 text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -153,10 +195,10 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black truncate">
-                বিল্ট-ইন ট্রিপ খরচ খাত এডিট (কোম্পানি কাস্টমাইজেশন)
+                ট্রিপ খরচ খাত ফ্যাক্টরি (খাত, এমাউন্ট ও লক)
               </h3>
               <p className="text-[11px] text-[#dbeafe] truncate">
-                খরচের খাতের নাম পরিবর্তন, নতুন খাত যোগ, ক্রমবিন্যাস ও চালু/বন্ধ করুন
+                খাতের নাম, আপ/ডাউন নির্ধারিত এমাউন্ট ও এডমিন লক সেট করুন — ওয়েবিলে অটো যুক্ত হবে
               </p>
             </div>
           </div>
@@ -181,100 +223,237 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
             <div className="p-2.5 bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] rounded-xl text-[11px] font-semibold text-[#1e3a8a] dark:text-slate-300 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-[#1d4ed8] dark:text-[#00f0ff] shrink-0" />
               <span>
-                এখানে পরিবর্তন করলে আপ ট্রিপ এবং ডাউন ট্রিপ উভয় পার্টের খরচ এন্ট্রিতে আপনার কোম্পানির নিজস্ব খাতগুলোই দেখাবে।
+                {canManageLocks
+                  ? 'এখানে নির্ধারিত এমাউন্ট ও লক (🔒) ওয়েবিলের অংশ ১ (আপ) এবং অংশ ২ (ডাউন)-এ অটো প্রি-লোড হয়ে লকড থাকবে।'
+                  : 'আপনি আনলকড খাত যোগ/সম্পাদনা করতে পারবেন। তালা (লক) ও লকড এমাউন্ট শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) পরিবর্তন করতে পারবেন।'}
               </span>
             </div>
 
             {/* Add New Built-in Category */}
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={newLabel}
-                onChange={(e) => setNewLabel(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddNew();
-                  }
-                }}
-                placeholder="নতুন বিল্ট-ইন খরচ খাতের নাম (যেমন: ঘাট / পুলিশ / চা নাস্তা / পার্কিং)"
-                className="flex-1 px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-              />
-              <button
-                type="button"
-                onClick={handleAddNew}
-                className="min-h-[38px] px-3.5 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>খাত যোগ করুন</span>
-              </button>
+            <div className="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] space-y-2">
+              <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                নতুন খরচ খাত ফ্যাক্টরিতে যোগ করুন
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddNew();
+                    }
+                  }}
+                  placeholder="খাতের নাম (যেমন: পদ্মা সেতু টোল / স্টাফ)"
+                  className="sm:col-span-5 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                />
+                <div className="sm:col-span-3 flex items-center gap-1">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={newUpAmount}
+                    onChange={(e) => setNewUpAmount(e.target.value)}
+                    placeholder="আপ (৳)"
+                    className="w-full px-2 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums text-slate-900 dark:text-white outline-none"
+                  />
+                  {canManageLocks && (
+                    <button
+                      type="button"
+                      onClick={() => setNewUpLocked((p) => !p)}
+                      className={`p-2 rounded-lg border cursor-pointer shrink-0 ${
+                        newUpLocked
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                          : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-400'
+                      }`}
+                      title="আপ এমাউন্ট লক"
+                    >
+                      {newUpLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                </div>
+                <div className="sm:col-span-3 flex items-center gap-1">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={newDownAmount}
+                    onChange={(e) => setNewDownAmount(e.target.value)}
+                    placeholder="ডাউন (৳)"
+                    className="w-full px-2 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums text-slate-900 dark:text-white outline-none"
+                  />
+                  {canManageLocks && (
+                    <button
+                      type="button"
+                      onClick={() => setNewDownLocked((p) => !p)}
+                      className={`p-2 rounded-lg border cursor-pointer shrink-0 ${
+                        newDownLocked
+                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                          : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-400'
+                      }`}
+                      title="ডাউন এমাউন্ট লক"
+                    >
+                      {newDownLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddNew}
+                  className="sm:col-span-1 min-h-[36px] px-2.5 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-lg inline-flex items-center justify-center cursor-pointer"
+                  title="যোগ করুন"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* List of Built-in Categories */}
             <div className="space-y-2">
-              {items.map((cat, idx) => (
-                <div
-                  key={cat.id}
-                  className={`flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl border transition-all ${
-                    cat.enabled
-                      ? 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
-                      : 'bg-slate-100/80 dark:bg-[#091224] border-slate-200/70 dark:border-[#162744] opacity-70'
-                  }`}
-                >
-                  <span className="w-6 text-center text-[11px] font-black text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    {toBengaliDigits(idx + 1)}.
-                  </span>
+              {items.map((cat, idx) => {
+                const lockTitle = isRowLockedForCurrentUser(cat);
+                const lockUp = !canManageLocks && Boolean(cat.isUpLocked);
+                const lockDown = !canManageLocks && Boolean(cat.isDownLocked);
+                return (
+                  <div
+                    key={cat.id}
+                    className={`flex flex-wrap lg:flex-nowrap items-center gap-2 p-2.5 rounded-xl border transition-all ${
+                      cat.enabled
+                        ? 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
+                        : 'bg-slate-100/80 dark:bg-[#091224] border-slate-200/70 dark:border-[#162744] opacity-70'
+                    }`}
+                  >
+                    <span className="w-6 text-center text-[11px] font-black text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                      {toBengaliDigits(idx + 1)}.
+                    </span>
 
-                  <input
-                    type="text"
-                    value={cat.label}
-                    onChange={(e) => handleRename(cat.id, e.target.value)}
-                    placeholder="খরচ খাতের নাম"
-                    className="flex-1 min-w-[160px] px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-                  />
+                    <input
+                      type="text"
+                      value={cat.label}
+                      readOnly={lockTitle}
+                      onChange={(e) => handleUpdate(cat.id, { label: e.target.value })}
+                      placeholder="খরচ খাতের নাম"
+                      className={`flex-1 min-w-[140px] px-2.5 py-1.5 border rounded-lg text-xs font-bold outline-none ${
+                        lockTitle
+                          ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700 cursor-not-allowed'
+                          : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] focus:ring-2 focus:ring-[#1d4ed8]'
+                      }`}
+                    />
 
-                  <div className="flex items-center gap-1 shrink-0 ml-auto">
-                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer select-none">
+                    {/* UP Default Amount + Lock */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] font-bold text-[#0284c7] dark:text-[#38bdf8]">আপ:</span>
                       <input
-                        type="checkbox"
-                        checked={cat.enabled}
-                        onChange={() => handleToggleEnabled(cat.id)}
-                        className="accent-[#1d4ed8] cursor-pointer"
+                        type="text"
+                        inputMode="decimal"
+                        value={cat.defaultUpAmount ? String(cat.defaultUpAmount) : ''}
+                        readOnly={lockUp}
+                        onChange={(e) =>
+                          handleUpdate(cat.id, {
+                            defaultUpAmount: parseNonNegativeMoney(e.target.value),
+                          })
+                        }
+                        placeholder="০"
+                        className={`w-20 px-2 py-1 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
+                          cat.isUpLocked
+                            ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358]'
+                        }`}
                       />
-                      <span className={cat.enabled ? 'text-emerald-700 dark:text-[#00ff88]' : 'text-slate-500'}>
-                        {cat.enabled ? 'চালু' : 'বন্ধ'}
-                      </span>
-                    </label>
+                      <button
+                        type="button"
+                        disabled={!canManageLocks}
+                        onClick={() => handleUpdate(cat.id, { isUpLocked: !cat.isUpLocked })}
+                        className={`p-1.5 rounded-lg border cursor-pointer disabled:opacity-55 ${
+                          cat.isUpLocked
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-400'
+                        }`}
+                        title={cat.isUpLocked ? 'আপ লকড (মাস্টার এডমিন)' : 'আপ লক করুন'}
+                      >
+                        {cat.isUpLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      </button>
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleMove(idx, -1)}
-                      disabled={idx === 0}
-                      className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                      title="উপরে তুলুন"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleMove(idx, 1)}
-                      disabled={idx === items.length - 1}
-                      className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
-                      title="নিচে নামান"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(cat.id)}
-                      className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-100 cursor-pointer"
-                      title="খাত মুছুন"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {/* DOWN Default Amount + Lock */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-[10px] font-bold text-emerald-700 dark:text-[#00ff88]">ডাউন:</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={cat.defaultDownAmount ? String(cat.defaultDownAmount) : ''}
+                        readOnly={lockDown}
+                        onChange={(e) =>
+                          handleUpdate(cat.id, {
+                            defaultDownAmount: parseNonNegativeMoney(e.target.value),
+                          })
+                        }
+                        placeholder="০"
+                        className={`w-20 px-2 py-1 border rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none ${
+                          cat.isDownLocked
+                            ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358]'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        disabled={!canManageLocks}
+                        onClick={() => handleUpdate(cat.id, { isDownLocked: !cat.isDownLocked })}
+                        className={`p-1.5 rounded-lg border cursor-pointer disabled:opacity-55 ${
+                          cat.isDownLocked
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                            : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-400'
+                        }`}
+                        title={cat.isDownLocked ? 'ডাউন লকড (মাস্টার এডমিন)' : 'ডাউন লক করুন'}
+                      >
+                        {cat.isDownLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0 ml-auto">
+                      <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={cat.enabled}
+                          disabled={lockTitle}
+                          onChange={() => handleUpdate(cat.id, { enabled: !cat.enabled })}
+                          className="accent-[#1d4ed8] cursor-pointer"
+                        />
+                        <span className={cat.enabled ? 'text-emerald-700 dark:text-[#00ff88]' : 'text-slate-500'}>
+                          {cat.enabled ? 'চালু' : 'বন্ধ'}
+                        </span>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => handleMove(idx, -1)}
+                        disabled={idx === 0}
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                        title="উপরে তুলুন"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMove(idx, 1)}
+                        disabled={idx === items.length - 1}
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-35 cursor-pointer"
+                        title="নিচে নামান"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={lockTitle}
+                        onClick={() => handleDelete(cat)}
+                        className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-100 disabled:opacity-35 cursor-pointer"
+                        title="খাত মুছুন"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -305,7 +484,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
                 className="min-h-[38px] px-4 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'খাত তালিকা সংরক্ষণ'}</span>
+                <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'ফ্যাক্টরি তালিকা সংরক্ষণ'}</span>
               </button>
             </div>
           </div>

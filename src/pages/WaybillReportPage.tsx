@@ -70,6 +70,7 @@ import {
 interface WaybillReportPageProps {
   initialDate?: string;
   initialVehicleRegNo?: string;
+  onOpenExpenseFactory?: () => void;
 }
 
 interface EditableCustomRow {
@@ -142,6 +143,7 @@ function parseMoneyInput(raw: string): number {
 export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
   initialDate,
   initialVehicleRegNo,
+  onOpenExpenseFactory,
 }) => {
   const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin, isManager1Only } =
     useAuth();
@@ -432,10 +434,28 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
       setLinkedReconciliationId(exp?.reconciliationId || defaults?.reconciliationId);
 
       if (!exp) {
-        setUpValues({});
-        setDownValues({});
-        setLockedUpKeys([]);
-        setLockedDownKeys([]);
+        const initUp: Record<string, string> = {};
+        const initDown: Record<string, string> = {};
+        const initLockedUp: string[] = [];
+        const initLockedDown: string[] = [];
+
+        for (const cat of activeCategories) {
+          const upAmt = Math.max(0, Number(cat.defaultUpAmount) || 0);
+          const downAmt = Math.max(0, Number(cat.defaultDownAmount) || 0);
+          if (upAmt > 0 || cat.isUpLocked) {
+            initUp[cat.id] = upAmt > 0 ? String(upAmt) : '0';
+          }
+          if (downAmt > 0 || cat.isDownLocked) {
+            initDown[cat.id] = downAmt > 0 ? String(downAmt) : '0';
+          }
+          if (cat.isUpLocked) initLockedUp.push(cat.id);
+          if (cat.isDownLocked) initLockedDown.push(cat.id);
+        }
+
+        setUpValues(initUp);
+        setDownValues(initDown);
+        setLockedUpKeys(initLockedUp);
+        setLockedDownKeys(initLockedDown);
         setUpCustomRows([]);
         setDownCustomRows([]);
         setNotes('');
@@ -579,7 +599,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
         );
       }
     },
-    [enabledPresets]
+    [enabledPresets, activeCategories]
   );
 
   // Auto-select initial vehicle or first vehicle on date once loaded
@@ -1195,7 +1215,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />
-              <span>অফিস খাত ও লক সেটিংস</span>
+              <span>অফিস খাত প্রিসেট</span>
             </button>
 
             {canEdit && (
@@ -1205,7 +1225,18 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                 className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>ট্রিপ খরচ খাত</span>
+                <span>খাত ও এমাউন্ট এডিট</span>
+              </button>
+            )}
+
+            {onOpenExpenseFactory && (
+              <button
+                type="button"
+                onClick={onOpenExpenseFactory}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>খরচ ডাটা ফ্যাক্টরী</span>
               </button>
             )}
 
@@ -1351,7 +1382,20 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                       }`}
                     >
                       <td className="font-mono tabular-nums">{toBengaliDigits(idx + 1)}</td>
-                      <td className="font-extrabold whitespace-nowrap">{row.vehicleRegNo}</td>
+                      <td className="font-extrabold whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span>{row.vehicleRegNo}</span>
+                          {row.expense ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-[#00ff88] text-[9.5px] font-extrabold">
+                              সংরক্ষিত
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold">
+                              বাকি
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="max-w-[180px] truncate">{row.routeLabel}</td>
                       <td className="whitespace-nowrap">{row.supervisor || '—'}</td>
                       <td
@@ -1699,6 +1743,21 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                           </tr>
                         ))}
 
+                        {canEdit && (
+                          <tr>
+                            <td colSpan={3} className="px-2 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c]/50">
+                              <button
+                                type="button"
+                                onClick={() => handleAddTripCustomRow('UP')}
+                                className="w-full py-1 rounded-lg border border-dashed border-[#1d4ed8]/50 text-[#1d4ed8] dark:text-[#38bdf8] hover:bg-[#eff6ff] dark:hover:bg-[#132544] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>আপ ট্রিপে সরাসরি নতুন খরচ যোগ করুন</span>
+                              </button>
+                            </td>
+                          </tr>
+                        )}
+
                         {/* Auto Fuel Expense Deduction */}
                         <tr className="bg-[#f8fafc] dark:bg-[#0b162c]/80 font-bold">
                           <td className="px-3 py-1.5 text-slate-800 dark:text-slate-100 border-r border-slate-200 dark:border-[#1e3358]">
@@ -2013,6 +2072,21 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                             </td>
                           </tr>
                         ))}
+
+                        {canEdit && (
+                          <tr>
+                            <td colSpan={3} className="px-2 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c]/50">
+                              <button
+                                type="button"
+                                onClick={() => handleAddTripCustomRow('DOWN')}
+                                className="w-full py-1 rounded-lg border border-dashed border-emerald-600/50 text-emerald-700 dark:text-[#00ff88] hover:bg-emerald-50 dark:hover:bg-[#132544] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>ডাউন ট্রিপে সরাসরি নতুন খরচ যোগ করুন</span>
+                              </button>
+                            </td>
+                          </tr>
+                        )}
 
                         {/* Auto Vehicle Rent (UP+DOWN) Deduction */}
                         <tr className="bg-[#f8fafc] dark:bg-[#0b162c]/80 font-bold">
@@ -2897,8 +2971,34 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
         onClose={() => setShowCatManager(false)}
         initialCategories={categories}
         onSaved={(nextCats) => {
-          setCategories(normalizeTripExpenseCategories(nextCats));
-          setSuccessMsg('ট্রিপ খরচের বিল্ট-ইন খাত তালিকা আপডেট করা হয়েছে!');
+          const norm = normalizeTripExpenseCategories(nextCats);
+          setCategories(norm);
+          if (!editingExpenseId) {
+            const enabledCats = norm.filter((c) => c.enabled);
+            setUpValues((prev) => {
+              const copy = { ...prev };
+              for (const cat of enabledCats) {
+                const upAmt = Math.max(0, Number(cat.defaultUpAmount) || 0);
+                if (cat.isUpLocked || (!copy[cat.id] && upAmt > 0)) {
+                  copy[cat.id] = upAmt > 0 ? String(upAmt) : '0';
+                }
+              }
+              return copy;
+            });
+            setDownValues((prev) => {
+              const copy = { ...prev };
+              for (const cat of enabledCats) {
+                const downAmt = Math.max(0, Number(cat.defaultDownAmount) || 0);
+                if (cat.isDownLocked || (!copy[cat.id] && downAmt > 0)) {
+                  copy[cat.id] = downAmt > 0 ? String(downAmt) : '0';
+                }
+              }
+              return copy;
+            });
+            setLockedUpKeys(enabledCats.filter((c) => c.isUpLocked).map((c) => c.id));
+            setLockedDownKeys(enabledCats.filter((c) => c.isDownLocked).map((c) => c.id));
+          }
+          setSuccessMsg('ট্রিপ খরচের খাত ফ্যাক্টরী তালিকা আপডেট করা হয়েছে!');
         }}
       />
 
