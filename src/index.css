@@ -6,6 +6,7 @@
   body {
     max-width: 100%;
     overflow-x: clip;
+    font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: #f8fafc;
     color: #0f172a;
     color-scheme: light;
@@ -49,13 +50,14 @@
     margin-top: 0.75rem !important;
   }
 
-  /* Compact Spreadsheet Headings inside pages */
+  /* Compact Minimal Headings & Cards inside pages (excludes fixed modals & print sheets) */
   .vms-excel-shell h1:not(.no-compact),
-  .vms-excel-shell h2:not(.no-compact) {
+  .vms-excel-shell h2:not(.no-compact),
+  .vms-excel-shell h3:not(.no-compact) {
     letter-spacing: -0.01em;
+    line-height: 1.25;
   }
 
-  /* Compact Cards & Panels inside pages (excludes fixed modals & print sheets) */
   .vms-excel-shell .rounded-3xl:not(.fixed *) {
     border-radius: 0.75rem;
   }
@@ -64,13 +66,13 @@
   }
   .vms-excel-shell .p-5:not(.fixed *),
   .vms-excel-shell .p-6:not(.fixed *) {
-    padding: 0.75rem 0.875rem;
+    padding: 0.625rem 0.75rem;
   }
   @media (min-width: 640px) {
     .vms-excel-shell .sm\:p-8:not(.fixed *),
     .vms-excel-shell .sm\:p-6:not(.fixed *),
     .vms-excel-shell .sm\:p-5:not(.fixed *) {
-      padding: 0.875rem 1rem;
+      padding: 0.75rem 0.875rem;
     }
   }
 
@@ -83,22 +85,20 @@
     color: #0f172a;
   }
 
-  /* Every table's top column header row & cells: Beveled Cell + Pure White Header Text */
+  /* Minimal Compact Table Column Headers */
   .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead tr {
     background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
   }
 
   .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead th {
-    padding: 0.45rem 0.55rem;
+    padding: 0.34rem 0.45rem !important;
     background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
     color: #ffffff !important;
     border: 1px solid #1e40af !important;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.34),
-      inset 0 -1px 0 rgba(15, 23, 42, 0.24),
-      0 1px 2px rgba(15, 23, 42, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
     font-weight: 700;
-    font-size: 10.5px;
+    font-size: 10px !important;
+    line-height: 1.25;
     white-space: nowrap;
   }
 
@@ -151,156 +151,202 @@
   }
 
   .vms-bevel-card {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
+    border: 1.5px solid #cbd5e1;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.98),
-      inset 0 -1px 0 rgba(148, 163, 184, 0.14),
-      0 2px 6px rgba(15, 23, 42, 0.055),
-      0 1px 2px rgba(15, 23, 42, 0.03);
+      inset 0 2px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -2px 0 rgba(148, 163, 184, 0.22),
+      0 3px 8px rgba(15, 23, 42, 0.075),
+      0 1px 2px rgba(15, 23, 42, 0.04);
   }
   html.dark .vms-bevel-card {
-    background: linear-gradient(180deg, #132544 0%, #091326 100%);
-    border: 1px solid #1d355e;
+    background: linear-gradient(180deg, #10203d 0%, #081226 100%);
+    border: 1.5px solid #223e6e;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.09),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.72),
-      0 4px 12px rgba(2, 6, 23, 0.55);
+      inset 0 2px 0 rgba(255, 255, 255, 0.09),
+      inset 0 -2px 0 rgba(2, 6, 23, 0.80),
+      0 5px 14px rgba(2, 6, 23, 0.60);
   }
 
+  /* =========================================================================
+     Thick Tactile 3D Bevel + Uniform Touch-Line Glow
+     Day Mode = Neon Green (#00d95f) | Night Mode = Data Code Cyan (#00e5ff)
+     ========================================================================= */
   .vms-bevel-btn {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-    border: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #e5edf7 100%);
+    border: 1.5px solid #b6c5d8;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 -1px 0 rgba(148, 163, 184, 0.14),
-      0 2px 5px rgba(15, 23, 42, 0.055);
+      inset 0 2px 0 rgba(255, 255, 255, 1),
+      inset 0 -3px 0 #c6d4e6,
+      0 3px 6px rgba(15, 23, 42, 0.10);
+    transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, transform 90ms ease;
   }
   .vms-bevel-btn:hover {
-    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
-    border-color: #cbd5e1;
+    background: linear-gradient(180deg, #ffffff 0%, #eaf9f0 100%);
+    border-color: #22c55e;
+  }
+  .vms-bevel-btn:active,
+  .vms-switch-btn:focus-visible {
+    border: 2px solid #00d95f !important;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -2px 0 rgba(0, 175, 78, 0.28),
+      0 0 5px rgba(0, 217, 95, 0.42) !important;
+    transform: translateY(0.5px);
   }
   html.dark .vms-bevel-btn {
-    background: linear-gradient(180deg, #132544 0%, #091326 100%);
-    border: 1px solid #1d355e;
+    background: linear-gradient(180deg, #213761 0%, #132342 100%);
+    border: 1.5px solid #35548d;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.09),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.75),
-      0 4px 10px rgba(2, 6, 23, 0.55);
+      inset 0 2px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -3px 0 rgba(2, 6, 23, 0.78),
+      0 3px 8px rgba(2, 6, 23, 0.55);
   }
   html.dark .vms-bevel-btn:hover {
-    background: linear-gradient(180deg, #172e54 0%, #0d1b36 100%);
-    border-color: #2b4a80;
+    background: linear-gradient(180deg, #284273 0%, #172b52 100%);
+    border-color: #4f77bd;
+  }
+  html.dark .vms-bevel-btn:active,
+  html.dark .vms-switch-btn:focus-visible {
+    background: linear-gradient(180deg, #2b477a 0%, #1a3059 100%) !important;
+    border: 2px solid #00e5ff !important;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.24),
+      inset 0 -2px 0 rgba(2, 6, 23, 0.75),
+      0 0 6px rgba(0, 229, 255, 0.45) !important;
   }
 
   .vms-bevel-btn-active {
-    background: linear-gradient(180deg, #ffffff 0%, #f5faff 100%);
-    border: 1.5px solid #0ea5e9;
+    background: linear-gradient(180deg, #ffffff 0%, #e6fff0 100%);
+    border: 2px solid #00d95f !important;
     box-shadow:
-      inset 0 1px 0 #ffffff,
-      0 0 0 1px rgba(14, 165, 233, 0.12),
-      0 3px 8px rgba(14, 165, 233, 0.14);
+      inset 0 2px 0 #ffffff,
+      inset 0 -2px 0 rgba(0, 175, 78, 0.26),
+      0 0 5px rgba(0, 217, 95, 0.36);
   }
   html.dark .vms-bevel-btn-active {
-    background: linear-gradient(180deg, #102a54 0%, #081734 100%);
-    border: 1.5px solid #1d9bf0;
+    background: linear-gradient(180deg, #284478 0%, #172b52 100%) !important;
+    border: 2px solid #00e5ff !important;
     box-shadow:
-      inset 0 1px 0 rgba(125, 211, 252, 0.22),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.7),
-      0 0 12px rgba(29, 155, 240, 0.28),
-      0 4px 10px rgba(2, 6, 23, 0.6);
+      inset 0 2px 0 rgba(255, 255, 255, 0.26),
+      inset 0 -3px 0 rgba(2, 6, 23, 0.74),
+      0 0 6px rgba(0, 229, 255, 0.44),
+      0 3px 8px rgba(2, 6, 23, 0.55) !important;
   }
 
   .vms-bevel-header {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-    border-bottom: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
+    border-bottom: 1.5px solid #cbd5e1;
     color: #0f172a;
-    box-shadow:
-      inset 0 1px 0 #ffffff,
-      0 1px 3px rgba(15, 23, 42, 0.04);
+    padding: 0.45rem 0.75rem;
+    box-shadow: inset 0 1px 0 #ffffff;
   }
   html.dark .vms-bevel-header {
-    background: linear-gradient(180deg, #15294c 0%, #0b1730 100%);
-    border-bottom: 1px solid #1d355e;
+    background: linear-gradient(180deg, #10203d 0%, #09152b 100%);
+    border-bottom: 1.5px solid #1f3966;
     color: #f8fafc;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   /* =========================================================================
-     Segmented Option Tab Groups — Selected: White 10% Transparent + 3D Bevel
+     Segmented Option Tab Groups — Thick Bevel + Uniform Touch Glow
      ========================================================================= */
   .vms-tab-group {
-    background: linear-gradient(180deg, #1e3a8a 0%, #172e6e 100%) !important;
-    border: 1px solid #1e40af !important;
+    background: linear-gradient(180deg, #1e3a8a 0%, #152b69 100%) !important;
+    border: 1.5px solid #254b9e !important;
     box-shadow:
-      inset 0 1px 2px rgba(2, 6, 23, 0.35),
-      0 1px 2px rgba(15, 23, 42, 0.08);
+      inset 0 2px 3px rgba(2, 6, 23, 0.42),
+      0 2px 4px rgba(15, 23, 42, 0.12);
   }
   html.dark .vms-tab-group {
-    background: linear-gradient(180deg, #0c1830 0%, #071021 100%) !important;
-    border: 1px solid #1d355e !important;
+    background: linear-gradient(180deg, #10203d 0%, #081226 100%) !important;
+    border: 1.5px solid #274377 !important;
     box-shadow:
-      inset 0 1px 3px rgba(2, 6, 23, 0.75),
-      0 2px 6px rgba(2, 6, 23, 0.45);
+      inset 0 2px 4px rgba(2, 6, 23, 0.78),
+      0 2px 6px rgba(2, 6, 23, 0.55);
   }
 
   .vms-tab-selected {
-    background: rgba(255, 255, 255, 0.10) !important;
+    background: linear-gradient(180deg, #16a34a 0%, #15803d 100%) !important;
     color: #ffffff !important;
-    border: 1px solid rgba(255, 255, 255, 0.30) !important;
+    border: 2px solid #00e676 !important;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.34),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.38),
-      0 2px 6px rgba(2, 6, 23, 0.32) !important;
+      inset 0 2px 0 rgba(255, 255, 255, 0.32),
+      inset 0 -2px 0 rgba(5, 46, 22, 0.48),
+      0 0 5px rgba(0, 230, 118, 0.38) !important;
   }
   html.dark .vms-tab-selected {
-    background: rgba(255, 255, 255, 0.10) !important;
+    background: linear-gradient(180deg, #2a467a 0%, #182c54 100%) !important;
     color: #ffffff !important;
-    border: 1px solid rgba(255, 255, 255, 0.26) !important;
+    border: 2px solid #00e5ff !important;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.25),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.72),
-      0 2px 6px rgba(2, 6, 23, 0.55) !important;
+      inset 0 2px 0 rgba(255, 255, 255, 0.25),
+      inset 0 -3px 0 rgba(2, 6, 23, 0.75),
+      0 0 6px rgba(0, 229, 255, 0.44) !important;
   }
 
   .vms-tab-idle {
-    background: transparent !important;
-    color: #dbeafe !important;
-    border: 1px solid transparent !important;
-    box-shadow: none !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    color: #e2e8f0 !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
   }
   .vms-tab-idle:hover {
-    background: rgba(255, 255, 255, 0.05) !important;
+    background: rgba(255, 255, 255, 0.14) !important;
     color: #ffffff !important;
+    border-color: rgba(0, 230, 118, 0.65) !important;
+  }
+  .vms-tab-idle:active {
+    border-color: #00e676 !important;
+    box-shadow: 0 0 5px rgba(0, 230, 118, 0.42) !important;
   }
   html.dark .vms-tab-idle {
-    background: transparent !important;
-    color: #94a3b8 !important;
-    border: 1px solid transparent !important;
-    box-shadow: none !important;
+    background: linear-gradient(180deg, #1b2f54 0%, #111f3b 100%) !important;
+    color: #e2e8f0 !important;
+    border: 1.5px solid #304d82 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      inset 0 -2px 0 rgba(2, 6, 23, 0.65) !important;
   }
   html.dark .vms-tab-idle:hover {
-    background: rgba(255, 255, 255, 0.05) !important;
+    background: linear-gradient(180deg, #243d6b 0%, #172a4f 100%) !important;
     color: #ffffff !important;
+    border-color: rgba(0, 229, 255, 0.6) !important;
+  }
+  html.dark .vms-tab-idle:active {
+    border-color: #00e5ff !important;
+    box-shadow: 0 0 6px rgba(0, 229, 255, 0.45) !important;
   }
 
   /* =========================================================================
-     Global 3D Button Bevels (Preserves Original Button Colors)
+     Global 3D Button Bevels (Thicker, Deeper & Uniform Touch Glow)
      ========================================================================= */
   .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]) {
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.26),
-      inset 0 -1px 0 rgba(15, 23, 42, 0.18),
-      0 2px 4px rgba(15, 23, 42, 0.12);
+      inset 0 2px 0 rgba(255, 255, 255, 0.30),
+      inset 0 -3px 0 rgba(15, 23, 42, 0.26),
+      0 3px 5px rgba(15, 23, 42, 0.14);
+    transition: box-shadow 120ms ease, border-color 120ms ease, transform 90ms ease;
   }
   .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]):active {
-    transform: translateY(0.5px);
+    transform: translateY(1px);
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 rgba(15, 23, 42, 0.20),
+      0 0 5px rgba(0, 217, 95, 0.42);
   }
   html.dark .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]) {
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.20),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.55),
-      0 2px 6px rgba(2, 6, 23, 0.45);
+      inset 0 2px 0 rgba(255, 255, 255, 0.20),
+      inset 0 -3px 0 rgba(2, 6, 23, 0.72),
+      0 3px 7px rgba(2, 6, 23, 0.55);
+  }
+  html.dark .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]):active {
+    box-shadow:
+      inset 0 2px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 rgba(2, 6, 23, 0.65),
+      0 0 6px rgba(0, 229, 255, 0.48);
   }
 
   /* Apply soft bevel automatically to all displayed page cards (excluding modals & printable sheets) */
@@ -314,69 +360,69 @@
       0 2px 6px rgba(15, 23, 42, 0.05);
   }
 
-  /* Apply clean Day (white-on-white) bevel to displayed page headers while KEEPING button colors */
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) {
+  /* Minimal Clean Day Headers (excludes modals, print sheets, and .no-header-bevel popovers) */
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) {
     background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
     color: #0f172a !important;
     border-bottom: 1px solid #e2e8f0;
-    box-shadow:
-      inset 0 1px 0 #ffffff,
-      0 1px 3px rgba(15, 23, 42, 0.04);
+    padding-top: 0.42rem !important;
+    padding-bottom: 0.42rem !important;
+    box-shadow: inset 0 1px 0 #ffffff;
   }
 
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h1,
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h2,
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h3,
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h1,
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h2,
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h3,
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h1,
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h2,
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h3 {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3,
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3,
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3 {
     color: #0f172a !important;
   }
 
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *) {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *) {
     color: #0f172a !important;
   }
 
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#dbeafe\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#bfdbfe\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#93c5fd\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#dbeafe\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#bfdbfe\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#93c5fd\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#dbeafe\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#bfdbfe\]:not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#93c5fd\]:not(button *) {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *) {
     color: #1d4ed8 !important;
   }
 
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) span[class*="bg-white/15"],
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) span[class*="bg-white/15"],
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) span[class*="bg-white/15"],
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) {
     background: #eff6ff !important;
     color: #1e3a8a !important;
     border-color: #bfdbfe !important;
   }
 
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
     color: #1e3a8a !important;
   }
 
   /* Translucent action buttons inside converted headers retain crisp royal cobalt color + 3D bevel */
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle) {
+  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle),
+  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle),
+  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle) {
     background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
     color: #ffffff !important;
     border-color: #1e40af !important;
@@ -405,59 +451,61 @@
       0 4px 12px rgba(2, 6, 23, 0.55);
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) {
-    background: linear-gradient(180deg, #15294c 0%, #0b1730 100%) !important;
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) {
+    background: linear-gradient(180deg, #122443 0%, #0b1730 100%) !important;
     color: #f8fafc !important;
     border-bottom: 1px solid #1d355e;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    padding-top: 0.42rem !important;
+    padding-bottom: 0.42rem !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h1,
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h2,
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h3,
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h1,
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h2,
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h3,
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h1,
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h2,
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) h3 {
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3,
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3,
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3 {
     color: #f8fafc !important;
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-white:not(button):not(button *):not(select):not(select *) {
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *) {
     color: #f8fafc !important;
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#dbeafe\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#bfdbfe\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#93c5fd\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#dbeafe\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#bfdbfe\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#93c5fd\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#dbeafe\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#bfdbfe\]:not(button *),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) .text-\[\#93c5fd\]:not(button *) {
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *) {
     color: #00f0ff !important;
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) span[class*="bg-white/15"],
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) span[class*="bg-white/15"],
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) span[class*="bg-white/15"],
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) {
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) {
     background: #0d2040 !important;
     color: #00f0ff !important;
     border-color: #254173 !important;
   }
 
-  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
-  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
-  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
+  html.dark .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  html.dark .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
+  html.dark .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
     color: #f8fafc !important;
   }
 
@@ -466,21 +514,47 @@
   }
 
   html.dark .vms-excel-shell .bg-\[\#eff6ff\]:not([id^="printable-"]):not([id^="printable-"] *) {
-    background-color: #112242;
+    background-color: #102447 !important;
+    border-color: #2c528f !important;
+  }
+
+  html.dark .vms-excel-shell button.bg-\[\#eff6ff\]:not([id^="printable-"]):not([id^="printable-"] *) {
+    background: linear-gradient(180deg, #1d3666 0%, #122447 100%) !important;
+    border-color: #3a68b0 !important;
+    color: #67f5ff !important;
   }
 
   html.dark .vms-excel-shell .bg-\[\#f1f5f9\]:not([id^="printable-"]):not([id^="printable-"] *) {
-    background-color: #132342;
+    background-color: #122240;
+  }
+
+  html.dark .vms-excel-shell .bg-white\/80:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .bg-white\/85:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .bg-white\/90:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .bg-white\/70:not([id^="printable-"]):not([id^="printable-"] *) {
+    background-color: rgba(15, 29, 54, 0.94) !important;
+    color: #f8fafc !important;
+    border-color: #2b4a82 !important;
+  }
+
+  html.dark .vms-excel-shell .bg-\[\#f0fdf4\]:not([id^="printable-"]):not([id^="printable-"] *) {
+    background-color: rgba(6, 78, 59, 0.45) !important;
+    border-color: rgba(34, 255, 102, 0.45) !important;
+  }
+
+  html.dark .vms-excel-shell .bg-\[\#fef2f2\]:not([id^="printable-"]):not([id^="printable-"] *) {
+    background-color: rgba(127, 29, 29, 0.45) !important;
+    border-color: rgba(255, 77, 109, 0.45) !important;
   }
 
   html.dark .vms-excel-shell .border-slate-200:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .border-slate-300:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .border-slate-100:not([id^="printable-"]):not([id^="printable-"] *) {
-    border-color: #1e3358;
+    border-color: #1f3660;
   }
 
   html.dark .vms-excel-shell .border-\[\#bfdbfe\]:not([id^="printable-"]):not([id^="printable-"] *) {
-    border-color: #1e40af;
+    border-color: #2b5494;
   }
 
   html.dark .vms-excel-shell .divide-slate-200 > :not(:first-child),
@@ -488,15 +562,18 @@
     border-color: #1e3358;
   }
 
+  html.dark .vms-excel-shell .text-\[\#0f172a\]:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .text-slate-950:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .text-slate-900:not([id^="printable-"]):not([id^="printable-"] *) {
     color: #f8fafc;
   }
 
+  html.dark .vms-excel-shell .text-\[\#1e293b\]:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .text-slate-800:not([id^="printable-"]):not([id^="printable-"] *) {
     color: #e2e8f0;
   }
 
+  html.dark .vms-excel-shell .text-\[\#334155\]:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .text-slate-700:not([id^="printable-"]):not([id^="printable-"] *) {
     color: #cbd5e1;
   }
@@ -504,101 +581,158 @@
   html.dark .vms-excel-shell .text-slate-600:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .text-slate-500:not([id^="printable-"]):not([id^="printable-"] *),
   html.dark .vms-excel-shell .text-slate-400:not([id^="printable-"]):not([id^="printable-"] *) {
-    color: #94a3b8;
+    color: #a8b8d0;
   }
 
-  html.dark .vms-excel-shell .text-\[\#1e3a8a\]:not([id^="printable-"]):not([id^="printable-"] *):not(button):not(button *) {
-    color: #93c5fd;
+  /* Data Code High-Contrast Neon Colors for Night Mode (Zero unreadable dim/dark blue!) */
+  html.dark .vms-excel-shell .text-\[\#15803d\]:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-\[\#16a34a\]:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-emerald-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-emerald-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-green-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-green-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-emerald-400:not([id^="printable-"]):not([id^="printable-"] *) {
+    color: #22ff66 !important;
   }
 
-  html.dark .vms-excel-shell .text-\[\#1d4ed8\]:not([id^="printable-"]):not([id^="printable-"] *):not(button):not(button *) {
-    color: #00f0ff;
+  html.dark .vms-excel-shell .text-rose-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-rose-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-red-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-red-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-\[\#dc2626\]:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-rose-400:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-red-400:not([id^="printable-"]):not([id^="printable-"] *) {
+    color: #ff4d6d !important;
   }
 
-  /* Dark Mode Electric Icon Palette (Red #ff3b5c, Green #00ff88, Cyan #00f0ff, White #ffffff, Purple #c084fc, Orange #ff9f1c) */
+  html.dark .vms-excel-shell .text-\[\#1e3a8a\]:not([id^="printable-"]):not([id^="printable-"] *):not(button.bg-\[\#1d4ed8\]):not(button.bg-\[\#1e3a8a\]):not(button.bg-\[\#1e40af\]),
+  html.dark .vms-excel-shell .text-blue-900:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-blue-800:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-\[\#93c5fd\]:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-blue-400:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-blue-300:not([id^="printable-"]):not([id^="printable-"] *) {
+    color: #ccf8ff !important;
+  }
+
+  html.dark .vms-excel-shell .text-\[\#1d4ed8\]:not([id^="printable-"]):not([id^="printable-"] *):not(button.bg-\[\#1d4ed8\]):not(button.bg-\[\#1e3a8a\]):not(button.bg-\[\#1e40af\]),
+  html.dark .vms-excel-shell .text-\[\#1e40af\]:not([id^="printable-"]):not([id^="printable-"] *):not(button.bg-\[\#1d4ed8\]):not(button.bg-\[\#1e3a8a\]):not(button.bg-\[\#1e40af\]),
+  html.dark .vms-excel-shell .text-\[\#2563eb\]:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-blue-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-blue-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-blue-500:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-sky-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-sky-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-indigo-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-indigo-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-\[\#38bdf8\]:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-\[\#0284c7\]:not([id^="printable-"]):not([id^="printable-"] *) {
+    color: #5ceeff !important;
+  }
+
+  html.dark .vms-excel-shell .text-violet-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-violet-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-purple-700:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-purple-600:not([id^="printable-"]):not([id^="printable-"] *),
+  html.dark .vms-excel-shell .text-purple-400:not([id^="printable-"]):not([id^="printable-"] *) {
+    color: #d896ff !important;
+  }
+
+  /* Ensure solid colored buttons always keep crisp white labels */
+  html.dark .vms-excel-shell button.bg-\[\#1d4ed8\],
+  html.dark .vms-excel-shell button.bg-\[\#1e3a8a\],
+  html.dark .vms-excel-shell button.bg-\[\#1e40af\],
+  html.dark .vms-excel-shell button.bg-emerald-600,
+  html.dark .vms-excel-shell button.bg-rose-600,
+  html.dark .vms-excel-shell button.bg-teal-600,
+  html.dark .vms-excel-shell button.bg-amber-600 {
+    color: #ffffff !important;
+  }
+
+  /* Dark Mode Electric Icon Palette (Red #ff4d6d, Green #22ff66, Cyan #5ceeff, White #ffffff, Purple #d896ff, Orange #ffb020) */
   html.dark svg.lucide:not([id^="printable-"] *):is(.text-\[\#1d4ed8\], .text-\[\#0284c7\], .text-sky-600, .text-sky-400, .text-cyan-600, .text-cyan-400, .text-blue-600, .text-blue-400, .text-\[\#38bdf8\], .text-\[\#0ea5e9\], .text-\[\#93c5fd\], .text-\[\#bfdbfe\], .text-\[\#dbeafe\]) {
-    color: #00f0ff !important;
-    filter: drop-shadow(0 0 4px rgba(0, 240, 255, 0.35));
+    color: #5ceeff !important;
+    filter: drop-shadow(0 0 3px rgba(92, 238, 255, 0.35));
   }
   html.dark svg.lucide:not([id^="printable-"] *):is(.text-emerald-600, .text-emerald-400, .text-emerald-700, .text-green-600, .text-green-500, .text-teal-600, .text-teal-400, .text-lime-700, .text-lime-400, .text-\[\#16a34a\], .text-\[\#109b82\]) {
-    color: #00ff88 !important;
-    filter: drop-shadow(0 0 4px rgba(0, 255, 136, 0.35));
+    color: #22ff66 !important;
+    filter: drop-shadow(0 0 3px rgba(34, 255, 102, 0.35));
   }
   html.dark svg.lucide:not([id^="printable-"] *):is(.text-red-600, .text-red-500, .text-red-400, .text-rose-600, .text-rose-500, .text-rose-400, .text-rose-700, .text-\[\#dc2626\]) {
-    color: #ff3b5c !important;
-    filter: drop-shadow(0 0 4px rgba(255, 59, 92, 0.35));
+    color: #ff4d6d !important;
+    filter: drop-shadow(0 0 3px rgba(255, 77, 109, 0.35));
   }
   html.dark svg.lucide:not([id^="printable-"] *):is(.text-violet-600, .text-violet-500, .text-violet-400, .text-indigo-600, .text-indigo-400, .text-purple-600, .text-purple-400) {
-    color: #c084fc !important;
-    filter: drop-shadow(0 0 4px rgba(192, 132, 252, 0.35));
+    color: #d896ff !important;
+    filter: drop-shadow(0 0 3px rgba(216, 150, 255, 0.35));
   }
   html.dark svg.lucide:not([id^="printable-"] *):is(.text-amber-600, .text-amber-500, .text-amber-400, .text-orange-600, .text-orange-400, .text-\[\#d97706\], .text-\[\#e09f2d\]) {
-    color: #ff9f1c !important;
-    filter: drop-shadow(0 0 4px rgba(255, 159, 28, 0.35));
+    color: #ffb020 !important;
+    filter: drop-shadow(0 0 3px rgba(255, 176, 32, 0.35));
   }
   html.dark svg.lucide:not([id^="printable-"] *):is(.text-white, .text-slate-700, .text-slate-600, .text-slate-500, .text-slate-400, .text-slate-300) {
     color: #ffffff !important;
   }
 
-  /* Dark Mode Lighter Beveled Seat Plan Surface */
+  /* Dark Mode Lighter Beveled Seat Plan Surface (Thicker Bevel) */
   .vms-seatplan-shell {
-    background: linear-gradient(180deg, #eef2f7 0%, #e2e8f0 100%);
-    border: 2px solid #cbd5e1;
+    background: linear-gradient(180deg, #eef2f7 0%, #dbe3ee 100%);
+    border: 2px solid #b6c5d8;
     box-shadow:
       inset 0 2px 3px rgba(255, 255, 255, 0.95),
-      inset 0 -2px 4px rgba(148, 163, 184, 0.25),
-      0 6px 16px rgba(15, 23, 42, 0.08);
+      inset 0 -3px 4px rgba(148, 163, 184, 0.32),
+      0 6px 16px rgba(15, 23, 42, 0.10);
   }
   html.dark .vms-seatplan-shell {
-    background: linear-gradient(180deg, #27406e 0%, #1c3157 100%);
-    border: 2px solid #4c70b0;
+    background: linear-gradient(180deg, #213761 0%, #152647 100%);
+    border: 2px solid #4163a1;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.24),
-      inset 0 -2px 4px rgba(2, 6, 23, 0.55),
-      0 10px 24px rgba(2, 6, 23, 0.55);
+      inset 0 2px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -3px 5px rgba(2, 6, 23, 0.70),
+      0 10px 24px rgba(2, 6, 23, 0.60);
   }
 
   .vms-seatplan-block {
     background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
-    border: 1px solid #cbd5e1;
+    border: 1.5px solid #cbd5e1;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.95),
-      0 2px 4px rgba(15, 23, 42, 0.06);
+      inset 0 2px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -2px 0 rgba(148, 163, 184, 0.25),
+      0 2px 4px rgba(15, 23, 42, 0.08);
   }
   html.dark .vms-seatplan-block {
-    background: linear-gradient(180deg, #324f84 0%, #243c69 100%);
-    border: 1px solid #5378b8;
+    background: linear-gradient(180deg, #2a4475 0%, #1b2f57 100%);
+    border: 1.5px solid #496dad;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.20),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.45),
-      0 2px 6px rgba(2, 6, 23, 0.38);
+      inset 0 2px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -2px 0 rgba(2, 6, 23, 0.60),
+      0 2px 6px rgba(2, 6, 23, 0.45);
   }
 
   .vms-seat-idle {
-    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
-    border-color: #cbd5e1;
-    color: #64748b;
+    background: linear-gradient(180deg, #ffffff 0%, #e7eef7 100%);
+    border-color: #b6c5d8;
+    color: #334155;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 -1px 0 rgba(148, 163, 184, 0.25),
-      0 2px 4px rgba(15, 23, 42, 0.08);
+      inset 0 2px 0 rgba(255, 255, 255, 1),
+      inset 0 -3px 0 #c6d4e6,
+      0 2px 4px rgba(15, 23, 42, 0.10);
   }
   .vms-seat-idle:hover {
-    background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%);
-    border-color: #60a5fa;
+    background: linear-gradient(180deg, #ffffff 0%, #eaf9f0 100%);
+    border-color: #00d95f;
   }
   html.dark .vms-seat-idle {
-    background: linear-gradient(180deg, #3a5990 0%, #2b4575 100%);
-    border-color: #5b81c4;
-    color: #9ca3af;
+    background: linear-gradient(180deg, #2e4b7d 0%, #1f355c 100%);
+    border-color: #4b6fb0;
+    color: #cbd5e1;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.24),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.45),
-      0 3px 6px rgba(2, 6, 23, 0.35);
+      inset 0 2px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -3px 0 rgba(2, 6, 23, 0.65),
+      0 3px 6px rgba(2, 6, 23, 0.45);
   }
   html.dark .vms-seat-idle:hover {
-    background: linear-gradient(180deg, #4366a3 0%, #33518a 100%);
-    border-color: #00f0ff;
+    background: linear-gradient(180deg, #375891 0%, #26406e 100%);
+    border-color: #00e5ff;
   }
 
   /* Neutral white buttons preserve dark mode legibility when used inside cards */
@@ -760,42 +894,66 @@
       break-before: avoid !important;
     }
 
+    /* Keep browser-printed tables & cards clean white-paper with centered Bengali text */
+    .vms-excel-shell table:not(.no-excel-table) th,
+    .vms-excel-shell table:not(.no-excel-table) td {
+      padding: 3px 6px 10px 6px !important;
+      line-height: 1.38 !important;
+      vertical-align: top !important;
+      color: #0f172a !important;
+    }
+    .vms-excel-shell table:not(.no-excel-table) thead th {
+      background: #e2e8f0 !important;
+      color: #0f172a !important;
+      border: 1px solid #64748b !important;
+    }
+
     /* Fallback browser Ctrl+P styling for Legal Portrait 3-Part Waybill */
-    .wb-sheet { width: 100%; background: #ffffff !important; color: #0f172a !important; }
-    .wb-banner { text-align: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 6px; margin-bottom: 8px; }
-    .wb-company-title { font-size: 18px; font-weight: 800; color: #1e3a8a; }
-    .wb-route-subtitle { font-size: 11px; font-weight: 700; color: #0f172a; margin-top: 2px; }
-    .wb-meta-row { display: flex; justify-content: space-between; margin-top: 5px; padding: 4px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 10px; font-weight: 700; }
-    .wb-parts-split { display: flex; align-items: stretch; gap: 8px; width: 100%; margin-bottom: 8px; }
+    .wb-sheet { width: 100%; background: #ffffff !important; color: #0f172a !important; font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', Arial, sans-serif; }
+    .wb-banner { text-align: center; border-bottom: 2px solid #1e3a8a; padding-bottom: 7px; margin-bottom: 10px; }
+    .wb-banner-title-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+    .wb-company-logo { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; border: 1.5px solid #cbd5e1; background: #1d4ed8; }
+    .wb-company-title { font-size: 24px; font-weight: 800; color: #1e3a8a; line-height: 1.25; }
+    .wb-route-subtitle { font-size: 14px; font-weight: 700; color: #0f172a; margin-top: 3px; line-height: 1.35; }
+    .wb-meta-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; padding: 4px 10px 10px 10px; background: #f8fafc; border: 1.5px solid #94a3b8; border-radius: 5px; font-size: 13.5px; font-weight: 800; line-height: 1.3; }
+    .wb-meta-red { color: #dc2626 !important; }
+    .wb-meta-green { color: #15803d !important; }
+    .wb-meta-blue { color: #1d4ed8 !important; }
+    .wb-meta-slate { color: #0f172a !important; }
+    .wb-parts-split { display: flex; align-items: stretch; gap: 10px; width: 100%; margin-bottom: 16px; }
     .wb-part-box { flex: 1 1 0; border: 1.5px solid #1e3a8a; border-radius: 4px; display: flex; flex-direction: column; justify-content: space-between; }
-    .wb-part-header { background: #eff6ff; border-bottom: 1.5px solid #1e3a8a; padding: 4px 6px; }
-    .wb-part-title-row { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; color: #1e3a8a; }
-    .wb-part-sub-row { display: flex; justify-content: space-between; margin-top: 2px; font-size: 9px; font-weight: 700; }
+    .wb-part-body { display: flex; flex-direction: column; flex: 1 1 auto; }
+    .wb-part-header { background: #eff6ff; border-bottom: 1.5px solid #1e3a8a; padding: 4px 8px 8px 8px; }
+    .wb-part-title-row { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 800; color: #1e3a8a; line-height: 1.35; }
+    .wb-part-sub-row { display: flex; justify-content: space-between; margin-top: 2px; font-size: 11.5px; font-weight: 700; line-height: 1.35; }
     .wb-inner-split { display: flex; align-items: stretch; flex: 1 1 auto; }
     .wb-sub-col-left { width: 52%; border-right: 1.5px solid #1e3a8a; display: flex; flex-direction: column; justify-content: space-between; }
     .wb-sub-col-right { width: 48%; display: flex; flex-direction: column; justify-content: space-between; }
-    .wb-sub-title { background: #1e3a8a; color: #ffffff; text-align: center; font-size: 9.5px; font-weight: 800; padding: 3px 4px; }
+    .wb-sub-title { background: #1e3a8a; color: #ffffff; text-align: center; font-size: 12.5px; font-weight: 800; padding: 3px 6px 9px 6px; line-height: 1.3; }
     table.wb-mini-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-    table.wb-mini-table th, table.wb-mini-table td { border-bottom: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; padding: 2px 4px; font-size: 8.5px; }
+    table.wb-mini-table th, table.wb-mini-table td { border-bottom: 1px solid #cbd5e1; border-right: 1px solid #cbd5e1; padding: 2.5px 5px 10px 5px; font-size: 11.5px; line-height: 1.32; vertical-align: top; }
+    table.wb-mini-table tbody tr:nth-child(odd) td { background: #ffffff; }
+    table.wb-mini-table tbody tr:nth-child(even) td { background: #f1f5f9; }
+    table.wb-mini-table tr.wb-row-alt td { background: #e2e8f0 !important; font-weight: 800; }
     table.wb-mini-table th:last-child, table.wb-mini-table td:last-child { border-right: none; }
-    table.wb-mini-table th { background: #f1f5f9; color: #1e3a8a; font-weight: 800; border-bottom: 1px solid #1e3a8a; }
-    .wb-sub-footer { background: #1e3a8a; color: #ffffff; display: flex; justify-content: space-between; padding: 3px 5px; font-size: 9px; font-weight: 800; }
-    .wb-part-result { border-top: 1.5px solid #1e3a8a; padding: 4px 6px; display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; }
+    table.wb-mini-table th { background: #e2e8f0; color: #1e3a8a; font-weight: 800; border-bottom: 1.5px solid #1e3a8a; padding: 3px 5px 10px 5px; vertical-align: top; }
+    .wb-sub-footer { background: #1e3a8a; color: #ffffff; display: flex; justify-content: space-between; padding: 3px 7px 9.5px 7px; font-size: 12px; font-weight: 800; line-height: 1.3; }
+    .wb-part-result { border-top: 1.5px solid #1e3a8a; padding: 3.5px 8px 10px 8px; display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 800; line-height: 1.3; }
     .wb-part-result.is-debit { background: #fff1f2; color: #b91c1c; }
     .wb-part-result.is-credit { background: #ecfdf5; color: #065f46; }
-    .wb-part3-box { border: 1.5px solid #1e3a8a; border-radius: 4px; margin-bottom: 8px; }
-    .wb-part3-header { background: #1e3a8a; color: #ffffff; padding: 4px 8px; font-size: 10.5px; font-weight: 800; text-align: center; }
+    .wb-part3-box { border: 1.5px solid #1e3a8a; border-radius: 4px; margin-bottom: 10px; }
+    .wb-part3-header { background: #1e3a8a; color: #ffffff; padding: 3.5px 8px 10px 8px; font-size: 13.5px; font-weight: 800; text-align: center; line-height: 1.3; }
     .wb-part3-split { display: flex; align-items: stretch; }
     .wb-part3-col { width: 50%; display: flex; flex-direction: column; justify-content: space-between; }
     .wb-part3-col-left { border-right: 1.5px solid #1e3a8a; }
-    .wb-part3-col-head-credit { background: #ecfdf5; color: #065f46; border-bottom: 1px solid #1e3a8a; padding: 3px 6px; font-size: 9.5px; font-weight: 800; }
-    .wb-part3-col-head-debit { background: #fff1f2; color: #b91c1c; border-bottom: 1px solid #1e3a8a; padding: 3px 6px; font-size: 9.5px; font-weight: 800; }
-    .wb-settlement-bar { border-top: 1.5px solid #1e3a8a; padding: 6px 10px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; }
+    .wb-part3-col-head-credit { background: #ecfdf5; color: #065f46; border-bottom: 1px solid #1e3a8a; padding: 3.5px 7px 8px 7px; font-size: 11.5px; font-weight: 800; line-height: 1.3; }
+    .wb-part3-col-head-debit { background: #fff1f2; color: #b91c1c; border-bottom: 1px solid #1e3a8a; padding: 3.5px 7px 8px 7px; font-size: 11.5px; font-weight: 800; line-height: 1.3; }
+    .wb-settlement-bar { border-top: 1.5px solid #1e3a8a; padding: 5px 10px 9px 10px; display: flex; justify-content: space-between; font-size: 13px; font-weight: 800; line-height: 1.3; }
     .wb-settlement-bar.is-debit { background: #fff1f2; color: #991b1b; }
     .wb-settlement-bar.is-credit { background: #ecfdf5; color: #065f46; }
-    .wb-notes { font-size: 9px; margin-bottom: 6px; }
-    .wb-sigs { display: flex; justify-content: space-between; gap: 24px; padding-top: 22px; }
-    .wb-sig-item { flex: 1 1 0; text-align: center; border-top: 1px solid #0f172a; padding-top: 3px; font-size: 9.5px; font-weight: 700; }
+    .wb-notes { font-size: 11px; margin-bottom: 6px; line-height: 1.4; }
+    .wb-sigs { display: flex; justify-content: space-between; gap: 24px; padding-top: 24px; }
+    .wb-sig-item { flex: 1 1 0; text-align: center; border-top: 1px solid #0f172a; padding-top: 4px; font-size: 11.5px; font-weight: 700; line-height: 1.35; }
     .wb-num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
     .wb-ctr { font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
   }

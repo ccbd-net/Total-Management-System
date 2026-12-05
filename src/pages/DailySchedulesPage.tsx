@@ -1324,17 +1324,17 @@ export const DailySchedulesPage: React.FC<{
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1e3a8a] bg-[#eff6ff] px-3 py-1.5 rounded-xl border border-[#bfdbfe]">
-              <ArrowUpCircle className="w-3.5 h-3.5 text-[#1d4ed8]" />
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#1e3a8a] dark:text-[#00f0ff] bg-[#eff6ff] dark:bg-[#112242] px-2.5 py-1 rounded-xl border border-[#bfdbfe] dark:border-[#1e3a8a]">
+              <ArrowUpCircle className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#00f0ff]" />
               <span>রুট ড্রয়ার মোড — রুটের নামে ক্লিক করে টেবিল খুলুন</span>
             </div>
           )}
         </div>
 
         {/* Inputs row: Dates & Vehicle Select & Search */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {dateMode === 'single' ? (
-            <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+            <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
               <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
               <span className="text-slate-500 dark:text-slate-400 text-[11px]">তারিখ:</span>
               <DateInput
@@ -1345,7 +1345,7 @@ export const DailySchedulesPage: React.FC<{
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+              <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
                 <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
                 <span className="text-slate-500 dark:text-slate-400 text-[11px]">শুরু:</span>
                 <DateInput
@@ -1355,7 +1355,7 @@ export const DailySchedulesPage: React.FC<{
                 />
               </div>
               <span className="text-xs text-slate-400 font-bold">হতে</span>
-              <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+              <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
                 <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
                 <span className="text-slate-500 dark:text-slate-400 text-[11px]">শেষ:</span>
                 <DateInput
@@ -1368,7 +1368,7 @@ export const DailySchedulesPage: React.FC<{
           )}
 
           {/* Vehicle Filter Dropdown */}
-          <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
+          <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
             <Bus className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
             <span className="text-slate-500 dark:text-slate-400 text-[11px]">গাড়ি ফিল্টার:</span>
             <select
@@ -1393,14 +1393,14 @@ export const DailySchedulesPage: React.FC<{
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="ট্রিপ নং, গাড়ি, মালিক বা সুপারভাইজার..."
-              className="w-full pl-9 pr-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8] font-medium"
+              className="w-full pl-9 pr-3 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] rounded-xl text-xs outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8] font-medium"
             />
           </div>
         </div>
       </div>
 
       {/* Up & Down Trip Analytics / KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         {/* Card 1: UP Trip KPI (or Pending Return KPI on 'down' page) */}
         {subTab === 'down' ? (
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs relative overflow-hidden">
@@ -1642,6 +1642,7 @@ export const DailySchedulesPage: React.FC<{
                               background: shade.background,
                               borderColor: shade.borderColor,
                               color: shade.textColor,
+                              boxShadow: shade.badgeShadow,
                             }}
                           >
                             {formatCompactRouteDisplay(trip.routeNumber, trip.routeName)}
@@ -1787,44 +1788,53 @@ export const DailySchedulesPage: React.FC<{
                 <>
                   <div className="flex items-center gap-2 min-w-0">
                     {isDrawerMode && (
-                      <span className="w-7 h-7 rounded-lg bg-white/85 border border-slate-300 flex items-center justify-center shrink-0 text-slate-800 shadow-2xs">
+                      <span className="w-6 h-6 rounded-md bg-white/90 dark:bg-[#0f1d36] border border-slate-300 dark:border-[#274377] flex items-center justify-center shrink-0 text-slate-800 dark:text-white shadow-2xs">
                         {isDrawerOpen ? (
-                          <ChevronDown className="w-4 h-4" />
+                          <ChevronDown className="w-3.5 h-3.5" />
                         ) : (
-                          <ChevronRight className="w-4 h-4" />
+                          <ChevronRight className="w-3.5 h-3.5" />
                         )}
                       </span>
                     )}
                     <span
-                      className="px-2.5 py-0.5 rounded text-xs font-black border shadow-2xs shrink-0"
+                      className="px-2.5 py-0.5 rounded-md text-[11px] font-black border shrink-0"
                       style={{
                         background: routeShade.badgeBackground,
                         color: routeShade.badgeTextColor,
                         borderColor: routeShade.borderColor,
+                        boxShadow: routeShade.badgeShadow,
                       }}
                     >
                       {toBengaliDigits(group.routeNumber)} নং রুট
                     </span>
-                    <h4 className="font-bold text-sm tracking-wide truncate text-left">
+                    <h4
+                      className="font-extrabold text-xs sm:text-sm tracking-tight truncate text-left"
+                      style={{ color: routeShade.textColor }}
+                    >
                       {stripRouteNumberPrefix(group.routeName)}
                     </h4>
                   </div>
-                  <div className="text-xs font-semibold flex flex-wrap items-center gap-2 shrink-0">
-                    <strong className="px-2 py-0.5 bg-white/85 rounded-md border border-slate-200 shadow-2xs">
+                  <div className="text-[11px] font-semibold flex flex-wrap items-center gap-1.5 shrink-0">
+                    <strong className="px-2 py-0.5 bg-white/90 dark:bg-[#0f1d36] text-slate-900 dark:text-white rounded-md border border-slate-200 dark:border-[#274377] shadow-2xs">
                       {toBengaliDigits(groupTripCount)} ট্রিপ ({toBengaliDigits(group.trips.length)} সিঙ্গেল)
                     </strong>
                     {isDrawerMode && (
                       <>
-                        <span className="px-2 py-0.5 bg-white/80 rounded-md border border-slate-200 text-[11px] font-bold">
+                        <span className="px-2 py-0.5 bg-white/90 dark:bg-[#0f1d36] text-slate-900 dark:text-slate-100 rounded-md border border-slate-200 dark:border-[#274377] text-[10.5px] font-bold">
                           {toBengaliDigits(groupTotals.seats)} সিট · {formatTaka(groupTotals.totalCol)}
                         </span>
-                        <span className="px-2 py-0.5 rounded-md bg-[#1d4ed8] text-white text-[10.5px] font-extrabold">
+                        <span className="px-2 py-0.5 rounded-md bg-[#1d4ed8] text-white text-[10px] font-extrabold">
                           {isDrawerOpen ? 'বন্ধ করুন' : 'টেবিল খুলুন'}
                         </span>
                       </>
                     )}
                     {!isDrawerMode && (
-                      <span className="text-[11px] opacity-80 hidden sm:inline">(সময় অনুযায়ী ১, ২, ৩ ক্রমিক)</span>
+                      <span
+                        className="text-[10.5px] font-bold opacity-90 hidden sm:inline"
+                        style={{ color: routeShade.textColor }}
+                      >
+                        (সময় অনুযায়ী ১, ২, ৩ ক্রমিক)
+                      </span>
                     )}
                   </div>
                 </>
@@ -1833,33 +1843,35 @@ export const DailySchedulesPage: React.FC<{
               return (
                 <div
                   key={`${direction}-${group.routeNumber}-${group.routeName}`}
-                  className={`${isDrawerMode ? 'mb-3' : 'mb-6'} bg-white rounded-2xl border shadow-xs overflow-hidden`}
+                  className={`${isDrawerMode ? 'mb-2.5' : 'mb-4'} bg-white rounded-xl border-2 shadow-sm overflow-hidden`}
                   style={{ borderColor: routeShade.borderColor }}
                 >
-                  {/* Route Header Banner (Clickable Drawer Toggle in 'আপ ট্রিপ শিডিউল') */}
+                  {/* 4-Color Beveled Route Header Banner (Clickable Drawer Toggle in 'আপ ট্রিপ শিডিউল') */}
                   {isDrawerMode ? (
                     <button
                       type="button"
                       onClick={() => toggleUpRouteDrawer(drawerKey)}
                       aria-expanded={isDrawerOpen}
-                      className={`w-full px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-opacity hover:opacity-95 ${
-                        isDrawerOpen ? 'border-b' : ''
+                      className={`no-bevel w-full px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 cursor-pointer transition-opacity hover:opacity-95 ${
+                        isDrawerOpen ? 'border-b-2' : ''
                       }`}
                       style={{
                         background: routeShade.background,
                         color: routeShade.textColor,
                         borderBottomColor: routeShade.borderColor,
+                        boxShadow: routeShade.bevelShadow,
                       }}
                     >
                       {headerInner}
                     </button>
                   ) : (
                     <div
-                      className="px-4 py-2.5 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      className="px-3 py-2 border-b-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
                       style={{
                         background: routeShade.background,
                         color: routeShade.textColor,
                         borderBottomColor: routeShade.borderColor,
+                        boxShadow: routeShade.bevelShadow,
                       }}
                     >
                       {headerInner}
@@ -2127,16 +2139,16 @@ export const DailySchedulesPage: React.FC<{
 
                 {/* 2. DOWN Trips List (Single flat chronological table, Date ASC -> AM to PM, Top 1/2/3 proximity colors) */}
                 {(subTab === 'down' || (subTab === 'all' && (directionTab === 'ALL' || directionTab === 'DOWN'))) && (
-                  <div className="pt-2">
-                    <div className="flex items-center justify-between pb-2.5 mb-4 border-b-2 border-[#16a34a]">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-3.5 h-3.5 rounded-full bg-[#16a34a] shadow-xs" />
-                        <h3 className="text-base sm:text-lg font-black text-[#15803d] tracking-tight">
+                  <div className="pt-1">
+                    <div className="flex items-center justify-between pb-1.5 mb-3 border-b border-[#16a34a] dark:border-emerald-700">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#16a34a] shadow-xs shrink-0" />
+                        <h3 className="text-sm sm:text-base font-black text-[#15803d] dark:text-[#34d399] tracking-tight">
                           {subTab === 'down'
                             ? 'ডাউন ট্রিপ তালিকা (তারিখ ও এ.এম–পি.এম সিরিয়াল)'
                             : '২. ডাউন ট্রিপ পূর্ণাঙ্গ তালিকা (সময়ানুক্রমিক সিরিয়াল)'}
                         </h3>
-                        <span className="px-3 py-0.5 rounded-full text-xs font-black bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0]">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-[#f0fdf4] dark:bg-emerald-950/50 text-[#15803d] dark:text-[#34d399] border border-[#bbf7d0] dark:border-emerald-800">
                           {toBengaliDigits(countTransportTrips(sortedDownTrips).trips)} ট্রিপ ({toBengaliDigits(sortedDownTrips.length)} সিঙ্গেল)
                         </span>
                       </div>
@@ -2200,6 +2212,7 @@ export const DailySchedulesPage: React.FC<{
                                               background: shade.background,
                                               borderColor: shade.borderColor,
                                               color: shade.textColor,
+                                              boxShadow: shade.badgeShadow,
                                             }}
                                           >
                                             {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
@@ -2211,7 +2224,7 @@ export const DailySchedulesPage: React.FC<{
                                       {sch.tripNo}
                                     </td>
                                     <td className="py-2.5 px-2.5 border-r border-slate-200">
-                                      <span className="font-bold text-xs px-2 py-0.5 rounded bg-white/80 border border-slate-200 font-mono whitespace-nowrap">
+                                      <span className="font-bold text-xs px-2 py-0.5 rounded bg-white/80 dark:bg-[#0b162c] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-[#274377] font-mono whitespace-nowrap">
                                         {formatTime12Hour(sch.departureTime)}
                                       </span>
                                       {proximityRank && proximityStyle && (
@@ -2284,12 +2297,12 @@ export const DailySchedulesPage: React.FC<{
                                     </td>
                                     <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
                                       {sch.linkedTripId ? (
-                                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80 border border-current/25 inline-flex items-center gap-1">
+                                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-white/80 dark:bg-[#0b162c] text-[#1e3a8a] dark:text-[#93c5fd] border border-slate-300 dark:border-[#274377] inline-flex items-center gap-1">
                                           <ArrowRight className="w-3 h-3" />
                                           <span>ফিরতি ডাউন</span>
                                         </span>
                                       ) : (
-                                        <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-white/80 border border-slate-200">
+                                        <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-white/80 dark:bg-[#0b162c] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#274377]">
                                           স্বতন্ত্র ডাউন
                                         </span>
                                       )}

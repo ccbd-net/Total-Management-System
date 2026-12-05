@@ -7,7 +7,11 @@ import {
   toBengaliDigits,
   formatTime12Hour,
 } from '../utils/formatters.ts';
-import { groupSchedulesByRouteNumber, stripRouteNumberPrefix } from '../utils/routeSort.ts';
+import {
+  getRouteShadeStyle,
+  groupSchedulesByRouteNumber,
+  stripRouteNumberPrefix,
+} from '../utils/routeSort.ts';
 import { addDaysToDateStr } from './WeeklyScheduleTimeline.tsx';
 import { DateInput } from './DateInput.tsx';
 import {
@@ -301,16 +305,43 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {groupedPreview.map((grp) => (
-                  <div key={grp.routeName} className="border border-slate-200 rounded-xl overflow-hidden">
-                    <div className="px-3 py-2 bg-[#eff6ff] border-b border-slate-200 flex items-center justify-between text-xs font-bold text-[#1e3a8a]">
+                {groupedPreview.map((grp) => {
+                  const routeShade = getRouteShadeStyle(grp.routeNumber, grp.routeName);
+                  return (
+                  <div
+                    key={grp.routeName}
+                    className="border-2 rounded-xl overflow-hidden"
+                    style={{ borderColor: routeShade.borderColor }}
+                  >
+                    <div
+                      className="px-3 py-2 border-b-2 flex items-center justify-between text-xs font-bold"
+                      style={{
+                        background: routeShade.background,
+                        color: routeShade.textColor,
+                        borderBottomColor: routeShade.borderColor,
+                        boxShadow: routeShade.bevelShadow,
+                      }}
+                    >
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-[#1d4ed8] text-white text-[10px] font-black tabular-nums">
+                        <span
+                          className="px-2.5 py-0.5 rounded-md text-[10px] font-black tabular-nums border"
+                          style={{
+                            background: routeShade.badgeBackground,
+                            color: routeShade.badgeTextColor,
+                            borderColor: routeShade.borderColor,
+                            boxShadow: routeShade.badgeShadow,
+                          }}
+                        >
                           {toBengaliDigits(grp.routeNumber)} নং রুট
                         </span>
-                        <span>{stripRouteNumberPrefix(grp.routeName)}</span>
+                        <span className="font-extrabold" style={{ color: routeShade.textColor }}>
+                          {stripRouteNumberPrefix(grp.routeName)}
+                        </span>
                       </div>
-                      <span className="text-[11px] text-slate-700">
+                      <span
+                        className="text-[11px] font-bold"
+                        style={{ color: routeShade.textColor }}
+                      >
                         {toBengaliDigits(grp.trips.length)} টি ট্রিপ
                       </span>
                     </div>
@@ -379,7 +410,8 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                       </table>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

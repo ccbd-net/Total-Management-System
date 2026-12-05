@@ -43,6 +43,9 @@ import {
   Hash,
   Receipt,
   FileSpreadsheet,
+  Navigation,
+  NotebookPen,
+  BookOpen,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -54,10 +57,13 @@ export type NavTab =
   | 'vehicles'
   | 'routes'
   | 'users'
+  | 'admin_notes'
+  | 'app_guide'
   | 'schedule_maker'
   | 'trip_chart'
   | 'daily_schedules'
   | 'seat_booking'
+  | 'road_booking'
   | 'ticket_print'
   | 'reconciliation'
   | 'trip_expenses'
@@ -273,6 +279,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     tripManagerOnly?: boolean;
     hideForFuelManager?: boolean;
     hideForAdvisor?: boolean;
+    hideForChecker?: boolean;
     companyScoped?: boolean;
   };
 
@@ -311,6 +318,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: 'লাইভ',
       hideForFuelManager: true,
       hideForAdvisor: true,
+      companyScoped: true,
+    },
+    {
+      id: 'road_booking',
+      label: 'রোড বুকিং',
+      icon: Navigation,
+      iconColorClass: 'text-[#15803d] dark:text-[#22ff66]',
+      group: 'operations',
+      badge: 'সুপারভাইজার',
+      hideForFuelManager: true,
+      hideForAdvisor: true,
+      hideForChecker: true,
       companyScoped: true,
     },
     {
@@ -439,6 +458,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       companyScoped: true,
     },
     {
+      id: 'admin_notes',
+      label: 'এডমিন নোটপ্যাড',
+      icon: NotebookPen,
+      iconColorClass: 'text-[#1d4ed8] dark:text-[#00e5ff]',
+      group: 'management',
+      badge: 'ম্যান-০১',
+      manager1Only: true,
+      companyScoped: true,
+    },
+    {
+      id: 'app_guide',
+      label: 'গাইডলাইন ও ব্যবহারবিধি',
+      icon: BookOpen,
+      iconColorClass: 'text-[#15803d] dark:text-[#22ff66]',
+      group: 'management',
+      badge: 'গাইড',
+    },
+    {
       id: 'settings',
       label: 'সিস্টেম সেটিংস',
       icon: Settings,
@@ -460,6 +497,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (item.modOrAdvisor && !isModerator && !isAdvisor) return false;
     if (item.hideForFuelManager && isFuelManager) return false;
     if (item.hideForAdvisor && isAdvisor) return false;
+    if (item.hideForChecker && isChecker) return false;
     return true;
   });
 
@@ -525,10 +563,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {displayName}
               </div>
               <div className="flex items-center justify-between gap-1 mt-0.5">
-                <span className="text-[10px] font-mono font-semibold text-slate-500 dark:text-slate-400 truncate">
+                <span className="text-[10px] font-mono font-bold text-[#1d4ed8] dark:text-[#5ceeff] truncate">
                   {companyCodeDisplay}
                 </span>
-                <span className="text-[9.5px] font-bold text-emerald-600 dark:text-emerald-400 truncate">
+                <span className="text-[9.5px] font-bold text-[#15803d] dark:text-[#22ff66] truncate">
                   {isSystemDeveloper ? 'প্ল্যাটফর্ম' : expiryDisplay}
                 </span>
               </div>
@@ -546,12 +584,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Card-style Grouped Navigation List */}
         <nav className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-3.5">
-          {groups.map((grp) => {
+          {groups.map((grp, idx) => {
             const groupItems = filteredNavItems.filter((item) => item.group === grp.key);
             if (groupItems.length === 0) return null;
+            const grpTitleColor =
+              idx % 3 === 0
+                ? 'text-[#1d4ed8]/85 dark:text-[#5ceeff]/85'
+                : idx % 3 === 1
+                ? 'text-[#15803d]/85 dark:text-[#22ff66]/85'
+                : 'text-[#dc2626]/85 dark:text-[#ff4d6d]/85';
             return (
               <div key={grp.key} className="space-y-1.5">
-                <div className="px-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <div className={`px-1.5 text-[10px] font-extrabold uppercase tracking-wider ${grpTitleColor}`}>
                   {grp.title}
                 </div>
                 <div className="space-y-1.5">
@@ -560,7 +604,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     const isActive = currentTab === item.id;
 
                     const baseBtnClass = isActive
-                      ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                      ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
                       : 'vms-bevel-btn text-slate-800 dark:text-slate-200 font-semibold';
 
                     if (item.id === 'seat_booking') {
@@ -589,7 +633,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <Icon
                                 className={`w-4 h-4 shrink-0 ${
                                   isActive
-                                    ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                    ? 'text-[#16a34a] dark:text-[#00e5ff]'
                                     : item.iconColorClass
                                 }`}
                               />
@@ -600,7 +644,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <span
                                   className={`text-[9px] px-1.5 py-0.5 rounded-md border font-bold ${
                                     isActive
-                                      ? 'bg-[#0ea5e9]/15 border-[#0ea5e9]/40 text-[#0284c7] dark:text-[#38bdf8]'
+                                      ? 'bg-[#00d95f]/15 border-[#00d95f]/45 text-[#15803d] dark:bg-[#00e5ff]/15 dark:border-[#00e5ff]/45 dark:text-[#5ceeff]'
                                       : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
@@ -608,9 +652,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 </span>
                               )}
                               {bookingTreeOpen ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
                               ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
                               )}
                             </div>
                           </button>
@@ -632,13 +676,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     }}
                                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
                                       isSubActive
-                                        ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                        ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
                                         : 'vms-bevel-btn text-slate-700 dark:text-slate-300 font-medium'
                                     }`}
                                   >
                                     <SubIcon
                                       className={`w-3.5 h-3.5 shrink-0 ${
-                                        isSubActive ? 'text-[#0284c7] dark:text-[#38bdf8]' : 'text-[#0ea5e9]'
+                                        isSubActive ? 'text-[#16a34a] dark:text-[#00e5ff]' : 'text-[#1d4ed8] dark:text-[#5ceeff]'
                                       }`}
                                     />
                                     <span className="truncate">{sub.label}</span>
@@ -680,9 +724,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             }}
                             className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-[11.5px] transition-all cursor-pointer ${
                               isParentActive
-                                ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
                                 : isActive
-                                ? 'vms-bevel-btn text-[#0369a1] dark:text-white font-bold'
+                                ? 'vms-bevel-btn text-[#15803d] dark:text-white font-bold'
                                 : 'vms-bevel-btn text-slate-800 dark:text-slate-200 font-semibold'
                             }`}
                           >
@@ -690,7 +734,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <Icon
                                 className={`w-4 h-4 shrink-0 ${
                                   isActive
-                                    ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                    ? 'text-[#16a34a] dark:text-[#00e5ff]'
                                     : item.iconColorClass
                                 }`}
                               />
@@ -701,7 +745,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <span
                                   className={`text-[9px] px-1.5 py-0.5 rounded-md border font-bold ${
                                     isParentActive
-                                      ? 'bg-[#0ea5e9]/15 border-[#0ea5e9]/40 text-[#0284c7] dark:text-[#38bdf8]'
+                                      ? 'bg-[#00d95f]/15 border-[#00d95f]/45 text-[#15803d] dark:bg-[#00e5ff]/15 dark:border-[#00e5ff]/45 dark:text-[#5ceeff]'
                                       : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
                                   }`}
                                 >
@@ -709,9 +753,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 </span>
                               )}
                               {dailySchedulesTreeOpen ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
                               ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
                               )}
                             </div>
                           </button>
@@ -734,17 +778,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     }}
                                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
                                       isSubActive
-                                        ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                        ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
                                         : 'vms-bevel-btn text-slate-700 dark:text-slate-300 font-medium'
                                     }`}
                                   >
                                     <SubIcon
                                       className={`w-3.5 h-3.5 shrink-0 ${
                                         isSubActive
-                                          ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                          ? 'text-[#16a34a] dark:text-[#00e5ff]'
                                           : sub.key === 'up'
-                                          ? 'text-[#0ea5e9]'
-                                          : 'text-emerald-500 dark:text-[#00ff88]'
+                                          ? 'text-[#1d4ed8] dark:text-[#5ceeff]'
+                                          : 'text-emerald-600 dark:text-[#22ff66]'
                                       }`}
                                     />
                                     <span className="truncate">{sub.label}</span>
@@ -783,16 +827,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <Icon
                                 className={`w-4 h-4 shrink-0 ${
                                   isActive
-                                    ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                    ? 'text-[#16a34a] dark:text-[#00e5ff]'
                                     : item.iconColorClass
                                 }`}
                               />
                               <span className="truncate">{item.label}</span>
                             </div>
                             {vehiclesTreeOpen ? (
-                              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300 shrink-0" />
                             ) : (
-                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300 shrink-0" />
                             )}
                           </button>
 
@@ -813,13 +857,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     }}
                                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
                                       isSubActive
-                                        ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                        ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
                                         : 'vms-bevel-btn text-slate-700 dark:text-slate-300 font-medium'
                                     }`}
                                   >
                                     <SubIcon
                                       className={`w-3.5 h-3.5 shrink-0 ${
-                                        isSubActive ? 'text-[#0284c7] dark:text-[#38bdf8]' : 'text-amber-500'
+                                        isSubActive ? 'text-[#16a34a] dark:text-[#00e5ff]' : 'text-amber-500 dark:text-[#ffb020]'
                                       }`}
                                     />
                                     <span className="truncate">{sub.label}</span>
@@ -860,20 +904,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <Icon
                                 className={`w-4 h-4 shrink-0 ${
                                   isActive
-                                    ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                    ? 'text-[#16a34a] dark:text-[#00e5ff]'
                                     : item.iconColorClass
                                 }`}
                               />
                               <span className="truncate">{item.label}</span>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <span className="text-[9px] px-1.5 py-0.5 rounded-md border bg-[#eff6ff] dark:bg-[#0b162c] border-[#bfdbfe] dark:border-[#1e3358] text-[#1d4ed8] dark:text-[#38bdf8] font-bold">
+                              <span className="text-[9px] px-1.5 py-0.5 rounded-md border bg-[#eff6ff] dark:bg-[#0b162c] border-[#bfdbfe] dark:border-[#1e3358] text-[#1d4ed8] dark:text-[#5ceeff] font-bold">
                                 ম্যান-০১
                               </span>
                               {usersTreeOpen ? (
-                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300 shrink-0" />
                               ) : (
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300 shrink-0" />
                               )}
                             </div>
                           </button>
@@ -894,13 +938,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     }}
                                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
                                       isSubActive
-                                        ? 'vms-bevel-btn-active text-[#0369a1] dark:text-white font-extrabold'
+                                        ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
                                         : 'vms-bevel-btn text-slate-700 dark:text-slate-300 font-medium'
                                     }`}
                                   >
                                     <SubIcon
                                       className={`w-3.5 h-3.5 shrink-0 ${
-                                        isSubActive ? 'text-[#0284c7] dark:text-[#38bdf8]' : 'text-violet-500'
+                                        isSubActive ? 'text-[#16a34a] dark:text-[#00e5ff]' : 'text-violet-600 dark:text-[#d896ff]'
                                       }`}
                                     />
                                     <span className="truncate">{sub.label}</span>
@@ -927,7 +971,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <Icon
                             className={`w-4 h-4 shrink-0 ${
                               isActive
-                                ? 'text-[#0284c7] dark:text-[#38bdf8]'
+                                ? 'text-[#16a34a] dark:text-[#00e5ff]'
                                 : item.iconColorClass
                             }`}
                           />
@@ -938,7 +982,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <span
                             className={`text-[9px] px-1.5 py-0.5 rounded-md border font-bold shrink-0 ${
                               isActive
-                                ? 'bg-[#0ea5e9]/15 border-[#0ea5e9]/40 text-[#0284c7] dark:text-[#38bdf8]'
+                                ? 'bg-[#00d95f]/15 border-[#00d95f]/45 text-[#15803d] dark:bg-[#00e5ff]/15 dark:border-[#00e5ff]/45 dark:text-[#5ceeff]'
                                 : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
                             }`}
                           >
@@ -958,7 +1002,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="mt-auto border-t border-slate-200 dark:border-[#1c335a] bg-[#f8fafc] dark:bg-[#081224] p-2.5 space-y-2 shrink-0">
           {/* Active Logged-in User Info */}
           <div className="flex items-center gap-2 vms-bevel-card rounded-xl p-2">
-            <div className="w-7 h-7 rounded-lg bg-[#eff6ff] dark:bg-[#00f0ff]/12 text-[#0284c7] dark:text-[#00f0ff] flex items-center justify-center shrink-0 border border-[#bfdbfe] dark:border-[#00f0ff]/35">
+            <div className="w-7 h-7 rounded-lg bg-[#eff6ff] dark:bg-[#00e5ff]/15 text-[#1d4ed8] dark:text-[#5ceeff] flex items-center justify-center shrink-0 border border-[#bfdbfe] dark:border-[#00e5ff]/35">
               <User className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1">
@@ -966,7 +1010,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {user?.counterName || user?.name}
               </div>
               <div className="flex items-center gap-1 mt-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-[#00ff88] shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#22ff66] shrink-0" />
                 <span className="text-[10px] text-slate-600 dark:text-slate-300 font-medium truncate">
                   {roleLabel}
                 </span>
@@ -982,14 +1026,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="flex items-center justify-center gap-1 px-2 py-2 rounded-xl vms-bevel-btn text-slate-800 dark:text-white text-[10.5px] font-bold transition-all cursor-pointer"
               title="ইমেইল, লগইন আইডি, পাসওয়ার্ড ও পিন পরিবর্তন করুন"
             >
-              <KeyRound className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#00f0ff] shrink-0" />
+              <KeyRound className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#5ceeff] shrink-0" />
               <span className="truncate">পাসওয়ার্ড</span>
             </button>
 
             <button
               type="button"
               onClick={logout}
-              className="flex items-center justify-center gap-1 px-2 py-2 rounded-xl vms-bevel-btn text-rose-700 dark:text-[#ff3b5c] text-[10.5px] font-bold transition-all cursor-pointer"
+              className="flex items-center justify-center gap-1 px-2 py-2 rounded-xl vms-bevel-btn text-[#dc2626] dark:text-[#ff4d6d] text-[10.5px] font-bold transition-all cursor-pointer"
               title="লগআউট করুন"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />

@@ -20,6 +20,9 @@ import {
   TableProperties,
   UserCheck,
   Users,
+  Navigation,
+  NotebookPen,
+  BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavTab } from '../components/Sidebar.tsx';
@@ -94,6 +97,15 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
           onClick: () => onNavigateTo('settings'),
         },
+        {
+          id: 'app_guide',
+          label: 'গাইডলাইন ও ব্যবহারবিধি',
+          subtitle: 'সম্পূর্ণ কাজের ধাপ, রোল ও বাটন নির্দেশিকা',
+          icon: BookOpen,
+          iconBg: 'bg-sky-50 dark:bg-[#00e5ff]/12 border-sky-200 dark:border-[#00e5ff]/40',
+          iconColor: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+          onClick: () => onNavigateTo('app_guide'),
+        },
       ],
     });
   } else {
@@ -145,6 +157,18 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           onClick: () => onNavigateTo('ticket_print'),
         }
       );
+
+      if (!isChecker) {
+        opsSwitches.push({
+          id: 'road_booking',
+          label: 'রোড বুকিং',
+          subtitle: 'সুপারভাইজার ও পথিমধ্যে যাত্রী বুকিং',
+          icon: Navigation,
+          iconBg: 'bg-emerald-50 dark:bg-[#22ff66]/12 border-emerald-200 dark:border-[#22ff66]/40',
+          iconColor: 'text-[#15803d] dark:text-[#22ff66]',
+          onClick: () => onNavigateTo('road_booking'),
+        });
+      }
     }
 
     sections.push({
@@ -323,15 +347,26 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
     }
 
     if (isManager1Only) {
-      masterSwitches.push({
-        id: 'users',
-        label: 'ইউজার ম্যানেজমেন্ট',
-        subtitle: 'স্টাফ, সুপারভাইজার ও ড্রাইভার',
-        icon: Users,
-        iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
-        iconColor: 'text-violet-600 dark:text-[#c084fc]',
-        onClick: () => onNavigateTo('users'),
-      });
+      masterSwitches.push(
+        {
+          id: 'users',
+          label: 'ইউজার ম্যানেজমেন্ট',
+          subtitle: 'স্টাফ, সুপারভাইজার ও ড্রাইভার',
+          icon: Users,
+          iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
+          iconColor: 'text-violet-600 dark:text-[#c084fc]',
+          onClick: () => onNavigateTo('users'),
+        },
+        {
+          id: 'admin_notes',
+          label: 'এডমিন নোটপ্যাড ও টু-ডু',
+          subtitle: 'ব্যক্তিগত তথ্য ও করণীয় তালিকা (ম্যান-০১)',
+          icon: NotebookPen,
+          iconBg: 'bg-sky-50 dark:bg-[#00e5ff]/12 border-sky-200 dark:border-[#00e5ff]/40',
+          iconColor: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+          onClick: () => onNavigateTo('admin_notes'),
+        }
+      );
     }
 
     if (isMasterAdmin && !isChecker && !isFuelManager) {
@@ -346,6 +381,16 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
       });
     }
 
+    masterSwitches.push({
+      id: 'app_guide',
+      label: 'গাইডলাইন ও ব্যবহারবিধি',
+      subtitle: 'কাজের ধাপ, রোল ও বাটন নির্দেশিকা',
+      icon: BookOpen,
+      iconBg: 'bg-emerald-50 dark:bg-[#22ff66]/12 border-emerald-200 dark:border-[#22ff66]/40',
+      iconColor: 'text-[#15803d] dark:text-[#22ff66]',
+      onClick: () => onNavigateTo('app_guide'),
+    });
+
     if (masterSwitches.length > 0) {
       sections.push({
         title: 'ম্যানেজমেন্ট ও মাস্টার সুইচ',
@@ -355,20 +400,30 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="vms-bevel-card rounded-2xl p-3 sm:p-4">
-        <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
-          সুইচবোর্ড — দ্রুত নেভিগেশন
+    <div className="space-y-3">
+      <div className="vms-bevel-card rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xs sm:text-sm font-extrabold tracking-tight">
+          <span className="text-[#dc2626] dark:text-[#ff4d6d]">সুইচবোর্ড</span>{' '}
+          <span className="text-slate-400">—</span>{' '}
+          <span className="text-[#15803d] dark:text-[#22ff66]">দ্রুত</span>{' '}
+          <span className="text-[#1d4ed8] dark:text-[#5ceeff]">নেভিগেশন</span>
         </h2>
-        <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-          প্রয়োজনীয় মডিউলে দ্রুত মুভ করার জন্য নিচের যেকোনো বাটনে টার্চ বা ক্লিক করুন
+        <p className="text-[10.5px] font-bold text-[#15803d] dark:text-[#5ceeff]">
+          দ্রুত মুভ করার জন্য বাটনে টার্চ করুন
         </p>
       </div>
 
-      {sections.map((section) => (
-        <section key={section.title} className="space-y-2">
+      {sections.map((section, secIdx) => {
+        const secHeadingColor =
+          secIdx % 3 === 0
+            ? 'text-[#1d4ed8] dark:text-[#5ceeff]'
+            : secIdx % 3 === 1
+            ? 'text-[#15803d] dark:text-[#22ff66]'
+            : 'text-[#dc2626] dark:text-[#ff4d6d]';
+        return (
+        <section key={section.title} className="space-y-1.5">
           <div className="px-1">
-            <h3 className="text-[11px] font-extrabold tracking-wide text-slate-500 dark:text-slate-400">
+            <h3 className={`text-[10.5px] font-extrabold tracking-wide ${secHeadingColor}`}>
               {section.title}
             </h3>
           </div>
@@ -380,7 +435,7 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  className="vms-bevel-btn rounded-2xl p-2.5 sm:p-3 text-left flex items-center justify-between gap-2 sm:gap-3 cursor-pointer group min-h-[58px] sm:min-h-[62px]"
+                  className="vms-bevel-btn vms-switch-btn rounded-xl p-2 sm:p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer group min-h-[54px] sm:min-h-[58px]"
                 >
                   <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                     <div
@@ -392,18 +447,19 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
                       <div className="text-[11px] sm:text-[13px] font-extrabold text-slate-900 dark:text-white truncate">
                         {item.label}
                       </div>
-                      <div className="text-[9.5px] sm:text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      <div className="text-[9.5px] sm:text-[10.5px] font-medium text-slate-500 dark:text-slate-300 truncate mt-0.5">
                         {item.subtitle}
                       </div>
                     </div>
                   </div>
-                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-slate-400 dark:text-white/75 group-hover:text-[#0284c7] dark:group-hover:text-[#00f0ff] group-hover:translate-x-0.5 transition-all" />
+                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-slate-400 dark:text-white/75 group-hover:text-[#16a34a] dark:group-hover:text-[#5ceeff] group-hover:translate-x-0.5 transition-all" />
                 </button>
               );
             })}
           </div>
         </section>
-      ))}
+      );
+      })}
     </div>
   );
 };

@@ -1392,7 +1392,7 @@ export const FuelManagementPage: React.FC = () => {
       <div id="printable-fuel-log-sheet" className="hidden print:block">
         <div
           style={{
-            fontFamily: "'Hind Siliguri', sans-serif",
+            fontFamily: "'Noto Sans Bengali', 'Plus Jakarta Sans', sans-serif",
             padding: '10px',
             backgroundColor: '#ffffff',
             color: '#0f172a',

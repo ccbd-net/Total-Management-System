@@ -47,6 +47,8 @@ import type {
   WaybillOfficePresetItem,
   WaybillCustomEntry,
   CompleteTripCounterBreakdown,
+  AdminNoteCategory,
+  AdminTodoPriority,
 } from '../../src/types/index.ts';
 import { compareVehicleRegNo } from '../../src/utils/sortUtils.ts';
 import {
@@ -3387,10 +3389,23 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
   }
 
   // Determine effective counter
+  const companyId = getRequestCompanyId(req);
   let effectiveCounterId = counterId;
   if (req.user?.role === 'booking_point' && req.user.counterId) {
-    // If user is a counter operator, enforce their assigned counter
-    effectiveCounterId = req.user.counterId;
+    // Allow booking_point users to also book onto an active road_booking counter of their own company
+    const requestedCounter = counterId
+      ? db.getCounters(companyId).find((c) => c.id === counterId)
+      : undefined;
+    if (
+      requestedCounter &&
+      requestedCounter.status === 'active' &&
+      requestedCounter.counterType === 'road_booking' &&
+      (!companyId || !requestedCounter.companyId || requestedCounter.companyId === companyId)
+    ) {
+      effectiveCounterId = requestedCounter.id;
+    } else {
+      effectiveCounterId = req.user.counterId;
+    }
   }
 
   if (!effectiveCounterId) {
@@ -5892,6 +5907,203 @@ apiRouter.delete(
     const ok = db.deleteFuelEntry(id);
     if (!ok) {
       return res.status(404).json({ error: 'ফুয়েল রেকর্ড পাওয়া যায়নি।' });
+    }
+    res.json({ success: true });
+  }
+);
+
+// ==========================================
+// 12B. ADMIN NOTEPAD & TO-DO LIST (Strictly Master Admin / Manager-1 ONLY)
+// ==========================================
+
+const VALID_NOTE_CATEGORIES = new Set<AdminNoteCategory>(['general', 'urgent', 'vehicle', 'staff', 'finance']);
+const VALID_TODO_PRIORITIES = new Set<AdminTodoPriority>(['high', 'medium', 'low']);
+
+apiRouter.get(
+  '/admin-notes',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) এই নোটপ্যাড দেখতে পারবেন।' });
+    }
+    const notes = db.getAdminNotes(companyId);
+    res.json({ success: true, notes });
+  }
+);
+
+apiRouter.post(
+  '/admin-notes',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) নোট তৈরি করতে পারবেন।' });
+    }
+    const title = String(req.body?.title || '').trim();
+    const content = String(req.body?.content || '').trim();
+    const rawCat = String(req.body?.category || 'general') as AdminNoteCategory;
+    const category: AdminNoteCategory = VALID_NOTE_CATEGORIES.has(rawCat) ? rawCat : 'general';
+    const isPinned = Boolean(req.body?.isPinned);
+
+    if (!title && !content) {
+      return res.status(400).json({ error: 'নোটের শিরোনাম অথবা বিবরণ লিখুন।' });
+    }
+
+    const note = db.createAdminNote(companyId, {
+      title: title || 'শিরোনামহীন নোট',
+      content,
+      category,
+      isPinned,
+      createdByUserId: req.user!.id,
+      createdByName: req.user!.name,
+    });
+    res.json({ success: true, note });
+  }
+);
+
+apiRouter.put(
+  '/admin-notes/:id',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'অনুমতি নেই।' });
+    }
+    const updates: any = {};
+    if (req.body?.title !== undefined) updates.title = String(req.body.title).trim() || 'শিরোনামহীন নোট';
+    if (req.body?.content !== undefined) updates.content = String(req.body.content);
+    if (req.body?.category !== undefined) {
+      const rawCat = String(req.body.category) as AdminNoteCategory;
+      updates.category = VALID_NOTE_CATEGORIES.has(rawCat) ? rawCat : 'general';
+    }
+    if (req.body?.isPinned !== undefined) updates.isPinned = Boolean(req.body.isPinned);
+
+    const updated = db.updateAdminNote(companyId, req.params.id, updates);
+    if (!updated) {
+      return res.status(404).json({ error: 'নোটটি খুঁজে পাওয়া যায়নি।' });
+    }
+    res.json({ success: true, note: updated });
+  }
+);
+
+apiRouter.delete(
+  '/admin-notes/:id',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'অনুমতি নেই।' });
+    }
+    const ok = db.deleteAdminNote(companyId, req.params.id);
+    if (!ok) {
+      return res.status(404).json({ error: 'নোটটি খুঁজে পাওয়া যায়নি।' });
+    }
+    res.json({ success: true });
+  }
+);
+
+apiRouter.get(
+  '/admin-todos',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) টু-ডু লিস্ট দেখতে পারবেন।' });
+    }
+    const todos = db.getAdminTodos(companyId);
+    res.json({ success: true, todos });
+  }
+);
+
+apiRouter.post(
+  '/admin-todos',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) কাজ যোগ করতে পারবেন।' });
+    }
+    const title = String(req.body?.title || '').trim();
+    const notes = req.body?.notes !== undefined ? String(req.body.notes).trim() : '';
+    const dueDate = req.body?.dueDate !== undefined ? String(req.body.dueDate).trim() : '';
+    const rawPriority = String(req.body?.priority || 'medium') as AdminTodoPriority;
+    const priority: AdminTodoPriority = VALID_TODO_PRIORITIES.has(rawPriority) ? rawPriority : 'medium';
+
+    if (!title) {
+      return res.status(400).json({ error: 'কাজের শিরোনাম লিখুন।' });
+    }
+
+    const todo = db.createAdminTodo(companyId, {
+      title,
+      notes,
+      priority,
+      dueDate,
+      createdByUserId: req.user!.id,
+    });
+    res.json({ success: true, todo });
+  }
+);
+
+apiRouter.put(
+  '/admin-todos/:id',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'অনুমতি নেই।' });
+    }
+    const updates: any = {};
+    if (req.body?.title !== undefined) {
+      const trimmedTitle = String(req.body.title).trim();
+      if (!trimmedTitle) {
+        return res.status(400).json({ error: 'কাজের শিরোনাম খালি রাখা যাবে না।' });
+      }
+      updates.title = trimmedTitle;
+    }
+    if (req.body?.notes !== undefined) updates.notes = String(req.body.notes);
+    if (req.body?.dueDate !== undefined) updates.dueDate = String(req.body.dueDate);
+    if (req.body?.priority !== undefined) {
+      const rawPriority = String(req.body.priority) as AdminTodoPriority;
+      updates.priority = VALID_TODO_PRIORITIES.has(rawPriority) ? rawPriority : 'medium';
+    }
+    if (req.body?.isCompleted !== undefined) updates.isCompleted = Boolean(req.body.isCompleted);
+
+    const updated = db.updateAdminTodo(companyId, req.params.id, updates);
+    if (!updated) {
+      return res.status(404).json({ error: 'কাজটি খুঁজে পাওয়া যায়নি।' });
+    }
+    res.json({ success: true, todo: updated });
+  }
+);
+
+apiRouter.delete(
+  '/admin-todos/:id',
+  authMiddleware,
+  requireCompanyScope,
+  requireRole(['manager_1']),
+  (req: AuthenticatedRequest, res) => {
+    const companyId = getRequestCompanyId(req);
+    if (!companyId || !isWaybillMasterAdmin(req.user)) {
+      return res.status(403).json({ error: 'অনুমতি নেই।' });
+    }
+    const ok = db.deleteAdminTodo(companyId, req.params.id);
+    if (!ok) {
+      return res.status(404).json({ error: 'কাজটি খুঁজে পাওয়া যায়নি।' });
     }
     res.json({ success: true });
   }

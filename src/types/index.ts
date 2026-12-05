@@ -649,3 +649,35 @@ export interface CompleteTripDetailResponse {
   expense?: TripExpenseRecord;
   counterBreakdown: CompleteTripCounterBreakdown[];
 }
+
+export type AdminNoteCategory = 'general' | 'urgent' | 'vehicle' | 'staff' | 'finance';
+
+export interface AdminNote {
+  id: string;
+  companyId: string;
+  title: string;
+  content: string;
+  category: AdminNoteCategory;
+  isPinned: boolean;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AdminTodoPriority = 'high' | 'medium' | 'low';
+
+export interface AdminTodo {
+  id: string;
+  companyId: string;
+  title: string;
+  notes?: string;
+  priority: AdminTodoPriority;
+  dueDate?: string;
+  isCompleted: boolean;
+  completedAt?: string;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+

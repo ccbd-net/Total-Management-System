@@ -103,7 +103,7 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
       backgroundColor: '#ffffff',
       color: '#000000',
       padding: '10px 8px',
-      fontFamily: "'Hind Siliguri', -apple-system, sans-serif",
+      fontFamily: "'Noto Sans Bengali', 'Plus Jakarta Sans', -apple-system, sans-serif",
       fontSize: '11px',
       lineHeight: '1.35',
       border: '1.5px solid #000000',

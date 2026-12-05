@@ -110,9 +110,9 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
   return (
     <div className={`relative ${className}`}>
       {!compact && label && (
-        <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+        <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5 flex items-center justify-between">
           <span>{label}</span>
-          <span className="text-[10px] text-[#1d4ed8] font-semibold flex items-center gap-1">
+          <span className="text-[10px] text-[#1d4ed8] dark:text-[#00f0ff] font-semibold flex items-center gap-1">
             <Sparkles className="w-3 h-3" />
             <span>অটো ডিজিটাল ঘড়ি</span>
           </span>
@@ -126,20 +126,20 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
           disabled={disabled}
           onClick={() => !disabled && setIsOpen(!isOpen)}
           title="ডিজিটাল ঘড়িতে সময় পরিবর্তন করুন"
-          className="w-full min-h-[34px] inline-flex items-center justify-between gap-1.5 px-2.5 py-1 bg-[#f8fafc] hover:bg-[#eff6ff] text-slate-900 rounded-md border border-slate-200 hover:border-[#1d4ed8] text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          className="w-full min-h-[34px] inline-flex items-center justify-between gap-1.5 px-2.5 py-1 bg-[#f8fafc] dark:bg-[#0b162c] hover:bg-[#eff6ff] dark:hover:bg-[#132544] text-slate-900 dark:text-white rounded-md border border-slate-300 dark:border-[#274377] hover:border-[#1d4ed8] text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <span className="truncate">{toBengaliDigits(formatOutput(hour, minute, period))}</span>
-          <Clock className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+          <Clock className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#00f0ff] shrink-0" />
         </button>
       ) : (
         <button
           type="button"
           disabled={disabled}
           onClick={() => !disabled && setIsOpen(!isOpen)}
-          className="w-full flex items-center justify-between px-3.5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl border border-[#1e40af] shadow-sm transition-all cursor-pointer group disabled:opacity-60 disabled:cursor-not-allowed"
+          className="no-header-bevel w-full flex items-center justify-between px-3 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] dark:bg-[#162d59] dark:hover:bg-[#1d396e] text-white rounded-xl border border-[#1e40af] dark:border-[#3b5d99] shadow-sm transition-all cursor-pointer group disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 bg-[#1e40af] text-[#93c5fd] rounded-lg group-hover:scale-105 transition-transform">
+            <div className="p-1.5 bg-[#1e3a8a] text-[#93c5fd] dark:text-[#00f0ff] rounded-lg group-hover:scale-105 transition-transform">
               <Clock className="w-4 h-4 animate-pulse" />
             </div>
             <div className="text-left">
@@ -153,10 +153,10 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#1e40af] text-[#dbeafe] border border-white/20">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#1e3a8a] text-[#ffffff] border border-white/25">
               {period === 'AM' ? 'সকাল/দুপুর (AM)' : 'বিকাল/রাত (PM)'}
             </span>
-            <span className="text-[#dbeafe] text-xs">▼</span>
+            <span className="text-[#ffffff] text-xs">▼</span>
           </div>
         </button>
       )}
@@ -165,21 +165,21 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
       {isOpen && (
         <>
           <div
-            className={`fixed inset-0 z-50 ${compact ? 'bg-black/40 backdrop-blur-[1px]' : 'bg-black/30 sm:bg-transparent'}`}
+            className={`fixed inset-0 z-50 ${compact ? 'bg-black/45 backdrop-blur-[1px]' : 'bg-black/35 sm:bg-transparent'}`}
             onClick={() => setIsOpen(false)}
           />
           <div
-            className={
+            className={`no-header-bevel ${
               compact
-                ? 'fixed inset-x-3 top-1/2 -translate-y-1/2 z-50 sm:w-96 max-w-md mx-auto bg-[#1e3a8a] border-2 border-[#2563eb] rounded-3xl p-5 text-white shadow-2xl'
-                : 'fixed inset-x-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:inset-x-auto sm:top-auto sm:absolute z-50 sm:mt-2 sm:left-0 sm:w-96 max-w-md mx-auto bg-[#1e3a8a] border-2 border-[#2563eb] rounded-3xl p-5 text-white shadow-2xl'
-            }
+                ? 'fixed inset-x-3 top-1/2 -translate-y-1/2 z-50 sm:w-96 max-w-md mx-auto bg-white dark:bg-[#0d1c36] border-2 border-[#1d4ed8] dark:border-[#3b82f6] rounded-2xl p-4 text-slate-900 dark:text-white shadow-2xl'
+                : 'fixed inset-x-3 top-1/2 -translate-y-1/2 sm:translate-y-0 sm:inset-x-auto sm:top-auto sm:absolute z-50 sm:mt-2 sm:left-0 sm:w-96 max-w-md mx-auto bg-white dark:bg-[#0d1c36] border-2 border-[#1d4ed8] dark:border-[#3b82f6] rounded-2xl p-4 text-slate-900 dark:text-white shadow-2xl'
+            }`}
           >
             {/* Digital LED Display Header */}
-            <div className="bg-[#1e40af] p-4 rounded-2xl border border-[#2563eb] shadow-inner flex flex-col items-center justify-center mb-4 relative overflow-hidden">
+            <div className="bg-[#0f172a] dark:bg-[#071124] p-3.5 rounded-xl border border-slate-700 dark:border-[#274377] shadow-inner flex flex-col items-center justify-center mb-3.5 relative overflow-hidden">
               <div className="absolute top-2 left-3 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#93c5fd] animate-ping" />
-                <span className="text-[9px] uppercase tracking-widest font-mono text-[#dbeafe] font-bold">
+                <span className="w-2 h-2 rounded-full bg-[#00f0ff] animate-ping" />
+                <span className="text-[9px] uppercase tracking-widest font-mono text-[#bae6fd] font-bold">
                   LIVE DIGITAL CLOCK
                 </span>
               </div>
@@ -191,11 +191,11 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
                   <span className="text-4xl sm:text-5xl font-black text-white tracking-wider">
                     {String(hour).padStart(2, '0')}
                   </span>
-                  <span className="text-[9px] text-[#bfdbfe] mt-0.5 font-bold">ঘণ্টা (HR)</span>
+                  <span className="text-[9px] text-[#93c5fd] mt-0.5 font-bold">ঘণ্টা (HR)</span>
                 </div>
 
                 {/* Pulsing Colon */}
-                <span className="text-3xl sm:text-4xl font-black text-[#93c5fd] animate-pulse pb-3">
+                <span className="text-3xl sm:text-4xl font-black text-[#00f0ff] animate-pulse pb-3">
                   :
                 </span>
 
@@ -204,7 +204,7 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
                   <span className="text-4xl sm:text-5xl font-black text-white tracking-wider">
                     {String(minute).padStart(2, '0')}
                   </span>
-                  <span className="text-[9px] text-[#bfdbfe] mt-0.5 font-bold">মিনিট (MIN)</span>
+                  <span className="text-[9px] text-[#93c5fd] mt-0.5 font-bold">মিনিট (MIN)</span>
                 </div>
 
                 {/* AM/PM Pill */}
@@ -214,8 +214,8 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
                     onClick={() => togglePeriod('AM')}
                     className={`px-2.5 py-1 rounded-md text-xs font-black transition-all cursor-pointer ${
                       period === 'AM'
-                        ? 'bg-white/15 text-white shadow-md ring-1 ring-white/40'
-                        : 'bg-[#1e3a8a] text-[#bfdbfe] hover:text-white'
+                        ? 'bg-[#00e5ff] text-[#0f172a] shadow-md'
+                        : 'bg-[#1e293b] text-[#cbd5e1] hover:text-white border border-slate-600'
                     }`}
                   >
                     AM
@@ -225,8 +225,8 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
                     onClick={() => togglePeriod('PM')}
                     className={`px-2.5 py-1 rounded-md text-xs font-black transition-all cursor-pointer ${
                       period === 'PM'
-                        ? 'bg-white/15 text-white shadow-md ring-1 ring-white/40'
-                        : 'bg-[#1e3a8a] text-[#bfdbfe] hover:text-white'
+                        ? 'bg-[#00e5ff] text-[#0f172a] shadow-md'
+                        : 'bg-[#1e293b] text-[#cbd5e1] hover:text-white border border-slate-600'
                     }`}
                   >
                     PM
@@ -236,26 +236,26 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
             </div>
 
             {/* Stepper Controls: Hour & Minute Up/Down */}
-            <div className="grid grid-cols-2 gap-3 mb-4">
+            <div className="grid grid-cols-2 gap-2.5 mb-3.5">
               {/* Hour Adjusters */}
-              <div className="bg-[#1e40af] p-2.5 rounded-2xl border border-[#2563eb] flex items-center justify-between">
-                <span className="text-xs font-bold text-[#dbeafe] pl-1">ঘণ্টা:</span>
-                <div className="flex items-center gap-1.5">
+              <div className="bg-[#f1f5f9] dark:bg-[#132544] p-2 rounded-xl border border-slate-200 dark:border-[#274377] flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 pl-1">ঘণ্টা:</span>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => changeHour(-1)}
-                    className="w-8 h-8 rounded-xl bg-[#1e3a8a] hover:bg-white/15 text-white font-bold flex items-center justify-center cursor-pointer transition-colors"
+                    className="w-8 h-8 rounded-lg bg-white dark:bg-[#1e3a6e] hover:bg-[#e2e8f0] dark:hover:bg-[#2a4d8f] text-slate-900 dark:text-white border border-slate-300 dark:border-[#3b5d99] font-black flex items-center justify-center cursor-pointer transition-colors"
                     title="১ ঘণ্টা কমান"
                   >
                     -
                   </button>
-                  <span className="w-7 text-center font-mono font-bold text-sm text-white">
+                  <span className="w-7 text-center font-mono font-black text-sm text-slate-900 dark:text-white">
                     {hour}
                   </span>
                   <button
                     type="button"
                     onClick={() => changeHour(1)}
-                    className="w-8 h-8 rounded-xl bg-[#1e3a8a] hover:bg-white/15 text-white font-bold flex items-center justify-center cursor-pointer transition-colors"
+                    className="w-8 h-8 rounded-lg bg-white dark:bg-[#1e3a6e] hover:bg-[#e2e8f0] dark:hover:bg-[#2a4d8f] text-slate-900 dark:text-white border border-slate-300 dark:border-[#3b5d99] font-black flex items-center justify-center cursor-pointer transition-colors"
                     title="১ ঘণ্টা বাড়ান"
                   >
                     +
@@ -264,24 +264,24 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
               </div>
 
               {/* Minute Adjusters */}
-              <div className="bg-[#1e40af] p-2.5 rounded-2xl border border-[#2563eb] flex items-center justify-between">
-                <span className="text-xs font-bold text-[#dbeafe] pl-1">মিনিট:</span>
-                <div className="flex items-center gap-1.5">
+              <div className="bg-[#f1f5f9] dark:bg-[#132544] p-2 rounded-xl border border-slate-200 dark:border-[#274377] flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 pl-1">মিনিট:</span>
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => changeMinute(-5)}
-                    className="px-2 h-8 rounded-xl bg-[#1e3a8a] hover:bg-white/15 text-white font-bold text-xs flex items-center justify-center cursor-pointer transition-colors"
+                    className="px-2 h-8 rounded-lg bg-white dark:bg-[#1e3a6e] hover:bg-[#e2e8f0] dark:hover:bg-[#2a4d8f] text-slate-900 dark:text-white border border-slate-300 dark:border-[#3b5d99] font-black text-xs flex items-center justify-center cursor-pointer transition-colors"
                     title="৫ মিনিট কমান"
                   >
                     -৫
                   </button>
-                  <span className="w-7 text-center font-mono font-bold text-sm text-white">
+                  <span className="w-7 text-center font-mono font-black text-sm text-slate-900 dark:text-white">
                     {String(minute).padStart(2, '0')}
                   </span>
                   <button
                     type="button"
                     onClick={() => changeMinute(5)}
-                    className="px-2 h-8 rounded-xl bg-[#1e3a8a] hover:bg-white/15 text-white font-bold text-xs flex items-center justify-center cursor-pointer transition-colors"
+                    className="px-2 h-8 rounded-lg bg-white dark:bg-[#1e3a6e] hover:bg-[#e2e8f0] dark:hover:bg-[#2a4d8f] text-slate-900 dark:text-white border border-slate-300 dark:border-[#3b5d99] font-black text-xs flex items-center justify-center cursor-pointer transition-colors"
                     title="৫ মিনিট বাড়ান"
                   >
                     +৫
@@ -291,13 +291,13 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
             </div>
 
             {/* Quick Minute Selection Chips */}
-            <div className="mb-4">
-              <div className="text-[10px] font-semibold text-[#bfdbfe] mb-1.5 flex items-center justify-between">
+            <div className="mb-3.5">
+              <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1.5 flex items-center justify-between">
                 <span>মিনিট শর্টকাট:</span>
                 <button
                   type="button"
                   onClick={setNow}
-                  className="text-[#93c5fd] hover:text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  className="text-[#1d4ed8] dark:text-[#00f0ff] hover:underline text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>এখনকার সময়</span>
@@ -309,10 +309,10 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
                     key={m}
                     type="button"
                     onClick={() => setExactMinute(m)}
-                    className={`py-1 rounded-lg text-xs font-mono font-bold border transition-all cursor-pointer ${
+                    className={`py-1.5 rounded-lg text-xs font-mono font-black border transition-all cursor-pointer ${
                       minute === m
-                        ? 'bg-white/15 border-white/40 text-white font-black'
-                        : 'bg-[#1e40af] border-[#2563eb] text-[#dbeafe] hover:bg-white/10'
+                        ? 'bg-[#1d4ed8] border-[#1e40af] text-white dark:bg-[#00e5ff] dark:border-[#00e5ff] dark:text-[#0f172a]'
+                        : 'bg-[#f8fafc] dark:bg-[#132544] border-slate-300 dark:border-[#274377] text-slate-800 dark:text-slate-100 hover:bg-[#eff6ff] dark:hover:bg-[#1e3a6e]'
                     }`}
                   >
                     :{String(m).padStart(2, '0')}
@@ -322,8 +322,8 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
             </div>
 
             {/* Popular Trip Schedule Shortcuts */}
-            <div className="mb-4">
-              <div className="text-[10px] font-semibold text-[#bfdbfe] mb-1.5">
+            <div className="mb-3.5">
+              <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">
                 জনপ্রিয় ট্রিপ ছাড়ার সময়সমূহ:
               </div>
               <div className="grid grid-cols-3 gap-1.5 max-h-32 overflow-y-auto pr-1">
@@ -337,10 +337,10 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
                         const p = parseTime(sc.time);
                         updateTime(p.hour, p.minute, p.period);
                       }}
-                      className={`px-2 py-1.5 rounded-lg text-[10px] font-bold text-left truncate transition-colors cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-lg text-[10.5px] font-bold text-left truncate border transition-colors cursor-pointer ${
                         isCurrent
-                          ? 'bg-white/15 text-white font-extrabold ring-1 ring-white/40'
-                          : 'bg-[#1e40af] text-[#dbeafe] hover:bg-white/10'
+                          ? 'bg-[#1d4ed8] border-[#1e40af] text-white dark:bg-[#00e5ff] dark:border-[#00e5ff] dark:text-[#0f172a] font-extrabold'
+                          : 'bg-[#f8fafc] dark:bg-[#132544] border-slate-200 dark:border-[#274377] text-slate-800 dark:text-slate-100 hover:bg-[#eff6ff] dark:hover:bg-[#1e3a6e]'
                       }`}
                     >
                       {sc.label}
@@ -354,7 +354,7 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="w-full py-2.5 bg-[#1d4ed8] hover:bg-[#2563eb] text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-lg border border-white/20 cursor-pointer transition-all"
+              className="w-full py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-md border border-[#1e40af] cursor-pointer transition-all"
             >
               <Check className="w-4 h-4 stroke-[3]" />
               <span>সময় চূড়ান্ত করুন ({formatOutput(hour, minute, period)})</span>

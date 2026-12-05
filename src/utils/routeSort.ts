@@ -324,51 +324,86 @@ export interface RouteShadeStyle {
   badgeTextColor: string;
   rowTint: string;
   solidHex: string;
+  bevelShadow: string;
+  badgeShadow: string;
 }
 
 /**
- * Three signature marking & chart colors matching the user's attached reference graphic:
+ * Three signature chart colors preserved for analytics charts:
  * 1. Soft Lime Green (#8cc63f)
  * 2. Mint Teal (#109b82)
  * 3. Golden Amber (#e09f2d)
  */
 export const CHART_THREE_COLORS = ['#8cc63f', '#109b82', '#e09f2d'] as const;
 
+/**
+ * Four-route beveled palette (Red, Blue, Green, Yellow):
+ * 1. Route 1 — লাল (Red)
+ * 2. Route 2 — নীল (Blue)
+ * 3. Route 3 — সবুজ (Green)
+ * 4. Route 4 — হলুদ (Yellow)
+ */
 const LIGHT_TWO_TONE_ROUTE_PALETTE: RouteShadeStyle[] = [
-  // 1. Step 1 — Soft Lime Green
+  // 1. Step 1 — লাল (Red)
   {
-    background: 'linear-gradient(135deg, #d9f5b6 0%, #effbe0 100%)',
-    borderColor: '#a3d977',
-    textColor: '#365314',
-    badgeBackground: 'linear-gradient(135deg, #c7ee96 0%, #e4f8c8 100%)',
-    badgeTextColor: '#365314',
-    rowTint: '#f7fde9',
-    solidHex: '#8cc63f',
+    background: 'linear-gradient(180deg, #ffe4e6 0%, #fecaca 52%, #fca5a5 100%)',
+    borderColor: '#dc2626',
+    textColor: '#7f1d1d',
+    badgeBackground: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
+    badgeTextColor: '#ffffff',
+    rowTint: '#fff5f5',
+    solidHex: '#dc2626',
+    bevelShadow:
+      'inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -3px 0 rgba(185, 28, 28, 0.36), 0 3px 6px rgba(15, 23, 42, 0.16)',
+    badgeShadow:
+      'inset 0 1.5px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(127, 29, 29, 0.48), 0 2px 4px rgba(15, 23, 42, 0.18)',
   },
-  // 2. Step 2 — Mint Teal
+  // 2. Step 2 — নীল (Blue)
   {
-    background: 'linear-gradient(135deg, #b2efe0 0%, #e2faf4 100%)',
-    borderColor: '#5dd3b8',
-    textColor: '#0f594d',
-    badgeBackground: 'linear-gradient(135deg, #99e8d3 0%, #ccf5ea 100%)',
-    badgeTextColor: '#0f594d',
-    rowTint: '#f2fcf9',
-    solidHex: '#109b82',
+    background: 'linear-gradient(180deg, #e0f2fe 0%, #bfdbfe 52%, #93c5fd 100%)',
+    borderColor: '#2563eb',
+    textColor: '#1e3a8a',
+    badgeBackground: 'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)',
+    badgeTextColor: '#ffffff',
+    rowTint: '#f0f7ff',
+    solidHex: '#2563eb',
+    bevelShadow:
+      'inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -3px 0 rgba(29, 78, 216, 0.36), 0 3px 6px rgba(15, 23, 42, 0.16)',
+    badgeShadow:
+      'inset 0 1.5px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(30, 58, 138, 0.48), 0 2px 4px rgba(15, 23, 42, 0.18)',
   },
-  // 3. Step 3 — Warm Golden Amber
+  // 3. Step 3 — সবুজ (Green)
   {
-    background: 'linear-gradient(135deg, #fde2a7 0%, #fef5df 100%)',
-    borderColor: '#f4bf5e',
-    textColor: '#7c3f06',
-    badgeBackground: 'linear-gradient(135deg, #fbd482 0%, #fdeac0 100%)',
-    badgeTextColor: '#7c3f06',
-    rowTint: '#fffaf0',
-    solidHex: '#e09f2d',
+    background: 'linear-gradient(180deg, #dcfce7 0%, #bbf7d0 52%, #86efac 100%)',
+    borderColor: '#16a34a',
+    textColor: '#14532d',
+    badgeBackground: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+    badgeTextColor: '#ffffff',
+    rowTint: '#f2fdf5',
+    solidHex: '#16a34a',
+    bevelShadow:
+      'inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -3px 0 rgba(21, 128, 61, 0.36), 0 3px 6px rgba(15, 23, 42, 0.16)',
+    badgeShadow:
+      'inset 0 1.5px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(20, 83, 45, 0.48), 0 2px 4px rgba(15, 23, 42, 0.18)',
+  },
+  // 4. Step 4 — হলুদ (Yellow)
+  {
+    background: 'linear-gradient(180deg, #fef9c3 0%, #fef08a 52%, #fde047 100%)',
+    borderColor: '#ca8a04',
+    textColor: '#713f12',
+    badgeBackground: 'linear-gradient(180deg, #facc15 0%, #eab308 100%)',
+    badgeTextColor: '#422006',
+    rowTint: '#fefce8',
+    solidHex: '#eab308',
+    bevelShadow:
+      'inset 0 2px 0 rgba(255, 255, 255, 0.94), inset 0 -3px 0 rgba(161, 98, 7, 0.38), 0 3px 6px rgba(15, 23, 42, 0.16)',
+    badgeShadow:
+      'inset 0 1.5px 0 rgba(255, 255, 255, 0.50), inset 0 -2px 0 rgba(133, 77, 14, 0.42), 0 2px 4px rgba(15, 23, 42, 0.16)',
   },
 ];
 
 /**
- * Returns one of the 3 signature picture shades for route header / top-text marking.
+ * Returns one of the 4 beveled route colors (Red, Blue, Green, Yellow) by route number.
  */
 export function getRouteShadeStyle(routeNumber?: number, routeName?: string): RouteShadeStyle {
   const num = resolveRouteNumber(routeNumber, routeName);
@@ -380,9 +415,9 @@ export function getRouteShadeStyle(routeNumber?: number, routeName?: string): Ro
 }
 
 export function getProximityMarkingStyle(rank: 1 | 2 | 3): RouteShadeStyle {
-  if (rank === 1) return LIGHT_TWO_TONE_ROUTE_PALETTE[2]; // Golden Amber (1st upcoming)
-  if (rank === 2) return LIGHT_TWO_TONE_ROUTE_PALETTE[1]; // Mint Teal (2nd upcoming)
-  return LIGHT_TWO_TONE_ROUTE_PALETTE[0]; // Soft Lime Green (3rd upcoming)
+  if (rank === 1) return LIGHT_TWO_TONE_ROUTE_PALETTE[3]; // Yellow (1st upcoming)
+  if (rank === 2) return LIGHT_TWO_TONE_ROUTE_PALETTE[1]; // Blue (2nd upcoming)
+  return LIGHT_TWO_TONE_ROUTE_PALETTE[2]; // Green (3rd upcoming)
 }
 
 /**

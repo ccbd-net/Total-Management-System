@@ -2797,7 +2797,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         style={{
           backgroundColor: '#ffffff',
           color: '#000000',
-          fontFamily: "'Hind Siliguri', sans-serif",
+          fontFamily: "'Noto Sans Bengali', 'Plus Jakarta Sans', sans-serif",
           width: '100%',
         }}
       >

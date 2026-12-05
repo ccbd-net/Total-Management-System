@@ -15,6 +15,8 @@ import type {
   TripExpenseRecord,
   TripChartTemplate,
   SavedTripChart,
+  AdminNote,
+  AdminTodo,
 } from '../types/index.ts';
 
 const DB_NAME = 'BusCounterDB_v1';
@@ -42,6 +44,8 @@ export interface FullVaultSnapshot {
   tripChartTemplates?: Record<string, TripChartTemplate>;
   savedTripCharts?: Record<string, SavedTripChart[]>;
   tripExpenses?: Record<string, TripExpenseRecord[]>;
+  adminNotes?: Record<string, AdminNote[]>;
+  adminTodos?: Record<string, AdminTodo[]>;
   settings?: SystemSettings;
   updatedAt?: string;
 }
@@ -725,6 +729,12 @@ export const browserDb = {
       vault.fuelEntries = (vault.fuelEntries || []).filter((f) => f.companyId !== companyId);
       if (vault.fuelSettings && vault.fuelSettings[companyId]) {
         delete vault.fuelSettings[companyId];
+      }
+      if (vault.adminNotes && vault.adminNotes[companyId]) {
+        delete vault.adminNotes[companyId];
+      }
+      if (vault.adminTodos && vault.adminTodos[companyId]) {
+        delete vault.adminTodos[companyId];
       }
       if (vault.companies.length === 0 && vault.settings) {
         vault.settings = {

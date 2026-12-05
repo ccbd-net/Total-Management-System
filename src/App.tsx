@@ -23,6 +23,8 @@ import { SettingsPage } from './pages/SettingsPage.tsx';
 import { CompanyAdminPage } from './pages/CompanyAdminPage.tsx';
 import { DatabasePage } from './pages/DatabasePage.tsx';
 import { FuelManagementPage } from './pages/FuelManagementPage.tsx';
+import { AdminNotesPage } from './pages/AdminNotesPage.tsx';
+import { AppGuidePage } from './pages/AppGuidePage.tsx';
 import { PWAInstallBanner } from './components/PWAInstallBanner.tsx';
 import { useBrandLogoUrl, setCompanyPortalBrand } from './utils/brandAssets.ts';
 
@@ -31,6 +33,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   switchboard: 'সুইচবোর্ড',
   company_admin: 'সিস্টেম ডেভেলপার — কোম্পানি ও সাবস্ক্রিপশন',
   seat_booking: 'সিট বুকিং',
+  road_booking: 'রোড বুকিং (সুপারভাইজার ও পথিমধ্যে যাত্রী)',
   ticket_print: 'টিকিট প্রিন্ট',
   daily_schedules: 'দৈনিক ট্রিপ শিডিউল ও ফিরতি লগ',
   trip_chart: 'ডিজিটাল আপ ট্রিপ চার্ট',
@@ -43,6 +46,8 @@ const TAB_TITLES: Record<NavTab, string> = {
   vehicles: 'শেয়ার হোল্ডার ও গাড়ি ব্যবস্থাপনা',
   routes: 'রুট ব্যবস্থাপনা',
   users: 'ইউজার ম্যানেজমেন্ট (ম্যানেজার-০১)',
+  admin_notes: 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট (ম্যানেজার-০১)',
+  app_guide: 'অ্যাপ ব্যবহারবিধি ও গাইডলাইন',
   database: 'ডাটাবেইজ — ট্রিপ ও রুট সমন্বয় রেকর্ড',
   settings: 'সিস্টেম সেটিংস',
 };
@@ -150,7 +155,7 @@ function MainLayout() {
   }
 
   const isTabAllowed = (tab: NavTab): boolean => {
-    if (tab === 'switchboard') return true;
+    if (tab === 'switchboard' || tab === 'app_guide') return true;
     if (isSystemDeveloper) {
       return tab === 'dashboard' || tab === 'company_admin' || tab === 'settings';
     }
@@ -176,7 +181,7 @@ function MainLayout() {
     }
     if (tab === 'company_admin') return isSystemDeveloper;
     if (tab === 'settings') return isMasterAdmin;
-    if (tab === 'users') return isManager1Only;
+    if (tab === 'users' || tab === 'admin_notes') return isManager1Only;
     if (tab === 'schedule_maker' || tab === 'trip_chart') return canManageTrips;
     if (tab === 'fuel_management') return canManageFuel;
     if (tab === 'routes' || tab === 'reconciliation' || tab === 'trip_expenses' || tab === 'waybill_report' || tab === 'counters' || tab === 'vehicles') return isModerator;
@@ -218,9 +223,18 @@ function MainLayout() {
       case 'seat_booking':
         return (
           <BookingPage
+            key="booking-standard"
             forcedDirection={bookingDirection}
             onDirectionChange={setBookingDirection}
             initialScheduleId={pendingBookingTripId || undefined}
+            bookingMode="all"
+          />
+        );
+      case 'road_booking':
+        return (
+          <BookingPage
+            key="booking-road"
+            bookingMode="road_only"
           />
         );
       case 'ticket_print':
@@ -279,6 +293,16 @@ function MainLayout() {
         return <RoutesPage />;
       case 'users':
         return <UsersPage subTab={usersSubTab} onSubTabChange={setUsersSubTab} />;
+      case 'admin_notes':
+        return <AdminNotesPage />;
+      case 'app_guide':
+        return (
+          <AppGuidePage
+            onNavigateTo={navigateTo}
+            onOpenRoadBooking={() => navigateTo('road_booking')}
+            canAccessRoadBooking={isTabAllowed('road_booking')}
+          />
+        );
       case 'database':
         return <DatabasePage />;
       case 'settings':

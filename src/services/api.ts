@@ -32,6 +32,10 @@ import type {
   WaybillCustomEntry,
   WaybillSettlementSummary,
   CompleteTripDetailResponse,
+  AdminNote,
+  AdminNoteCategory,
+  AdminTodo,
+  AdminTodoPriority,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
 import { sortVehiclesAscending } from '../utils/sortUtils.ts';
@@ -2127,5 +2131,123 @@ export const api = {
       headers: { ...getAuthHeader() },
     });
     return handleResponse<{ success: boolean; logoUrl: string; company?: any }>(res);
+  },
+
+  // Admin Notepad & To-Do List (Manager-1 Only)
+  async getAdminNotes(): Promise<{ success: boolean; notes: AdminNote[] }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean; notes: AdminNote[] }>(res);
+  },
+
+  async createAdminNote(payload: {
+    title: string;
+    content: string;
+    category?: AdminNoteCategory;
+    isPinned?: boolean;
+  }): Promise<{ success: boolean; note: AdminNote }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; note: AdminNote }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async updateAdminNote(
+    id: string,
+    payload: {
+      title?: string;
+      content?: string;
+      category?: AdminNoteCategory;
+      isPinned?: boolean;
+    }
+  ): Promise<{ success: boolean; note: AdminNote }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; note: AdminNote }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async deleteAdminNote(id: string): Promise<{ success: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{ success: boolean }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async getAdminTodos(): Promise<{ success: boolean; todos: AdminTodo[] }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-todos`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean; todos: AdminTodo[] }>(res);
+  },
+
+  async createAdminTodo(payload: {
+    title: string;
+    notes?: string;
+    priority?: AdminTodoPriority;
+    dueDate?: string;
+  }): Promise<{ success: boolean; todo: AdminTodo }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-todos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; todo: AdminTodo }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async updateAdminTodo(
+    id: string,
+    payload: {
+      title?: string;
+      notes?: string;
+      priority?: AdminTodoPriority;
+      dueDate?: string;
+      isCompleted?: boolean;
+    }
+  ): Promise<{ success: boolean; todo: AdminTodo }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-todos/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; todo: AdminTodo }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async deleteAdminTodo(id: string): Promise<{ success: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-todos/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{ success: boolean }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
   },
 };

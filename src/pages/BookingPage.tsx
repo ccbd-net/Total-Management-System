@@ -42,15 +42,18 @@ import {
   FileSpreadsheet,
   Pencil,
   X,
+  Navigation,
 } from 'lucide-react';
 
 export const BookingPage: React.FC<{
   forcedDirection?: 'UP' | 'DOWN';
   onDirectionChange?: (dir: 'UP' | 'DOWN') => void;
   initialScheduleId?: string;
-}> = ({ forcedDirection, onDirectionChange, initialScheduleId }) => {
-  const { user, isMasterAdmin, isModerator, isChecker, isFuelManager } = useAuth();
+  bookingMode?: 'all' | 'road_only';
+}> = ({ forcedDirection, onDirectionChange, initialScheduleId, bookingMode = 'all' }) => {
+  const { user, isMasterAdmin, isModerator, isCoordinator, isChecker, isFuelManager } = useAuth();
   const isReadOnlyViewer = isChecker || isFuelManager;
+  const isRoadMode = bookingMode === 'road_only';
 
   const [date, setDate] = useState<string>(getTodayDhakaDate());
   const [internalDirection, setInternalDirection] = useState<'UP' | 'DOWN'>(forcedDirection || 'UP');
@@ -120,20 +123,35 @@ export const BookingPage: React.FC<{
     }
   };
 
-  const directionCounters = counters.filter((c) => c.status === 'active' && c.tripDirection === direction);
+  const roadCounterIds = new Set(
+    counters.filter((c) => c.status === 'active' && c.counterType === 'road_booking').map((c) => c.id)
+  );
+  const directionCounters = counters.filter(
+    (c) =>
+      c.status === 'active' &&
+      c.tripDirection === direction &&
+      (!isRoadMode || c.counterType === 'road_booking')
+  );
 
   useEffect(() => {
     if (directionCounters.length > 0) {
-      const userCounterMatch =
-        user?.counterId ? directionCounters.find((c) => c.id === user.counterId) : undefined;
-      const currentMatch = directionCounters.find((c) => c.id === selectedCounterId);
-      if (!currentMatch) {
-        setSelectedCounterId(userCounterMatch?.id || directionCounters[0].id);
+      if (isRoadMode) {
+        const currentRoadMatch = directionCounters.find((c) => c.id === selectedCounterId);
+        if (!currentRoadMatch) {
+          setSelectedCounterId(directionCounters[0].id);
+        }
+      } else {
+        const userCounterMatch =
+          user?.counterId ? directionCounters.find((c) => c.id === user.counterId) : undefined;
+        const currentMatch = directionCounters.find((c) => c.id === selectedCounterId);
+        if (!currentMatch) {
+          setSelectedCounterId(userCounterMatch?.id || directionCounters[0].id);
+        }
       }
     } else {
       setSelectedCounterId('');
     }
-  }, [direction, counters, user?.counterId]);
+  }, [direction, counters, user?.counterId, isRoadMode]);
 
   useEffect(() => {
     if (initialScheduleId) {
@@ -418,6 +436,15 @@ export const BookingPage: React.FC<{
       return;
     }
 
+    if (!selectedCounterId) {
+      setErrorMsg(
+        isRoadMode
+          ? `এই দিকের (${direction === 'UP' ? 'আপ' : 'ডাউন'}) জন্য কোনো সক্রিয় রোড বুকিং কাউন্টার পাওয়া যায়নি!`
+          : 'অনুগ্রহ করে বুকিংয়ের জন্য একটি সক্রিয় কাউন্টার নির্বাচন করুন!'
+      );
+      return;
+    }
+
     const hasExplicitFare = manualFare.trim() !== '' && !isNaN(Number(manualFare)) && Number(manualFare) >= 0;
     if (selectedSeats.length > 0 && !hasExplicitFare && multipliedRefFare <= 0) {
       setErrorMsg('অনুগ্রহ করে নির্বাচিত সিট বুকিংয়ের জন্য সিট ভাড়ার পরিমাণ যুক্ত করুন!');
@@ -569,15 +596,25 @@ export const BookingPage: React.FC<{
       <div className="vms-bevel-card rounded-xl overflow-hidden">
         <div className="vms-bevel-header px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Armchair className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+            {isRoadMode ? (
+              <Navigation className="w-4 h-4 shrink-0 text-[#15803d] dark:text-[#22ff66]" />
+            ) : (
+              <Armchair className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+            )}
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-950 dark:text-white">
-                {direction === 'UP'
+                {isRoadMode
+                  ? direction === 'UP'
+                    ? 'রোড বুকিং — আপ ট্রিপ (সুপারভাইজার ও পথিমধ্যে যাত্রী)'
+                    : 'রোড বুকিং — ডাউন ট্রিপ (সুপারভাইজার ও পথিমধ্যে যাত্রী)'
+                  : direction === 'UP'
                   ? 'আপ ট্রিপ সিট বুকিং ও টিকিটিং শীট (মাদারীপুর ➜ ঢাকা)'
                   : 'ডাউন ট্রিপ সিট বুকিং ও টিকিটিং শীট (ঢাকা ➜ মাদারীপুর)'}
               </h2>
               <p className="hidden sm:block text-[10px] text-slate-600 dark:text-[#93c5fd] leading-tight">
-                {direction === 'UP'
+                {isRoadMode
+                  ? 'রোড বুকিং কাউন্টার স্বয়ংক্রিয়ভাবে নির্বাচিত — পথিমধ্যে যাত্রী ও মালের ভাড়া সরাসরি ওয়েবিলের "রোড" খাতে যোগ হবে'
+                  : direction === 'UP'
                   ? 'শুধুমাত্র আপ ট্রিপ ও আপ কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'
                   : 'শুধুমাত্র ডাউন ট্রিপ ও ডাউন কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'}
               </p>
@@ -733,6 +770,7 @@ export const BookingPage: React.FC<{
                                 background: routeShade.background,
                                 borderColor: routeShade.borderColor,
                                 color: routeShade.textColor,
+                                boxShadow: routeShade.badgeShadow,
                               }}
                             >
                               {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
@@ -802,32 +840,36 @@ export const BookingPage: React.FC<{
                 return (
                   <div
                     key={`${direction}-${group.routeName}`}
-                    className="border rounded-xl overflow-hidden bg-white shadow-2xs"
+                    className="border-2 rounded-xl overflow-hidden bg-white shadow-sm"
                     style={{ borderColor: routeShade.borderColor }}
                   >
-                    {/* Light Two-Tone Route Header Strip */}
+                    {/* 4-Color Beveled Route Header Strip */}
                     <div
-                      className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs border-b"
+                      className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-b-2"
                       style={{
                         background: routeShade.background,
                         color: routeShade.textColor,
                         borderBottomColor: routeShade.borderColor,
+                        boxShadow: routeShade.bevelShadow,
                       }}
                     >
                       <div className="flex items-center gap-2 font-bold">
                         <span
-                          className="px-2 py-0.5 rounded text-[10px] font-black tabular-nums border"
+                          className="px-2.5 py-0.5 rounded-md text-[10.5px] font-black tabular-nums border"
                           style={{
                             background: routeShade.badgeBackground,
                             color: routeShade.badgeTextColor,
                             borderColor: routeShade.borderColor,
+                            boxShadow: routeShade.badgeShadow,
                           }}
                         >
                           {toBengaliDigits(group.routeNumber)} নং রুট
                         </span>
-                        <span className="font-extrabold">{stripRouteNumberPrefix(group.routeName)}</span>
+                        <span className="font-extrabold" style={{ color: routeShade.textColor }}>
+                          {stripRouteNumberPrefix(group.routeName)}
+                        </span>
                       </div>
-                      <span className="text-[10px] font-bold tabular-nums opacity-90">
+                      <span className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-[#0f1d36] text-slate-900 dark:text-white border border-slate-300/70 dark:border-[#274377] text-[10px] font-extrabold tabular-nums shadow-2xs">
                         মোট {toBengaliDigits(groupTripStats.trips)} ট্রিপ ({toBengaliDigits(groupTripStats.singles)} সিঙ্গেল)
                       </span>
                     </div>
@@ -1131,12 +1173,18 @@ export const BookingPage: React.FC<{
                   </p>
                 </div>
 
-                {/* Counter Selector - Strictly Scoped to Active Direction (UP / DOWN) */}
+                {/* Counter Selector - Strictly Scoped to Active Direction (UP / DOWN) & Road Mode */}
                 <div className="text-right">
                   <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                    {direction === 'UP' ? 'আপ বুকিং কাউন্টার' : 'ডাউন বুকিং কাউন্টার'}
+                    {isRoadMode
+                      ? direction === 'UP'
+                        ? 'আপ রোড বুকিং কাউন্টার'
+                        : 'ডাউন রোড বুকিং কাউন্টার'
+                      : direction === 'UP'
+                      ? 'আপ বুকিং কাউন্টার'
+                      : 'ডাউন বুকিং কাউন্টার'}
                   </label>
-                  {isMasterAdmin || isModerator ? (
+                  {isMasterAdmin || isModerator || isCoordinator || isRoadMode ? (
                     directionCounters.length > 0 ? (
                       <select
                         value={selectedCounterId}
@@ -1151,7 +1199,9 @@ export const BookingPage: React.FC<{
                       </select>
                     ) : (
                       <span className="inline-block text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
-                        কোনো সক্রিয় {direction === 'UP' ? 'আপ' : 'ডাউন'} কাউন্টার নেই
+                        {isRoadMode
+                          ? `কোনো সক্রিয় ${direction === 'UP' ? 'আপ' : 'ডাউন'} রোড বুকিং কাউন্টার নেই`
+                          : `কোনো সক্রিয় ${direction === 'UP' ? 'আপ' : 'ডাউন'} কাউন্টার নেই`}
                       </span>
                     )
                   ) : (
@@ -1637,7 +1687,12 @@ export const BookingPage: React.FC<{
                                   >
                                     <Printer className="w-3.5 h-3.5" />
                                   </button>
-                                  {!isReadOnlyViewer && (isMasterAdmin || isModerator || b.counterId === user?.counterId) && (
+                                  {!isReadOnlyViewer &&
+                                    (isMasterAdmin ||
+                                      isModerator ||
+                                      isCoordinator ||
+                                      b.counterId === user?.counterId ||
+                                      (isRoadMode && roadCounterIds.has(b.counterId))) && (
                                     <>
                                       <button
                                         type="button"

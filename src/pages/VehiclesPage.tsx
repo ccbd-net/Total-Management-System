@@ -595,10 +595,10 @@ export const VehiclesPage: React.FC<{
                                   : ''}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#1e3a8a]">
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#1e3a8a] tabular-nums">
                               {toBengaliDigits(todayCount)} টি
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center bg-[#eff6ff]/60 font-bold text-[#1d4ed8]">
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-center bg-[#eff6ff] font-extrabold text-[#1e3a8a] tabular-nums">
                               {toBengaliDigits(monthCount)} টি
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-center">

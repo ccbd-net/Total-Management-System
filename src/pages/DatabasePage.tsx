@@ -1852,7 +1852,7 @@ export const DatabasePage: React.FC = () => {
                         <div className="text-[10.5px] font-bold text-[#1d4ed8]">
                           মাল: {formatTaka(row.combinedCargoFare)}
                         </div>
-                        <div className="text-[10.5px] font-black text-[#0f172a] border-t border-slate-200 mt-0.5 pt-0.5">
+                        <div className="text-[10.5px] font-black text-[#0f172a] dark:text-white border-t border-slate-200 dark:border-[#1e3358] mt-0.5 pt-0.5">
                           মোট: {formatTaka(row.combinedFare)}
                         </div>
                       </td>
@@ -1937,8 +1937,8 @@ export const DatabasePage: React.FC = () => {
                           <span
                             className={`px-1.5 py-0.5 rounded text-[9.5px] font-black border ${
                               row.isComplete100
-                                ? 'bg-[#f0fdf4] text-[#16a34a] border-[#bbf7d0]'
-                                : 'bg-[#eff6ff] text-[#1e3a8a] border-[#bfdbfe]'
+                                ? 'bg-[#f0fdf4] dark:bg-emerald-950/50 text-[#16a34a] dark:text-[#34d399] border-[#bbf7d0] dark:border-emerald-800'
+                                : 'bg-[#eff6ff] dark:bg-[#112242] text-[#1e3a8a] dark:text-[#93c5fd] border-[#bfdbfe] dark:border-[#1e40af]'
                             }`}
                           >
                             {toBengaliDigits(row.completenessPercent)}%
@@ -2030,7 +2030,7 @@ export const DatabasePage: React.FC = () => {
                     <div className="text-[#1e3a8a]">সিট: {toBengaliDigits(filteredTotals.totalSeats)} টি</div>
                     <div className="text-[#16a34a]">যাত্রী: {formatTaka(filteredTotals.totalSeatFare)}</div>
                     <div className="text-[#1d4ed8]">মাল: {formatTaka(filteredTotals.totalCargoFare)}</div>
-                    <div className="text-[#0f172a] border-t border-[#bfdbfe] mt-0.5 pt-0.5">
+                    <div className="text-[#0f172a] dark:text-white border-t border-[#bfdbfe] dark:border-[#1e40af] mt-0.5 pt-0.5">
                       মোট: {formatTaka(filteredTotals.totalFare)}
                     </div>
                   </td>

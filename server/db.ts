@@ -30,6 +30,10 @@ import type {
   WaybillOfficePresetItem,
   WaybillCustomEntry,
   WaybillSettlementSummary,
+  AdminNote,
+  AdminNoteCategory,
+  AdminTodo,
+  AdminTodoPriority,
 } from '../src/types/index.ts';
 import {
   DEFAULT_TRIP_EXPENSE_CATEGORIES,
@@ -88,6 +92,8 @@ export interface DatabaseSchema {
   tripChartTemplates?: Record<string, TripChartTemplate>;
   savedTripCharts?: Record<string, SavedTripChart[]>;
   tripExpenses?: Record<string, TripExpenseRecord[]>;
+  adminNotes?: Record<string, AdminNote[]>;
+  adminTodos?: Record<string, AdminTodo[]>;
 }
 
 export function hashPin(pin: string, salt: string): string {
@@ -395,6 +401,8 @@ class Database {
           if (!parsed.tripChartTemplates) parsed.tripChartTemplates = {};
           if (!parsed.savedTripCharts) parsed.savedTripCharts = {};
           if (!parsed.tripExpenses) parsed.tripExpenses = {};
+          if (!parsed.adminNotes) parsed.adminNotes = {};
+          if (!parsed.adminTodos) parsed.adminTodos = {};
 
           // Normalize legacy roles (super_admin -> system_developer, company_admin/master_admin -> manager_1, moderator -> manager_2)
           parsed.users.forEach((u: any) => {
@@ -495,6 +503,20 @@ class Database {
             for (const cmpKey of Object.keys(parsed.tripExpenses)) {
               if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
                 delete parsed.tripExpenses[cmpKey];
+              }
+            }
+          }
+          if (parsed.adminNotes) {
+            for (const cmpKey of Object.keys(parsed.adminNotes)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.adminNotes[cmpKey];
+              }
+            }
+          }
+          if (parsed.adminTodos) {
+            for (const cmpKey of Object.keys(parsed.adminTodos)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.adminTodos[cmpKey];
               }
             }
           }
@@ -637,6 +659,8 @@ class Database {
     if (!parsed.tripChartTemplates) parsed.tripChartTemplates = {};
     if (!parsed.savedTripCharts) parsed.savedTripCharts = {};
     if (!parsed.tripExpenses) parsed.tripExpenses = {};
+    if (!parsed.adminNotes) parsed.adminNotes = {};
+    if (!parsed.adminTodos) parsed.adminTodos = {};
 
     parsed.users = (parsed.users || []).map((u: any) => ({
       ...u,
@@ -957,6 +981,22 @@ class Database {
         }
       }
     }
+    if (this.data.adminNotes) {
+      for (const cmpKey of Object.keys(this.data.adminNotes)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.adminNotes[cmpKey];
+          removedCount++;
+        }
+      }
+    }
+    if (this.data.adminTodos) {
+      for (const cmpKey of Object.keys(this.data.adminTodos)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.adminTodos[cmpKey];
+          removedCount++;
+        }
+      }
+    }
 
     const opOrphanRes = this.purgeOrphanedOperationalRecords(false);
     removedCount += opOrphanRes.removedCount;
@@ -1069,6 +1109,14 @@ class Database {
     }
     if (this.data.tripExpenses && this.data.tripExpenses[id]) {
       delete this.data.tripExpenses[id];
+      removedCount++;
+    }
+    if (this.data.adminNotes && this.data.adminNotes[id]) {
+      delete this.data.adminNotes[id];
+      removedCount++;
+    }
+    if (this.data.adminTodos && this.data.adminTodos[id]) {
+      delete this.data.adminTodos[id];
       removedCount++;
     }
 
@@ -2113,8 +2161,15 @@ class Database {
     if (booking.status !== 'booked') {
       throw new Error('বাতিল হওয়া টিকিট এডিট করা যাবে না!');
     }
+    const bookingCounter = this.data.counters.find((c) => c.id === booking.counterId);
+    const isRoadCounterBooking = Boolean(
+      bookingCounter &&
+        bookingCounter.counterType === 'road_booking' &&
+        (!params.companyId || !bookingCounter.companyId || bookingCounter.companyId === params.companyId)
+    );
     if (
       params.updatedByRole === 'booking_point' &&
+      !isRoadCounterBooking &&
       (!params.updatedByCounterId || booking.counterId !== params.updatedByCounterId)
     ) {
       throw new Error('আপনি শুধুমাত্র আপনার নিজের কাউন্টারের বুকিং এডিট করতে পারবেন!');
@@ -3097,6 +3152,8 @@ class Database {
       tripChartTemplates: this.data.tripChartTemplates || {},
       savedTripCharts: this.data.savedTripCharts || {},
       tripExpenses: this.data.tripExpenses || {},
+      adminNotes: this.data.adminNotes || {},
+      adminTodos: this.data.adminTodos || {},
       settings: this.data.settings,
     };
   }
@@ -3188,6 +3245,12 @@ class Database {
         : {},
       tripExpenses: this.data.tripExpenses?.[companyId]
         ? { [companyId]: this.data.tripExpenses[companyId] }
+        : {},
+      adminNotes: this.data.adminNotes?.[companyId]
+        ? { [companyId]: this.data.adminNotes[companyId] }
+        : {},
+      adminTodos: this.data.adminTodos?.[companyId]
+        ? { [companyId]: this.data.adminTodos[companyId] }
         : {},
     };
   }
@@ -3338,6 +3401,26 @@ class Database {
       }
     }
 
+    if (vault.adminNotes && typeof vault.adminNotes === 'object') {
+      if (!this.data.adminNotes) this.data.adminNotes = {};
+      for (const [cmpId, noteList] of Object.entries(vault.adminNotes)) {
+        if (!deletedSet.has(cmpId) && Array.isArray(noteList) && (!this.data.adminNotes[cmpId] || this.data.adminNotes[cmpId].length === 0)) {
+          this.data.adminNotes[cmpId] = noteList;
+          restoredCount += noteList.length;
+        }
+      }
+    }
+
+    if (vault.adminTodos && typeof vault.adminTodos === 'object') {
+      if (!this.data.adminTodos) this.data.adminTodos = {};
+      for (const [cmpId, todoList] of Object.entries(vault.adminTodos)) {
+        if (!deletedSet.has(cmpId) && Array.isArray(todoList) && (!this.data.adminTodos[cmpId] || this.data.adminTodos[cmpId].length === 0)) {
+          this.data.adminTodos[cmpId] = todoList;
+          restoredCount += todoList.length;
+        }
+      }
+    }
+
     if (vault.settings && typeof vault.settings === 'object') {
       const companyNamesSet = new Set(
         (this.data.companies || []).map((c) => c.name.trim().toLowerCase())
@@ -3421,6 +3504,12 @@ class Database {
     if (vault.tripExpenses && typeof vault.tripExpenses === 'object') {
       this.data.tripExpenses = vault.tripExpenses;
     }
+    if (vault.adminNotes && typeof vault.adminNotes === 'object') {
+      this.data.adminNotes = vault.adminNotes;
+    }
+    if (vault.adminTodos && typeof vault.adminTodos === 'object') {
+      this.data.adminTodos = vault.adminTodos;
+    }
     if (vault.settings && typeof vault.settings === 'object') {
       this.data.settings = { ...this.data.settings, ...vault.settings };
     }
@@ -3440,6 +3529,168 @@ class Database {
       restoredCompanies: this.data.companies.length,
       totalRestored,
     };
+  }
+
+  // ADMIN NOTEPAD & TO-DO LIST (Strictly scoped per company & Manager-1)
+  public getAdminNotes(companyId: string): AdminNote[] {
+    if (!this.data.adminNotes) this.data.adminNotes = {};
+    const list = this.data.adminNotes[companyId] || [];
+    return [...list].sort((a, b) => {
+      if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }
+
+  public createAdminNote(
+    companyId: string,
+    payload: {
+      title: string;
+      content: string;
+      category?: AdminNoteCategory;
+      isPinned?: boolean;
+      createdByUserId: string;
+      createdByName: string;
+    }
+  ): AdminNote {
+    if (!this.data.adminNotes) this.data.adminNotes = {};
+    if (!Array.isArray(this.data.adminNotes[companyId])) {
+      this.data.adminNotes[companyId] = [];
+    }
+    const now = new Date().toISOString();
+    const note: AdminNote = {
+      id: `note-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      companyId,
+      title: payload.title.trim().slice(0, 160),
+      content: payload.content.trim().slice(0, 8000),
+      category: payload.category || 'general',
+      isPinned: Boolean(payload.isPinned),
+      createdByUserId: payload.createdByUserId,
+      createdByName: payload.createdByName,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.adminNotes[companyId].unshift(note);
+    this.save();
+    return note;
+  }
+
+  public updateAdminNote(
+    companyId: string,
+    noteId: string,
+    updates: {
+      title?: string;
+      content?: string;
+      category?: AdminNoteCategory;
+      isPinned?: boolean;
+    }
+  ): AdminNote | null {
+    const list = this.data.adminNotes?.[companyId];
+    if (!Array.isArray(list)) return null;
+    const note = list.find((n) => n.id === noteId);
+    if (!note) return null;
+
+    if (updates.title !== undefined) note.title = updates.title.trim().slice(0, 160);
+    if (updates.content !== undefined) note.content = updates.content.trim().slice(0, 8000);
+    if (updates.category !== undefined) note.category = updates.category;
+    if (updates.isPinned !== undefined) note.isPinned = Boolean(updates.isPinned);
+    note.updatedAt = new Date().toISOString();
+
+    this.save();
+    return note;
+  }
+
+  public deleteAdminNote(companyId: string, noteId: string): boolean {
+    const list = this.data.adminNotes?.[companyId];
+    if (!Array.isArray(list)) return false;
+    const idx = list.findIndex((n) => n.id === noteId);
+    if (idx === -1) return false;
+    list.splice(idx, 1);
+    this.save();
+    return true;
+  }
+
+  public getAdminTodos(companyId: string): AdminTodo[] {
+    if (!this.data.adminTodos) this.data.adminTodos = {};
+    const list = this.data.adminTodos[companyId] || [];
+    const priorityRank: Record<AdminTodoPriority, number> = { high: 0, medium: 1, low: 2 };
+    return [...list].sort((a, b) => {
+      if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
+      const pDiff = (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1);
+      if (pDiff !== 0) return pDiff;
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }
+
+  public createAdminTodo(
+    companyId: string,
+    payload: {
+      title: string;
+      notes?: string;
+      priority?: AdminTodoPriority;
+      dueDate?: string;
+      createdByUserId: string;
+    }
+  ): AdminTodo {
+    if (!this.data.adminTodos) this.data.adminTodos = {};
+    if (!Array.isArray(this.data.adminTodos[companyId])) {
+      this.data.adminTodos[companyId] = [];
+    }
+    const now = new Date().toISOString();
+    const todo: AdminTodo = {
+      id: `todo-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      companyId,
+      title: payload.title.trim().slice(0, 200),
+      notes: payload.notes ? payload.notes.trim().slice(0, 1000) : '',
+      priority: payload.priority || 'medium',
+      dueDate: payload.dueDate ? payload.dueDate.trim().slice(0, 20) : '',
+      isCompleted: false,
+      createdByUserId: payload.createdByUserId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.adminTodos[companyId].unshift(todo);
+    this.save();
+    return todo;
+  }
+
+  public updateAdminTodo(
+    companyId: string,
+    todoId: string,
+    updates: {
+      title?: string;
+      notes?: string;
+      priority?: AdminTodoPriority;
+      dueDate?: string;
+      isCompleted?: boolean;
+    }
+  ): AdminTodo | null {
+    const list = this.data.adminTodos?.[companyId];
+    if (!Array.isArray(list)) return null;
+    const todo = list.find((t) => t.id === todoId);
+    if (!todo) return null;
+
+    if (updates.title !== undefined) todo.title = updates.title.trim().slice(0, 200);
+    if (updates.notes !== undefined) todo.notes = updates.notes.trim().slice(0, 1000);
+    if (updates.priority !== undefined) todo.priority = updates.priority;
+    if (updates.dueDate !== undefined) todo.dueDate = updates.dueDate.trim().slice(0, 20);
+    if (updates.isCompleted !== undefined) {
+      todo.isCompleted = Boolean(updates.isCompleted);
+      todo.completedAt = todo.isCompleted ? new Date().toISOString() : undefined;
+    }
+    todo.updatedAt = new Date().toISOString();
+
+    this.save();
+    return todo;
+  }
+
+  public deleteAdminTodo(companyId: string, todoId: string): boolean {
+    const list = this.data.adminTodos?.[companyId];
+    if (!Array.isArray(list)) return false;
+    const idx = list.findIndex((t) => t.id === todoId);
+    if (idx === -1) return false;
+    list.splice(idx, 1);
+    this.save();
+    return true;
   }
 }
 

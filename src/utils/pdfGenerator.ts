@@ -146,11 +146,11 @@ function getIsolatedDocumentStyles(
     }
 
     html, body {
-      font-family: 'Hind Siliguri', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       color: #0f172a;
       background: #ffffff;
-      font-size: 11px;
-      line-height: 1.5;
+      font-size: 12.5px;
+      line-height: 1.45;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
@@ -184,11 +184,11 @@ function getIsolatedDocumentStyles(
       table-layout: fixed !important;
     }
     table.receipt-table td {
-      padding: 3px 0 !important;
+      padding: 3.5px 0 4.5px 0 !important;
       vertical-align: middle !important;
       border: none !important;
-      font-size: 11px !important;
-      line-height: 1.35 !important;
+      font-size: 12px !important;
+      line-height: 1.45 !important;
     }
     table.receipt-table td.lbl {
       width: 42% !important;
@@ -219,36 +219,38 @@ function getIsolatedDocumentStyles(
       border-left: 1px solid #475569 !important;
       margin-top: 8px;
       margin-bottom: 10px;
-      font-size: 10.5px !important;
-      line-height: 1.55 !important;
+      font-size: 12.5px !important;
+      line-height: 1.38 !important;
     }
     table.report-table th,
     table.report-table td {
       border: none !important;
       border-right: 1px solid #475569 !important;
       border-bottom: 1px solid #475569 !important;
-      padding: 7px 6px !important;
-      font-size: 10.5px !important;
-      line-height: 1.55 !important;
-      vertical-align: middle !important;
+      padding: 3px 6px 11px 6px !important;
+      font-size: 12.5px !important;
+      line-height: 1.38 !important;
+      vertical-align: top !important;
       word-break: normal !important;
       overflow-wrap: break-word !important;
       color: #0f172a;
     }
     table.report-table th {
       background-color: #e2e8f0 !important;
-      font-weight: 700 !important;
+      font-weight: 800 !important;
       color: #0f172a !important;
-      padding: 8px 6px !important;
-      line-height: 1.45 !important;
+      padding: 3.5px 6px 11px 6px !important;
+      line-height: 1.35 !important;
+      vertical-align: top !important;
       text-align: center;
     }
     table.report-table tfoot td {
       background-color: #e2e8f0 !important;
       color: #0f172a !important;
       font-weight: 800 !important;
-      padding: 8px 6px !important;
-      line-height: 1.55 !important;
+      padding: 3.5px 6px 11px 6px !important;
+      line-height: 1.35 !important;
+      vertical-align: top !important;
     }
 
     /* Compact A4-Landscape Data Table (zero glyph/border overlap) */
@@ -259,14 +261,14 @@ function getIsolatedDocumentStyles(
       margin-bottom: 10px !important;
     }
     .recon-company-name {
-      font-size: 19px !important;
+      font-size: 21px !important;
       font-weight: 800 !important;
       color: #0f172a !important;
       letter-spacing: 0.2px !important;
       line-height: 1.35 !important;
     }
     .recon-subtitle {
-      font-size: 11px !important;
+      font-size: 13px !important;
       font-weight: 600 !important;
       color: #334155 !important;
       margin-top: 3px !important;
@@ -280,35 +282,37 @@ function getIsolatedDocumentStyles(
       border-top: 1px solid #475569 !important;
       border-left: 1px solid #475569 !important;
       margin: 0 0 10px 0 !important;
-      font-size: 10px !important;
-      line-height: 1.6 !important;
+      font-size: 12px !important;
+      line-height: 1.38 !important;
     }
     table.recon-compact-table th,
     table.recon-compact-table td {
       border: none !important;
       border-right: 1px solid #475569 !important;
       border-bottom: 1px solid #475569 !important;
-      padding: 7px 5px !important;
-      font-size: 10px !important;
-      line-height: 1.6 !important;
+      padding: 3px 5px 11px 5px !important;
+      font-size: 12px !important;
+      line-height: 1.38 !important;
       word-break: normal !important;
       overflow-wrap: break-word !important;
-      vertical-align: middle !important;
+      vertical-align: top !important;
     }
     table.recon-compact-table th {
       background-color: #e2e8f0 !important;
       color: #0f172a !important;
-      font-weight: 700 !important;
+      font-weight: 800 !important;
       text-align: center !important;
-      padding: 8px 5px !important;
-      line-height: 1.5 !important;
+      padding: 3.5px 5px 11px 5px !important;
+      line-height: 1.35 !important;
+      vertical-align: top !important;
     }
     table.recon-compact-table tfoot td {
       background-color: #e2e8f0 !important;
       color: #0f172a !important;
       font-weight: 800 !important;
-      padding: 8px 5px !important;
-      line-height: 1.6 !important;
+      padding: 3.5px 5px 11px 5px !important;
+      line-height: 1.35 !important;
+      vertical-align: top !important;
     }
 
     /* Safe Pure-HEX Fallbacks for Common Utility Classes */
@@ -355,8 +359,8 @@ function getIsolatedDocumentStyles(
     .justify-between { justify-content: space-between !important; }
     .items-center { align-items: center !important; }
     .rounded-xl, .rounded-2xl, .rounded-full { border-radius: 6px !important; }
-    .text-xs { font-size: 10.5px !important; }
-    .text-sm { font-size: 11.5px !important; }
+    .text-xs { font-size: 12px !important; }
+    .text-sm { font-size: 13px !important; }
     .text-2xl { font-size: 18px !important; }
     .text-center { text-align: center !important; }
     .text-left { text-align: left !important; }
@@ -397,50 +401,71 @@ function getIsolatedDocumentStyles(
       width: 100%;
       background: #ffffff;
       color: #0f172a;
-      font-family: 'Hind Siliguri', Arial, sans-serif;
+      font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', Arial, sans-serif;
     }
     .wb-banner {
       text-align: center;
       border-bottom: 2px solid #1e3a8a;
-      padding-bottom: 6px;
-      margin-bottom: 8px;
+      padding-bottom: 7px;
+      margin-bottom: 10px;
+    }
+    .wb-banner-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    .wb-company-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 1.5px solid #cbd5e1;
+      background: #1d4ed8;
+      flex-shrink: 0;
     }
     .wb-company-title {
-      font-size: 18px;
+      font-size: 24px;
       font-weight: 800;
       color: #1e3a8a;
       line-height: 1.25;
     }
     .wb-route-subtitle {
-      font-size: 11px;
+      font-size: 14px;
       font-weight: 700;
       color: #0f172a;
-      margin-top: 2px;
+      margin-top: 3px;
+      line-height: 1.35;
     }
     .wb-meta-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      margin-top: 5px;
-      padding: 4px 8px;
+      gap: 12px;
+      margin-top: 6px;
+      padding: 4px 10px 10px 10px;
       background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      border-radius: 4px;
-      font-size: 10.5px;
-      font-weight: 700;
+      border: 1.5px solid #94a3b8;
+      border-radius: 5px;
+      font-size: 13.5px;
+      font-weight: 800;
+      line-height: 1.3;
       color: #0f172a;
     }
+    .wb-meta-red { color: #dc2626; }
+    .wb-meta-green { color: #15803d; }
+    .wb-meta-blue { color: #1d4ed8; }
+    .wb-meta-slate { color: #0f172a; }
     .wb-parts-split {
       display: flex;
       flex-direction: row;
       align-items: stretch;
-      gap: 8px;
+      gap: 10px;
       width: 100%;
-      margin-bottom: 8px;
+      margin-bottom: 16px;
     }
     .wb-part-box {
-      width: calc(50% - 4px);
+      width: calc(50% - 5px);
       flex: 1 1 0;
       border: 1.5px solid #1e3a8a;
       border-radius: 4px;
@@ -450,19 +475,24 @@ function getIsolatedDocumentStyles(
       background: #ffffff;
       overflow: hidden;
     }
+    .wb-part-body {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+    }
     .wb-part-header {
       background: #eff6ff;
       border-bottom: 1.5px solid #1e3a8a;
-      padding: 4px 6px;
+      padding: 4px 8px 8px 8px;
     }
     .wb-part-title-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 11px;
+      font-size: 13.5px;
       font-weight: 800;
       color: #1e3a8a;
-      line-height: 1.3;
+      line-height: 1.35;
     }
     .wb-part-sub-row {
       display: flex;
@@ -470,10 +500,10 @@ function getIsolatedDocumentStyles(
       align-items: center;
       gap: 6px;
       margin-top: 2px;
-      font-size: 9.5px;
+      font-size: 11.5px;
       font-weight: 700;
       color: #1e293b;
-      line-height: 1.3;
+      line-height: 1.35;
     }
     .wb-inner-split {
       display: flex;
@@ -499,9 +529,9 @@ function getIsolatedDocumentStyles(
       background: #1e3a8a;
       color: #ffffff;
       text-align: center;
-      font-size: 10px;
+      font-size: 12.5px;
       font-weight: 800;
-      padding: 3px 4px;
+      padding: 3px 6px 9px 6px;
       line-height: 1.3;
     }
     table.wb-mini-table {
@@ -514,11 +544,11 @@ function getIsolatedDocumentStyles(
     table.wb-mini-table td {
       border-bottom: 1px solid #cbd5e1;
       border-right: 1px solid #cbd5e1;
-      padding: 2.5px 4px;
-      font-size: 9px;
-      line-height: 1.35;
+      padding: 2.5px 5px 10px 5px;
+      font-size: 11.5px;
+      line-height: 1.32;
       color: #0f172a;
-      vertical-align: middle;
+      vertical-align: top;
       word-break: break-word;
     }
     table.wb-mini-table th:last-child,
@@ -526,14 +556,22 @@ function getIsolatedDocumentStyles(
       border-right: none;
     }
     table.wb-mini-table th {
-      background: #f1f5f9;
+      background: #e2e8f0;
       color: #1e3a8a;
       font-weight: 800;
-      border-bottom: 1px solid #1e3a8a;
+      padding: 3px 5px 10px 5px;
+      border-bottom: 1.5px solid #1e3a8a;
+      vertical-align: top;
+    }
+    table.wb-mini-table tbody tr:nth-child(odd) td {
+      background: #ffffff;
+    }
+    table.wb-mini-table tbody tr:nth-child(even) td {
+      background: #f1f5f9;
     }
     table.wb-mini-table tr.wb-row-alt td {
-      background: #f8fafc;
-      font-weight: 700;
+      background: #e2e8f0 !important;
+      font-weight: 800;
     }
     .wb-sub-footer {
       background: #1e3a8a;
@@ -541,8 +579,8 @@ function getIsolatedDocumentStyles(
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 3.5px 5px;
-      font-size: 9.5px;
+      padding: 3px 7px 9.5px 7px;
+      font-size: 12px;
       font-weight: 800;
       line-height: 1.3;
       border-top: 1px solid #1e3a8a;
@@ -550,12 +588,13 @@ function getIsolatedDocumentStyles(
     .wb-part-result {
       background: #f8fafc;
       border-top: 1.5px solid #1e3a8a;
-      padding: 4px 6px;
+      padding: 3.5px 8px 10px 8px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 10px;
+      font-size: 12.5px;
       font-weight: 800;
+      line-height: 1.3;
     }
     .wb-part-result.is-debit {
       background: #fff1f2;
@@ -569,14 +608,15 @@ function getIsolatedDocumentStyles(
       border: 1.5px solid #1e3a8a;
       border-radius: 4px;
       overflow: hidden;
-      margin-bottom: 8px;
+      margin-bottom: 10px;
     }
     .wb-part3-header {
       background: #1e3a8a;
       color: #ffffff;
-      padding: 4px 8px;
-      font-size: 11px;
+      padding: 3.5px 8px 10px 8px;
+      font-size: 13.5px;
       font-weight: 800;
+      line-height: 1.3;
       text-align: center;
     }
     .wb-part3-split {
@@ -597,27 +637,30 @@ function getIsolatedDocumentStyles(
     .wb-part3-col-head-credit {
       background: #ecfdf5;
       color: #065f46;
-      border-bottom: 1px solid #1e3a8a;
-      padding: 3.5px 6px;
-      font-size: 10px;
+      border-bottom: 1.5px solid #1e3a8a;
+      padding: 3px 8px 9.5px 8px;
+      font-size: 12.5px;
       font-weight: 800;
+      line-height: 1.3;
     }
     .wb-part3-col-head-debit {
       background: #fff1f2;
       color: #b91c1c;
-      border-bottom: 1px solid #1e3a8a;
-      padding: 3.5px 6px;
-      font-size: 10px;
+      border-bottom: 1.5px solid #1e3a8a;
+      padding: 3px 8px 9.5px 8px;
+      font-size: 12.5px;
       font-weight: 800;
+      line-height: 1.3;
     }
     .wb-settlement-bar {
       border-top: 1.5px solid #1e3a8a;
-      padding: 6px 10px;
+      padding: 4px 10px 11px 10px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 11.5px;
+      font-size: 14px;
       font-weight: 800;
+      line-height: 1.3;
     }
     .wb-settlement-bar.is-debit {
       background: #fff1f2;
@@ -632,23 +675,24 @@ function getIsolatedDocumentStyles(
       color: #0f172a;
     }
     .wb-notes {
-      font-size: 9.5px;
+      font-size: 11.5px;
       font-weight: 600;
       color: #334155;
       margin-bottom: 6px;
+      line-height: 1.4;
     }
     .wb-sigs {
       display: flex;
       justify-content: space-between;
       gap: 24px;
-      padding-top: 22px;
+      padding-top: 20px;
     }
     .wb-sig-item {
       flex: 1 1 0;
       text-align: center;
       border-top: 1px solid #0f172a;
-      padding-top: 3px;
-      font-size: 10px;
+      padding-top: 4px;
+      font-size: 12px;
       font-weight: 700;
       color: #0f172a;
     }
@@ -719,7 +763,7 @@ export async function downloadElementAsPDF(
     : paperFormat === 'legal' && orientation === 'landscape'
     ? 1680
     : paperFormat === 'legal'
-    ? 1040
+    ? 960
     : orientation === 'landscape'
     ? 1440
     : 820;
@@ -748,11 +792,11 @@ export async function downloadElementAsPDF(
       <html lang="bn">
         <head>
           <meta charset="utf-8" />
-          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" />
+          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
           <style>${cssText}</style>
         </head>
         <body style="margin:0;padding:0;background:#ffffff;width:${targetWidth}px;">
-          <div id="isolated-pdf-root" class="print-wrapper" style="width:${targetWidth}px;max-width:${targetWidth}px;padding:12px 16px;background:#ffffff;">
+          <div id="isolated-pdf-root" class="print-wrapper" style="width:${targetWidth}px;max-width:${targetWidth}px;padding:10px 14px;background:#ffffff;">
             ${element.innerHTML}
           </div>
         </body>
@@ -764,7 +808,7 @@ export async function downloadElementAsPDF(
     try {
       await (iframeDoc as Document & { fonts?: { ready: Promise<unknown> } }).fonts?.ready;
     } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await new Promise((resolve) => setTimeout(resolve, 450));
 
     const rootEl = iframeDoc.getElementById('isolated-pdf-root') || iframeDoc.body;
     const captureWidth = Math.max(targetWidth, rootEl.scrollWidth || targetWidth);
@@ -800,6 +844,16 @@ export async function downloadElementAsPDF(
 
     if (imgHeight <= printableHeight) {
       doc.addImage(imgData, 'JPEG', margin, margin, imgWidth, imgHeight);
+    } else if (
+      paperFormat === 'legal' &&
+      orientation === 'portrait' &&
+      imgHeight <= printableHeight * 1.28
+    ) {
+      // Auto-fit slightly tall Legal Portrait sheets onto 1 crisp single page
+      const scale = printableHeight / imgHeight;
+      const scaledWidth = imgWidth * scale;
+      const offsetX = margin + (printableWidth - scaledWidth) / 2;
+      doc.addImage(imgData, 'JPEG', offsetX, margin, scaledWidth, printableHeight);
     } else {
       let heightLeft = imgHeight;
       let position = margin;
@@ -846,7 +900,7 @@ export async function downloadTicketPDF(booking: Booking, companyName?: string) 
 
 /**
  * Printable Popup Window Helper
- * Opens dedicated isolated iframe with Hind Siliguri font and triggers print() ONLY for that content.
+ * Opens dedicated isolated iframe with Noto Sans Bengali font and triggers print() ONLY for that content.
  */
 export function openPrintWindow(
   htmlContent: string,
@@ -867,7 +921,7 @@ export function openPrintWindow(
     paperSize === 'legal-landscape'
       ? '1680px'
       : paperSize === 'legal-portrait'
-      ? '1040px'
+      ? '960px'
       : paperSize === 'A4-landscape'
       ? '1440px'
       : '820px';
@@ -890,7 +944,7 @@ export function openPrintWindow(
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" />
         <title>${title}</title>
         <style>${cssText}</style>
       </head>

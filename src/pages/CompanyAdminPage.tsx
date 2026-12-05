@@ -693,41 +693,41 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                 </div>
 
                 {/* Sheet Body */}
-                <div className="divide-y divide-slate-200 text-[11px]">
-                  <div className="px-3 py-1.5 bg-white flex items-center justify-between gap-2 text-slate-700">
+                <div className="divide-y divide-slate-200 dark:divide-[#1e3358] text-[11px]">
+                  <div className="px-3 py-1.5 bg-white dark:bg-[#0e1b33] flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200">
                     <span className="flex items-center gap-1.5 truncate">
-                      <MapPin className="w-3 h-3 text-[#1d4ed8] shrink-0" />
+                      <MapPin className="w-3 h-3 text-[#1d4ed8] dark:text-[#5ceeff] shrink-0" />
                       <span className="truncate">{c.address || 'ঠিকানা নির্ধারিত হয়নি'}</span>
                     </span>
-                    <span className="flex items-center gap-1 font-mono shrink-0 text-slate-800 font-semibold">
-                      <Phone className="w-3 h-3 text-[#1d4ed8]" />
+                    <span className="flex items-center gap-1 font-mono shrink-0 text-slate-800 dark:text-[#ccf8ff] font-semibold">
+                      <Phone className="w-3 h-3 text-[#1d4ed8] dark:text-[#5ceeff]" />
                       <span>{c.phone || '-'}</span>
                     </span>
                   </div>
 
-                  <div className="px-3 py-1.5 bg-[#f1f5f9] flex items-center justify-between gap-2">
-                    <span className="text-slate-600 flex items-center gap-1 font-medium">
-                      <Calendar className="w-3 h-3 text-[#1d4ed8]" />
+                  <div className="px-3 py-1.5 bg-[#f1f5f9] dark:bg-[#091428] flex items-center justify-between gap-2">
+                    <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1 font-medium">
+                      <Calendar className="w-3 h-3 text-[#1d4ed8] dark:text-[#5ceeff]" />
                       <span>মেয়াদ: {formatBengaliDate(c.subscriptionExpiry)}</span>
                     </span>
                     {isExpired ? (
-                      <span className="font-bold text-red-600">
+                      <span className="font-bold text-red-600 dark:text-[#ff4d6d]">
                         শেষ ({toBengaliDigits(Math.abs(daysLeft))} দিন আগে)
                       </span>
                     ) : (
-                      <span className={`font-bold ${daysLeft <= 15 ? 'text-[#1e3a8a]' : 'text-[#1d4ed8]'}`}>
+                      <span className={`font-bold ${daysLeft <= 15 ? 'text-[#dc2626] dark:text-[#ffb020]' : 'text-[#15803d] dark:text-[#22ff66]'}`}>
                         {toBengaliDigits(daysLeft)} দিন বাকি
                       </span>
                     )}
                   </div>
 
                   {(c.slug || c.companyCode) && (
-                    <div className="px-3 py-1.5 bg-white flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 min-w-0 text-slate-700 font-mono text-[10.5px] truncate">
-                        <Globe className="w-3 h-3 text-[#1d4ed8] shrink-0" />
+                    <div className="px-3 py-1.5 bg-white dark:bg-[#0e1b33] flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 min-w-0 text-slate-700 dark:text-slate-200 font-mono text-[10.5px] truncate">
+                        <Globe className="w-3 h-3 text-[#1d4ed8] dark:text-[#5ceeff] shrink-0" />
                         <span className="truncate">/?company={c.slug}</span>
                         {c.companyCode && (
-                          <span className="px-1.5 py-0.2 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] font-bold shrink-0">
+                          <span className="px-1.5 py-0.2 rounded bg-[#eff6ff] dark:bg-[#172b52] border border-[#bfdbfe] dark:border-[#00e5ff]/40 text-[#1e3a8a] dark:text-[#5ceeff] font-bold shrink-0">
                             {c.companyCode}
                           </span>
                         )}
@@ -736,7 +736,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                         <button
                           type="button"
                           onClick={() => handleCopyCompanyPortal(c)}
-                          className="px-2 py-0.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                          className="px-2 py-0.5 bg-[#eff6ff] dark:bg-[#1d345e] hover:bg-[#dbeafe] dark:hover:bg-[#254378] text-[#1d4ed8] dark:text-[#5ceeff] border border-[#bfdbfe] dark:border-[#3b66ab] rounded text-[10px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
                           title="কোম্পানির নিজস্ব লগইন লিংক কপি করুন"
                         >
                           {copiedSlugId === c.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
@@ -749,13 +749,13 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
               </div>
 
               {/* Action Buttons */}
-              <div className="p-2.5 bg-[#f8fafc] border-t border-slate-200 space-y-2">
+              <div className="p-2.5 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleExtendSubscription(c, 30)}
-                      className="px-2 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-md text-[10.5px] font-bold transition-colors cursor-pointer"
+                      className="px-2 py-1 bg-[#eff6ff] dark:bg-[#1d345e] hover:bg-[#dbeafe] dark:hover:bg-[#254378] text-[#1d4ed8] dark:text-[#ccf8ff] border border-[#bfdbfe] dark:border-[#3b66ab] rounded-md text-[10.5px] font-bold transition-colors cursor-pointer"
                       title="সাবস্ক্রিপশন ৩০ দিন বাড়ান"
                     >
                       +৩০ দিন
@@ -763,7 +763,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                     <button
                       type="button"
                       onClick={() => handleExtendSubscription(c, 90)}
-                      className="px-2 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-md text-[10.5px] font-bold transition-colors cursor-pointer"
+                      className="px-2 py-1 bg-[#eff6ff] dark:bg-[#1d345e] hover:bg-[#dbeafe] dark:hover:bg-[#254378] text-[#1d4ed8] dark:text-[#ccf8ff] border border-[#bfdbfe] dark:border-[#3b66ab] rounded-md text-[10.5px] font-bold transition-colors cursor-pointer"
                       title="সাবস্ক্রিপশন ৩ মাস বাড়ান"
                     >
                       +৩ মাস
@@ -771,7 +771,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                     <button
                       type="button"
                       onClick={() => handleExtendSubscription(c, 365)}
-                      className="px-2 py-1 bg-[#1e3a8a] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-md text-[10.5px] font-bold transition-colors cursor-pointer"
+                      className="px-2 py-1 bg-[#1e3a8a] dark:bg-[#1d4ed8] hover:bg-[#1e40af] dark:hover:bg-[#2563eb] text-white border border-[#1e40af] dark:border-[#5ceeff]/45 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer"
                       title="সাবস্ক্রিপশন ১ বছর বাড়ান"
                     >
                       +১ বছর
@@ -789,7 +789,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                         setNewPin('');
                         setResetErrorMsg('');
                       }}
-                      className="p-1 text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
+                      className="p-1 text-[#1d4ed8] dark:text-[#5ceeff] hover:bg-[#eff6ff] dark:hover:bg-[#1d345e] rounded transition-colors cursor-pointer"
                       title="ম্যানেজার-১ আইডি, ইমেইল ও পাসওয়ার্ড/পিন রিসেট করুন"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
@@ -797,7 +797,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                     <button
                       type="button"
                       onClick={() => openEditModal(c)}
-                      className="p-1 text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
+                      className="p-1 text-[#1d4ed8] dark:text-[#22ff66] hover:bg-[#eff6ff] dark:hover:bg-[#1d345e] rounded transition-colors cursor-pointer"
                       title="সম্পাদনা করুন"
                     >
                       <Edit className="w-3.5 h-3.5" />
@@ -805,7 +805,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                     <button
                       type="button"
                       onClick={() => openDeleteModal(c)}
-                      className="p-1 text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                      className="p-1 text-red-600 dark:text-[#ff4d6d] hover:bg-red-50 dark:hover:bg-rose-950/40 rounded transition-colors cursor-pointer"
                       title="কোম্পানি ও এর সব ডাটা নিরাপদভাবে মুছুন"
                       aria-label={`${c.name} মুছুন`}
                     >
@@ -815,8 +815,8 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                 </div>
 
                 {/* Data Isolation Notice instead of Company Dashboard Entry */}
-                <div className="w-full px-3 py-1.5 bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+                <div className="w-full px-3 py-1.5 bg-[#eff6ff] dark:bg-[#112242] border border-[#bfdbfe] dark:border-[#24447c] text-[#1e3a8a] dark:text-[#ccf8ff] rounded-lg text-[10.5px] font-bold flex items-center justify-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#15803d] dark:text-[#22ff66] shrink-0" />
                   <span>অভ্যন্তরীণ ডাটা সুরক্ষিত — শুধুমাত্র কোম্পানির ম্যানেজার প্রবেশাধিকার</span>
                 </div>
               </div>

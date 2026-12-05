@@ -171,13 +171,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
             >
               <Icon
                 className={`w-4 h-4 shrink-0 ${
-                  isActive ? 'text-[#0284c7] dark:text-[#00f0ff]' : item.iconColorClass
+                  isActive ? 'text-[#16a34a] dark:text-[#00e5ff]' : item.iconColorClass
                 }`}
               />
               <span
                 className={`text-[10.5px] leading-tight truncate max-w-full ${
                   isActive
-                    ? 'font-extrabold text-[#0369a1] dark:text-white'
+                    ? 'font-extrabold text-[#15803d] dark:text-white'
                     : 'font-bold text-slate-700 dark:text-slate-300'
                 }`}
               >

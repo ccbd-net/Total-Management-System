@@ -79,7 +79,7 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
     const companyPhone = user?.company?.phone || '০১৭১১-২২৩৩৪৪';
 
     const testHtml = `
-      <div style="text-align: center; border: 1.5px solid #000; padding: 8px; border-radius: 4px; font-family: 'Hind Siliguri', sans-serif;">
+      <div style="text-align: center; border: 1.5px solid #000; padding: 8px; border-radius: 4px; font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', sans-serif;">
         <div style="font-size: 14px; font-weight: 800; margin-bottom: 2px;">${companyName}</div>
         <div style="font-size: 10px; color: #475569; margin-bottom: 6px;">প্রিন্টার টেস্ট স্লিপ (${settings.paperSize.toUpperCase()})</div>
         <div style="display: inline-block; padding: 2px 6px; border: 1px solid #000; font-weight: bold; font-size: 10px; margin: 4px 0;">টেস্ট প্রিন্ট সফল</div>
