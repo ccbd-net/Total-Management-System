@@ -36,6 +36,10 @@ import type {
   TripChartTemplate,
   SavedTripChart,
   TripExpenseRecord,
+  RouteTimeSchedule,
+  TeamMessage,
+  CounterGeoPoint,
+  CounterDepartureLog,
 } from '../types/index.ts';
 
 export interface SqlDatabasePayload {
@@ -79,6 +83,10 @@ export interface SqlDatabasePayload {
   tripChartTemplates?: Record<string, TripChartTemplate>;
   savedTripCharts?: Record<string, SavedTripChart[]>;
   tripExpenses?: Record<string, TripExpenseRecord[]>;
+  routeTimeSchedules?: Record<string, RouteTimeSchedule[]>;
+  teamMessages?: Record<string, TeamMessage[]>;
+  counterGeoMeta?: Record<string, Record<string, CounterGeoPoint>>;
+  counterDepartureLogs?: Record<string, CounterDepartureLog[]>;
 }
 
 const REVISION_KEY = 'db_revision';
@@ -88,6 +96,10 @@ const FUEL_SETTINGS_KEY = 'fuel_settings';
 const TRIP_CHART_TEMPLATES_KEY = 'trip_chart_templates';
 const SAVED_TRIP_CHARTS_KEY = 'saved_trip_charts';
 const TRIP_EXPENSES_KEY = 'trip_expenses';
+const ROUTE_TIME_SCHEDULES_KEY = 'route_time_schedules';
+const TEAM_MESSAGES_KEY = 'team_messages';
+const COUNTER_GEO_META_KEY = 'counter_geo_metadata';
+const COUNTER_DEPARTURE_LOGS_KEY = 'counter_departure_logs';
 const BRAND_ASSET_PREFIX = 'brand_asset:';
 
 let localRevision: string | null = null;
@@ -214,6 +226,10 @@ export async function loadFullSnapshotFromSql(): Promise<{
     let tripChartTemplates: Record<string, TripChartTemplate> = {};
     let savedTripCharts: Record<string, SavedTripChart[]> = {};
     let tripExpenses: Record<string, TripExpenseRecord[]> = {};
+    let routeTimeSchedules: Record<string, RouteTimeSchedule[]> = {};
+    let teamMessages: Record<string, TeamMessage[]> = {};
+    let counterGeoMeta: Record<string, Record<string, CounterGeoPoint>> = {};
+    let counterDepartureLogs: Record<string, CounterDepartureLog[]> = {};
     let revision = 'rev-0';
     const brandAssets: Record<string, string> = {};
 
@@ -230,6 +246,14 @@ export async function loadFullSnapshotFromSql(): Promise<{
         savedTripCharts = cfg.value as Record<string, SavedTripChart[]>;
       } else if (cfg.key === TRIP_EXPENSES_KEY && cfg.value) {
         tripExpenses = cfg.value as Record<string, TripExpenseRecord[]>;
+      } else if (cfg.key === ROUTE_TIME_SCHEDULES_KEY && cfg.value) {
+        routeTimeSchedules = cfg.value as Record<string, RouteTimeSchedule[]>;
+      } else if (cfg.key === TEAM_MESSAGES_KEY && cfg.value) {
+        teamMessages = cfg.value as Record<string, TeamMessage[]>;
+      } else if (cfg.key === COUNTER_GEO_META_KEY && cfg.value) {
+        counterGeoMeta = cfg.value as Record<string, Record<string, CounterGeoPoint>>;
+      } else if (cfg.key === COUNTER_DEPARTURE_LOGS_KEY && cfg.value) {
+        counterDepartureLogs = cfg.value as Record<string, CounterDepartureLog[]>;
       } else if (cfg.key === REVISION_KEY && cfg.value) {
         revision = (cfg.value as { rev?: string })?.rev || revision;
       } else if (cfg.key.startsWith(BRAND_ASSET_PREFIX) && cfg.value) {
@@ -501,6 +525,10 @@ export async function loadFullSnapshotFromSql(): Promise<{
       tripChartTemplates,
       savedTripCharts,
       tripExpenses,
+      routeTimeSchedules,
+      teamMessages,
+      counterGeoMeta,
+      counterDepartureLogs,
     };
 
     localRevision = revision;
@@ -525,6 +553,10 @@ export async function loadFullSnapshotFromSql(): Promise<{
     lastSectionDigests.set('tripChartTemplates', digest(snapshot.tripChartTemplates || {}));
     lastSectionDigests.set('savedTripCharts', digest(snapshot.savedTripCharts || {}));
     lastSectionDigests.set('tripExpenses', digest(snapshot.tripExpenses || {}));
+    lastSectionDigests.set('routeTimeSchedules', digest(snapshot.routeTimeSchedules || {}));
+    lastSectionDigests.set('teamMessages', digest(snapshot.teamMessages || {}));
+    lastSectionDigests.set('counterGeoMeta', digest(snapshot.counterGeoMeta || {}));
+    lastSectionDigests.set('counterDepartureLogs', digest(snapshot.counterDepartureLogs || {}));
 
     return { snapshot, revision, brandAssets };
   } catch (error) {
@@ -946,6 +978,10 @@ export async function persistFullSnapshotToSql(
       await upsertConfig(TRIP_CHART_TEMPLATES_KEY, snapshot.tripChartTemplates || {}, 'tripChartTemplates');
       await upsertConfig(SAVED_TRIP_CHARTS_KEY, snapshot.savedTripCharts || {}, 'savedTripCharts');
       await upsertConfig(TRIP_EXPENSES_KEY, snapshot.tripExpenses || {}, 'tripExpenses');
+      await upsertConfig(ROUTE_TIME_SCHEDULES_KEY, snapshot.routeTimeSchedules || {}, 'routeTimeSchedules');
+      await upsertConfig(TEAM_MESSAGES_KEY, snapshot.teamMessages || {}, 'teamMessages');
+      await upsertConfig(COUNTER_GEO_META_KEY, snapshot.counterGeoMeta || {}, 'counterGeoMeta');
+      await upsertConfig(COUNTER_DEPARTURE_LOGS_KEY, snapshot.counterDepartureLogs || {}, 'counterDepartureLogs');
 
       await tx
         .insert(appConfigs)

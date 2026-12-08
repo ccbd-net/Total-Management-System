@@ -26,12 +26,16 @@ import {
   Apple,
   Download,
   CheckCircle2,
+  Navigation,
+  Truck,
 } from 'lucide-react';
 import { PWAInstallBanner } from '../components/PWAInstallBanner.tsx';
 import { useBrandLogoUrl, setCompanyPortalBrand } from '../utils/brandAssets.ts';
 
 type LoginRoleGroup =
   | 'counter_operator'
+  | 'supervisor'
+  | 'driver'
   | 'staff_manager'
   | 'advisor'
   | 'managers'
@@ -204,6 +208,8 @@ export const LoginPage: React.FC = () => {
     hideOnPortal?: boolean;
   }> = [
     { key: 'counter_operator', label: 'অপারেটর', icon: UserIcon },
+    { key: 'supervisor', label: 'সুপারভাইজার', icon: Navigation },
+    { key: 'driver', label: 'ড্রাইভার', icon: Truck },
     { key: 'staff_manager', label: 'সমন্বয়ক/স্টাফ', icon: Briefcase },
     { key: 'advisor', label: 'এ্যাডভাইজার', icon: Eye },
     { key: 'managers', label: 'ম্যানেজার (১/২/৩)', icon: ShieldCheck },
@@ -215,6 +221,10 @@ export const LoginPage: React.FC = () => {
   const identifierLabel =
     loginRoleGroup === 'counter_operator'
       ? 'কাউন্টার লগইন আইডি বা ইমেইল'
+      : loginRoleGroup === 'supervisor'
+      ? 'সুপারভাইজার লগইন আইডি বা ইমেইল'
+      : loginRoleGroup === 'driver'
+      ? 'ড্রাইভার লগইন আইডি বা ইমেইল'
       : loginRoleGroup === 'advisor'
       ? 'এ্যাডভাইজার (শেয়ারহোল্ডার) লগইন আইডি বা ইমেইল'
       : loginRoleGroup === 'system_developer'
@@ -224,6 +234,10 @@ export const LoginPage: React.FC = () => {
   const identifierPlaceholder =
     loginRoleGroup === 'counter_operator'
       ? 'যেমন: counter01 বা ইমেইল'
+      : loginRoleGroup === 'supervisor'
+      ? 'যেমন: sup01 বা ইমেইল'
+      : loginRoleGroup === 'driver'
+      ? 'যেমন: drv01 বা ইমেইল'
       : loginRoleGroup === 'staff_manager'
       ? 'সমন্বয়ক, চেকার বা ফুয়েল ম্যানেজার আইডি'
       : loginRoleGroup === 'advisor'
@@ -290,43 +304,39 @@ export const LoginPage: React.FC = () => {
     : 'স্মার্ট বাস ও কাউন্টার টিকেটিং ম্যানেজমেন্ট · Data&Code';
 
   return (
-    <div className="min-h-[100dvh] bg-[#e8edf4] dark:bg-[#060d1b] text-slate-900 dark:text-slate-100 flex flex-col justify-between">
+    <div className="min-h-[100dvh] bg-[#e9eef5] dark:bg-[#060d1b] text-slate-900 dark:text-slate-100 flex flex-col justify-between">
       <PWAInstallBanner />
 
       <div className="w-full max-w-md mx-auto my-auto p-3 sm:p-4">
-        {/* Main Sculpted Neumorphic Card */}
-        <div className="rounded-[28px] overflow-hidden relative bg-[#edf2f8] dark:bg-gradient-to-b dark:from-[#10203d] dark:to-[#081226] border border-white/85 dark:border-[#223e6e] shadow-[14px_14px_30px_rgba(148,163,184,0.40),-12px_-12px_26px_rgba(255,255,255,0.96)] dark:shadow-[0_14px_34px_rgba(2,6,23,0.75),inset_0_2px_0_rgba(255,255,255,0.08)]">
-          {/* Thin Tri-Color Top Bar */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#dc2626] via-[#15803d] to-[#1d4ed8] dark:from-[#ff4d6d] dark:via-[#22ff66] dark:to-[#00e5ff]" />
+        {/* Main 3D Soft Bevel Portal Card */}
+        <div className="rounded-3xl overflow-hidden relative bg-gradient-to-b from-[#f8fbff] to-[#edf2f8] dark:from-[#10203d] dark:to-[#081226] border border-white/90 dark:border-[#223e6e] shadow-[0_14px_34px_rgba(15,23,42,0.12),inset_0_2px_0_rgba(255,255,255,0.9)] dark:shadow-[0_14px_34px_rgba(2,6,23,0.75),inset_0_2px_0_rgba(255,255,255,0.08)]">
+          {/* Rainbow Top Accent Bar */}
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#e11d48] via-[#22c55e] to-[#0284c7] dark:from-[#ff4d6d] dark:via-[#22ff66] dark:to-[#00e5ff]" />
 
-          {/* Curved Cobalt Hero Header inspired by Neumorphic Mobile UI */}
-          <div className="relative bg-gradient-to-br from-[#1d4ed8] via-[#2563eb] to-[#1e3a8a] dark:from-[#0f234a] dark:via-[#142d5e] dark:to-[#09152e] px-5 pt-4 pb-12 text-center overflow-hidden">
-            {/* Subtle Ambient Highlights */}
-            <div className="pointer-events-none absolute -top-10 -left-10 w-36 h-36 rounded-full bg-white/10 dark:bg-[#00e5ff]/10 blur-xl" />
-            <div className="pointer-events-none absolute -bottom-6 -right-8 w-32 h-32 rounded-full bg-sky-300/15 dark:bg-[#22ff66]/10 blur-xl" />
-
-            {/* Theme Toggle */}
+          {/* Hero Header (Light Ash Bevel Day | Seat-Plan Night) */}
+          <div className="relative bg-gradient-to-b from-[#eef2f6] via-[#e2e8f0] to-[#d5dde7] dark:from-[#213761] dark:via-[#1b2f57] dark:to-[#152647] border-b border-[#cbd5e1] dark:border-[#4163a1] shadow-[inset_0_2px_0_rgba(255,255,255,0.95),inset_0_-3px_6px_rgba(148,163,184,0.28)] dark:shadow-none px-5 pt-4 pb-12 text-center overflow-hidden">
+            {/* Theme Toggle (3D Bevel Circle) */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={isDark ? 'লাইট মোড' : 'ডার্ক মোড'}
-              className="absolute top-3.5 right-3.5 z-20 w-9 h-9 rounded-full bg-white/18 hover:bg-white/28 dark:bg-[#0b1833]/80 border border-white/35 dark:border-[#00e5ff]/45 flex items-center justify-center cursor-pointer transition-all shadow-sm backdrop-blur-xs"
+              className="absolute top-3.5 right-3.5 z-20 w-9 h-9 rounded-full bg-gradient-to-b from-[#ffffff] to-[#e7eef7] hover:to-[#dce7f5] border border-[#b6c5d8] shadow-[inset_0_1.5px_0_#ffffff,inset_0_-2px_0_rgba(148,163,184,0.26),0_3px_8px_rgba(15,23,42,0.12)] dark:bg-none dark:border-[#496dad] dark:bg-[#1b2f57] dark:hover:bg-[#243d6b] dark:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.45),0_3px_8px_rgba(15,23,42,0.2)] flex items-center justify-center cursor-pointer transition-all"
             >
               {isDark ? (
                 <Sun className="w-4 h-4 text-amber-300" />
               ) : (
-                <Moon className="w-4 h-4 text-white" />
+                <Moon className="w-4 h-4 text-[#1e3a8a]" />
               )}
             </button>
 
             <div className="relative z-10 flex flex-col items-center">
-              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/15 dark:bg-[#00e5ff]/12 border border-white/25 dark:border-[#00e5ff]/35 text-[10px] font-extrabold tracking-wider uppercase text-white dark:text-[#ccf8ff]">
-                <Lock className="w-2.5 h-2.5 text-[#86efac] dark:text-[#22ff66]" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-gradient-to-b from-[#ffffff] to-[#edf2f7] dark:bg-none dark:bg-[#0f1f3d]/85 border border-[#b6c5d8] dark:border-[#496dad] shadow-[inset_0_1.5px_0_#ffffff,0_2px_5px_rgba(15,23,42,0.08)] dark:shadow-none text-[10px] font-extrabold tracking-wider uppercase text-slate-800 dark:text-[#ccf8ff]">
+                <Lock className="w-2.5 h-2.5 text-[#0284c7] dark:text-[#22ff66]" />
                 <span>{isCompanyPortal ? 'কোম্পানি পোর্টাল লগইন' : 'ডিজিটাল পরিবহন পোর্টাল'}</span>
               </span>
             </div>
 
-            {/* Smooth Curved Wave Cutout at Bottom of Header */}
+            {/* Smooth Curved Wave Cutout + Subtle Bevel Rim at Bottom of Header */}
             <svg
               viewBox="0 0 400 38"
               preserveAspectRatio="none"
@@ -335,18 +345,24 @@ export const LoginPage: React.FC = () => {
             >
               <path
                 d="M0,12 C110,40 290,40 400,12 L400,38 L0,38 Z"
-                className="fill-[#edf2f8] dark:fill-[#10203d]"
+                className="fill-[#f6f9fd] dark:fill-[#10203d]"
+              />
+              <path
+                d="M0,12 C110,40 290,40 400,12"
+                fill="none"
+                strokeWidth="1.5"
+                className="stroke-[#cbd5e1] dark:stroke-[#4163a1]/60"
               />
             </svg>
           </div>
 
           {/* Overlapping Elevated Logo Medallion & Brand Title */}
           <div className="relative z-10 -mt-11 px-5 text-center">
-            <div className="w-20 h-20 mx-auto rounded-[22px] p-1.5 bg-[#edf2f8] dark:bg-[#0e1d3a] border border-white/95 dark:border-[#00e5ff]/55 shadow-[8px_8px_18px_rgba(148,163,184,0.46),-7px_-7px_16px_rgba(255,255,255,0.98)] dark:shadow-[0_8px_20px_rgba(2,6,23,0.75),0_0_8px_rgba(0,229,255,0.35)]">
+            <div className="w-20 h-20 mx-auto rounded-2xl p-1.5 bg-white dark:bg-[#0e1d3a] border-2 border-white/95 dark:border-[#496dad] shadow-[0_8px_20px_rgba(15,23,42,0.12),inset_0_1px_0_#ffffff] dark:shadow-[0_8px_20px_rgba(2,6,23,0.75)]">
               <img
                 src={activeLogo}
                 alt={headerTitle}
-                className="w-full h-full rounded-[16px] object-cover bg-[#1d4ed8]"
+                className="w-full h-full rounded-xl object-cover bg-[#eff6ff] dark:bg-[#152647]"
               />
             </div>
 
@@ -355,7 +371,7 @@ export const LoginPage: React.FC = () => {
             </h1>
 
             {portalCompany ? (
-              <p className="text-xs font-bold text-[#15803d] dark:text-[#5ceeff] mt-0.5">
+              <p className="text-xs font-bold text-[#1d4ed8] dark:text-[#5ceeff] mt-0.5">
                 {headerSubtitle}
               </p>
             ) : (
@@ -367,8 +383,8 @@ export const LoginPage: React.FC = () => {
             )}
 
             {portalCompany?.phone && (
-              <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full vms-bevel-btn text-[11px] font-bold text-[#1e3a8a] dark:text-[#ccf8ff] font-mono">
-                <Building2 className="w-3 h-3 text-[#15803d] dark:text-[#22ff66]" />
+              <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/80 dark:bg-[#1b2f57] border border-[#cbd5e1] dark:border-[#496dad] text-[11px] font-bold text-[#1e3a8a] dark:text-[#ccf8ff] font-mono shadow-2xs">
+                <Building2 className="w-3 h-3 text-[#16a34a] dark:text-[#22ff66]" />
                 <span>হটলাইন: {portalCompany.phone}</span>
               </div>
             )}
@@ -383,14 +399,14 @@ export const LoginPage: React.FC = () => {
               </div>
             ) : portalError ? (
               <div className="space-y-4 py-2 text-center">
-                <div className="p-3 bg-[#eff6ff] dark:bg-[#0b162c] text-[#dc2626] dark:text-[#ff4d6d] rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 border border-[#dc2626]/40">
+                <div className="p-3 bg-white/80 dark:bg-[#0b162c] text-[#dc2626] dark:text-[#ff4d6d] rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 border border-[#dc2626]/40">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
                   <span>{portalError}</span>
                 </div>
                 <button
                   type="button"
                   onClick={handleReturnToGlobalPortal}
-                  className="w-full min-h-[44px] py-2.5 bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] hover:from-[#1d4ed8] hover:to-[#1e40af] text-white rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer border-2 border-[#3b82f6]/60 dark:border-[#00e5ff]/60 shadow-[inset_0_2px_0_rgba(255,255,255,0.38),inset_0_-3px_0_rgba(15,23,42,0.38),0_5px_12px_rgba(29,78,216,0.28)]"
+                  className="w-full min-h-[44px] py-2.5 bg-gradient-to-b from-[#2563eb] via-[#1d4ed8] to-[#1e40af] dark:from-[#2a4475] dark:via-[#213761] dark:to-[#1b2f57] border border-[#1e40af] dark:border-[#496dad] text-white rounded-full text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-[inset_0_1.5px_0_rgba(255,255,255,0.35),0_4px_12px_rgba(29,78,216,0.28)]"
                 >
                   <Globe className="w-4 h-4" />
                   <span>মূল সিস্টেম লগইন পোর্টালে ফিরে যান</span>
@@ -399,20 +415,20 @@ export const LoginPage: React.FC = () => {
             ) : (
               <>
                 {portalCompany?.loginConfig?.customNotice && (
-                  <div className="mb-3.5 p-2.5 bg-[#e5ebf4] dark:bg-[#0b162c] border border-white/80 dark:border-[#1e3358] rounded-2xl text-[11px] font-semibold text-[#1e3a8a] dark:text-[#ccf8ff] flex items-start gap-2 shadow-[inset_2px_2px_5px_rgba(148,163,184,0.28),inset_-2px_-2px_5px_rgba(255,255,255,0.85)] dark:shadow-none">
-                    <Megaphone className="w-4 h-4 text-[#15803d] dark:text-[#22ff66] shrink-0 mt-0.5" />
+                  <div className="mb-3.5 p-2.5 bg-white/80 dark:bg-[#0b162c] border border-[#cbd5e1] dark:border-[#1e3358] rounded-2xl text-[11px] font-semibold text-[#1e3a8a] dark:text-[#ccf8ff] flex items-start gap-2">
+                    <Megaphone className="w-4 h-4 text-[#16a34a] dark:text-[#22ff66] shrink-0 mt-0.5" />
                     <span className="leading-relaxed">{portalCompany.loginConfig.customNotice}</span>
                   </div>
                 )}
 
-                {/* Role-Based Selector Grid inside Recessed Neumorphic Tray */}
+                {/* Role-Based Selector Grid (Sunken Tray + 3D Pill Bevel Buttons) */}
                 <div className="mb-4">
-                  <div className="text-[11px] font-extrabold text-slate-700 dark:text-[#ccf8ff] mb-1.5 flex items-center justify-between">
+                  <div className="text-[11px] font-extrabold text-slate-800 dark:text-[#ccf8ff] mb-1.5 flex items-center justify-between">
                     <span>আপনার ভূমিকা (Role) নির্বাচন করে লগইন করুন</span>
                   </div>
                   <div
-                    className={`p-1.5 rounded-2xl grid gap-1.5 bg-[#e2e8f2] dark:bg-[#091429] border border-white/60 dark:border-[#1c335c] shadow-[inset_3px_3px_7px_rgba(148,163,184,0.36),inset_-3px_-3px_7px_rgba(255,255,255,0.90)] dark:shadow-[inset_2px_2px_7px_rgba(2,6,23,0.85),inset_-1px_-1px_4px_rgba(59,102,171,0.18)] ${
-                      visibleRoleTabs.length >= 4 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-3'
+                    className={`p-2 rounded-2xl grid gap-2 bg-[#e8eff7] dark:bg-[#091429] border border-[#d3deec] dark:border-[#1c335c] shadow-[inset_2px_2px_6px_rgba(148,163,184,0.35),inset_-2px_-2px_5px_rgba(255,255,255,0.9)] dark:shadow-[inset_2px_2px_7px_rgba(2,6,23,0.85),inset_-1px_-1px_4px_rgba(59,102,171,0.18)] ${
+                      visibleRoleTabs.length >= 4 ? 'grid-cols-2' : 'grid-cols-3'
                     }`}
                   >
                     {visibleRoleTabs.map((tab) => {
@@ -426,10 +442,10 @@ export const LoginPage: React.FC = () => {
                             setLoginRoleGroup(tab.key);
                             setError('');
                           }}
-                          className={`px-2 py-2 rounded-xl text-[11px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                          className={`px-2.5 py-2 rounded-full text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                             isActive
                               ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
-                              : 'vms-bevel-btn text-slate-700 dark:text-slate-200'
+                              : 'vms-bevel-btn text-[#1e3a8a] dark:text-slate-200 font-bold'
                           }`}
                         >
                           <Icon
@@ -444,6 +460,16 @@ export const LoginPage: React.FC = () => {
                       );
                     })}
                   </div>
+                  {loginRoleGroup === 'supervisor' && (
+                    <div className="mt-1.5 text-[10px] font-bold text-[#15803d] dark:text-[#22ff66]">
+                      সুপারভাইজার লগইন: রোড বুকিং, ড্যাশবোর্ড ট্রিপ চার্ট ও নোটিশ দেখতে পারবেন।
+                    </div>
+                  )}
+                  {loginRoleGroup === 'driver' && (
+                    <div className="mt-1.5 text-[10px] font-bold text-[#1d4ed8] dark:text-[#5ceeff]">
+                      ড্রাইভার লগইন: ড্যাশবোর্ডের ট্রিপ চার্ট, নোটিশ বোর্ড এবং ট্রিপ ও ফুয়েল (লিটার) ডাটাবেইজ দেখতে পারবেন।
+                    </div>
+                  )}
                   {loginRoleGroup === 'staff_manager' && (
                     <div className="mt-1.5 text-[10px] font-bold text-[#15803d] dark:text-[#22ff66]">
                       সমন্বয়ক, চেকার ও ফুয়েল ম্যানেজার এখান থেকে লগইন করুন।
@@ -451,7 +477,7 @@ export const LoginPage: React.FC = () => {
                   )}
                   {loginRoleGroup === 'advisor' && (
                     <div className="mt-1.5 text-[10px] font-bold text-[#1d4ed8] dark:text-[#5ceeff]">
-                      শেয়ারহোল্ডার / এ্যাডভাইজার ভিউ-ওনলি, প্রিন্ট ও পিডিএফ অ্যাক্সেস।
+                      শেয়ারহোল্ডার / এ্যাডভাইজার: ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ অ্যাক্সেস।
                     </div>
                   )}
                 </div>
@@ -469,7 +495,7 @@ export const LoginPage: React.FC = () => {
                       {identifierLabel}
                     </label>
                     <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#15803d] dark:text-[#5ceeff]">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#16a34a] dark:text-[#5ceeff]">
                         <UserIcon className="w-4 h-4" />
                       </div>
                       <input
@@ -477,7 +503,7 @@ export const LoginPage: React.FC = () => {
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
                         placeholder={identifierPlaceholder}
-                        className="w-full pl-10 pr-3.5 py-2.5 bg-[#e6ecf4] dark:bg-[#071124] border border-white/80 dark:border-[#1e355e] rounded-2xl text-xs text-slate-950 dark:text-slate-100 font-semibold font-mono shadow-[inset_3px_3px_6px_rgba(148,163,184,0.34),inset_-3px_-3px_6px_rgba(255,255,255,0.92)] dark:shadow-[inset_3px_3px_8px_rgba(2,6,23,0.90),inset_-1px_-1px_4px_rgba(59,102,171,0.18)] focus:outline-none focus:ring-2 focus:ring-[#00d95f] dark:focus:ring-[#00e5ff] transition-all"
+                        className="w-full pl-10 pr-4 py-2.5 bg-[#edf2f8] dark:bg-[#071124] border border-white/75 dark:border-[#1e355e] rounded-full text-xs text-slate-950 dark:text-slate-100 font-semibold font-mono shadow-[inset_3px_3px_7px_rgba(148,163,184,0.42),inset_-2px_-2px_5px_rgba(255,255,255,0.95)] dark:shadow-[inset_3px_3px_8px_rgba(2,6,23,0.90),inset_-1px_-1px_4px_rgba(59,102,171,0.18)] focus:bg-white dark:focus:bg-[#0a1730] focus:outline-none focus:ring-2 focus:ring-[#00d95f] dark:focus:ring-[#00e5ff] transition-all"
                         autoComplete="username"
                         required
                       />
@@ -498,14 +524,14 @@ export const LoginPage: React.FC = () => {
                         value={secret}
                         onChange={(e) => setSecret(e.target.value)}
                         placeholder={secretPlaceholder}
-                        className="w-full pl-10 pr-10 py-2.5 bg-[#e6ecf4] dark:bg-[#071124] border border-white/80 dark:border-[#1e355e] rounded-2xl text-xs text-slate-950 dark:text-slate-100 font-bold font-mono shadow-[inset_3px_3px_6px_rgba(148,163,184,0.34),inset_-3px_-3px_6px_rgba(255,255,255,0.92)] dark:shadow-[inset_3px_3px_8px_rgba(2,6,23,0.90),inset_-1px_-1px_4px_rgba(59,102,171,0.18)] focus:outline-none focus:ring-2 focus:ring-[#00d95f] dark:focus:ring-[#00e5ff] transition-all"
+                        className="w-full pl-10 pr-10 py-2.5 bg-[#edf2f8] dark:bg-[#071124] border border-white/75 dark:border-[#1e355e] rounded-full text-xs text-slate-950 dark:text-slate-100 font-bold font-mono shadow-[inset_3px_3px_7px_rgba(148,163,184,0.42),inset_-2px_-2px_5px_rgba(255,255,255,0.95)] dark:shadow-[inset_3px_3px_8px_rgba(2,6,23,0.90),inset_-1px_-1px_4px_rgba(59,102,171,0.18)] focus:bg-white dark:focus:bg-[#0a1730] focus:outline-none focus:ring-2 focus:ring-[#00d95f] dark:focus:ring-[#00e5ff] transition-all"
                         autoComplete="current-password"
                         required
                       />
                       <button
                         type="button"
                         onClick={() => setShowSecret((prev) => !prev)}
-                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 dark:text-slate-300 hover:text-[#15803d] dark:hover:text-[#5ceeff] cursor-pointer"
+                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-500 dark:text-slate-300 hover:text-[#1d4ed8] dark:hover:text-[#5ceeff] cursor-pointer"
                         aria-label={showSecret ? 'লুকান' : 'দেখুন'}
                       >
                         {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -536,17 +562,17 @@ export const LoginPage: React.FC = () => {
                           value={companyCode}
                           onChange={(e) => setCompanyCode(e.target.value.toUpperCase())}
                           placeholder="যেমন: CHANDRA01"
-                          className="mt-1.5 w-full px-3.5 py-2.5 bg-[#e6ecf4] dark:bg-[#071124] border border-white/80 dark:border-[#1e355e] rounded-2xl text-xs text-slate-950 dark:text-slate-100 font-mono font-bold uppercase shadow-[inset_3px_3px_6px_rgba(148,163,184,0.34),inset_-3px_-3px_6px_rgba(255,255,255,0.92)] dark:shadow-[inset_3px_3px_8px_rgba(2,6,23,0.90)] focus:outline-none focus:ring-2 focus:ring-[#00d95f] dark:focus:ring-[#00e5ff]"
+                          className="mt-1.5 w-full px-4 py-2.5 bg-[#edf2f8] dark:bg-[#071124] border border-white/75 dark:border-[#1e355e] rounded-full text-xs text-slate-950 dark:text-slate-100 font-mono font-bold uppercase shadow-[inset_3px_3px_7px_rgba(148,163,184,0.42),inset_-2px_-2px_5px_rgba(255,255,255,0.95)] dark:shadow-[inset_3px_3px_8px_rgba(2,6,23,0.90)] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00d95f] dark:focus:ring-[#00e5ff]"
                         />
                       )}
                     </div>
                   )}
 
-                  {/* Sculpted 3D Beveled Submit Button */}
+                  {/* Pill 3D Bevel Cobalt Submit Button */}
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full min-h-[46px] mt-1.5 py-2.5 bg-gradient-to-b from-[#2563eb] via-[#1d4ed8] to-[#1e40af] hover:from-[#1d4ed8] hover:to-[#172e82] text-white rounded-2xl text-xs sm:text-sm font-extrabold border-2 border-[#3b82f6]/65 dark:border-[#00e5ff]/70 shadow-[inset_0_2px_0_rgba(255,255,255,0.40),inset_0_-3px_0_rgba(15,23,42,0.45),0_6px_14px_rgba(29,78,216,0.32)] dark:shadow-[inset_0_2px_0_rgba(255,255,255,0.35),inset_0_-3px_0_rgba(2,6,23,0.75),0_0_8px_rgba(0,229,255,0.38)] active:translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    className="w-full min-h-[46px] mt-1.5 py-2.5 bg-gradient-to-b from-[#2563eb] via-[#1d4ed8] to-[#1e40af] dark:from-[#2a4475] dark:via-[#213761] dark:to-[#1b2f57] border border-[#1e40af] dark:border-[#496dad] text-white rounded-full text-xs sm:text-sm font-extrabold shadow-[inset_0_1.5px_0_rgba(255,255,255,0.35),0_5px_14px_rgba(29,78,216,0.35)] dark:shadow-[inset_0_1.5px_0_rgba(255,255,255,0.22),inset_0_-2px_0_rgba(2,6,23,0.65),0_2px_5px_rgba(2,6,23,0.45)] hover:brightness-105 active:translate-y-[1px] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     {loading ? (
                       'যাচাই করা হচ্ছে...'
@@ -566,15 +592,15 @@ export const LoginPage: React.FC = () => {
             )}
 
             {/* Collapsible App Install Instructions inside Login Card */}
-            <div className="mt-4 pt-3 border-t border-slate-300/70 dark:border-[#1c335c]">
+            <div className="mt-4 pt-3 border-t border-[#d3deec] dark:border-[#1c335c]">
               <button
                 type="button"
                 onClick={() => setInstallGuideOpen((v) => !v)}
                 aria-expanded={installGuideOpen}
-                className="w-full px-3 py-2.5 rounded-2xl vms-bevel-btn flex items-center justify-between gap-2 text-xs font-extrabold text-slate-800 dark:text-[#ccf8ff] cursor-pointer transition-all"
+                className="w-full px-3.5 py-2.5 rounded-full bg-gradient-to-b from-white to-[#eef3f9] dark:from-[#213761] dark:to-[#132342] border border-[#cbd5e1] dark:border-[#35548d] shadow-[0_3px_8px_rgba(15,23,42,0.08),inset_0_1.5px_0_#ffffff] dark:shadow-[inset_0_2px_0_rgba(255,255,255,0.18),inset_0_-3px_0_rgba(2,6,23,0.78),0_3px_8px_rgba(2,6,23,0.55)] flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900 dark:text-[#ccf8ff] cursor-pointer transition-all"
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <Smartphone className="w-4 h-4 text-[#15803d] dark:text-[#22ff66] shrink-0" />
+                  <Smartphone className="w-4 h-4 text-[#16a34a] dark:text-[#22ff66] shrink-0" />
                   <span className="truncate">অ্যাপ ইনস্টল নির্দেশনা (Android, iPhone ও PC)</span>
                 </span>
                 {installGuideOpen ? (
@@ -585,28 +611,28 @@ export const LoginPage: React.FC = () => {
               </button>
 
               {installGuideOpen && (
-                <div className="mt-2.5 p-3 rounded-2xl bg-[#e3e9f3] dark:bg-[#081329] border border-white/80 dark:border-[#1e355e] space-y-2.5 shadow-[inset_2px_2px_6px_rgba(148,163,184,0.32),inset_-2px_-2px_6px_rgba(255,255,255,0.85)] dark:shadow-none">
+                <div className="mt-2.5 p-3 rounded-2xl bg-[#e8eff7]/70 dark:bg-[#081329] border border-[#cbd5e1] dark:border-[#1e355e] space-y-2.5">
                   {/* Platform Switcher */}
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => setInstallPlatformTab('android')}
-                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                      className={`py-1.5 px-2 rounded-full text-[11px] flex items-center justify-center gap-1 cursor-pointer transition-all ${
                         installPlatformTab === 'android'
                           ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
-                          : 'vms-bevel-btn text-slate-700 dark:text-slate-300'
+                          : 'vms-bevel-btn text-slate-800 dark:text-slate-300 font-bold'
                       }`}
                     >
-                      <Smartphone className="w-3.5 h-3.5 text-[#15803d] dark:text-[#22ff66] shrink-0" />
+                      <Smartphone className="w-3.5 h-3.5 text-[#16a34a] dark:text-[#22ff66] shrink-0" />
                       <span>অ্যান্ড্রয়েড</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setInstallPlatformTab('ios')}
-                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                      className={`py-1.5 px-2 rounded-full text-[11px] flex items-center justify-center gap-1 cursor-pointer transition-all ${
                         installPlatformTab === 'ios'
-                          ? 'vms-bevel-btn-active text-[#1d4ed8] dark:text-white font-extrabold'
-                          : 'vms-bevel-btn text-slate-700 dark:text-slate-300'
+                          ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
+                          : 'vms-bevel-btn text-slate-800 dark:text-slate-300 font-bold'
                       }`}
                     >
                       <Apple className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#5ceeff] shrink-0" />
@@ -615,10 +641,10 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setInstallPlatformTab('desktop')}
-                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                      className={`py-1.5 px-2 rounded-full text-[11px] flex items-center justify-center gap-1 cursor-pointer transition-all ${
                         installPlatformTab === 'desktop'
-                          ? 'vms-bevel-btn-active text-[#dc2626] dark:text-white font-extrabold'
-                          : 'vms-bevel-btn text-slate-700 dark:text-slate-300'
+                          ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
+                          : 'vms-bevel-btn text-slate-800 dark:text-slate-300 font-bold'
                       }`}
                     >
                       <Laptop className="w-3.5 h-3.5 text-[#dc2626] dark:text-[#ff4d6d] shrink-0" />
@@ -627,7 +653,7 @@ export const LoginPage: React.FC = () => {
                   </div>
 
                   {isAppStandalone && (
-                    <div className="p-2 rounded-xl border border-[#15803d]/40 bg-emerald-50/80 dark:bg-[#0d291c] text-[#15803d] dark:text-[#22ff66] text-[11px] font-bold flex items-center gap-1.5">
+                    <div className="p-2 rounded-xl border border-[#16a34a]/40 bg-[#f0fdf4] dark:bg-[#0d291c] text-[#15803d] dark:text-[#22ff66] text-[11px] font-bold flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>অ্যাপটি ইতিমধ্যেই আপনার ডিভাইসে ইনস্টল করা আছে।</span>
                     </div>
@@ -648,7 +674,7 @@ export const LoginPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleDirectPwaInstall}
-                          className="w-full py-2 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2 rounded-full vms-seatplan-btn text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>এক ক্লিকে Android অ্যাপ ইনস্টল করুন</span>
@@ -686,7 +712,7 @@ export const LoginPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleDirectPwaInstall}
-                          className="w-full py-2 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2 rounded-full vms-seatplan-btn text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>এখনই পিসিতে অ্যাপ ইনস্টল করুন</span>
@@ -701,8 +727,8 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {/* Security Notice */}
-        <div className="mt-3.5 text-center text-[11px] text-slate-700 dark:text-[#ccf8ff]/80 font-bold flex items-center justify-center gap-1.5">
-          <Lock className="w-3.5 h-3.5 text-[#15803d] dark:text-[#22ff66]" />
+        <div className="mt-3.5 text-center text-[11px] text-slate-600 dark:text-[#ccf8ff]/80 font-bold flex items-center justify-center gap-1.5">
+          <Lock className="w-3.5 h-3.5 text-[#16a34a] dark:text-[#22ff66]" />
           <span>সার্ভার-সাইড এনক্রিপ্টেড পাসওয়ার্ড ও পিন ভেরিফিকেশন সচল</span>
         </div>
       </div>

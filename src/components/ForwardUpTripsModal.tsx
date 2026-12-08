@@ -8,7 +8,6 @@ import {
   formatTime12Hour,
 } from '../utils/formatters.ts';
 import {
-  getRouteShadeStyle,
   groupSchedulesByRouteNumber,
   stripRouteNumberPrefix,
 } from '../utils/routeSort.ts';
@@ -157,18 +156,18 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-3xl w-full max-h-[92dvh] sm:max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+      <div className="bg-white dark:bg-[#0f1d36] rounded-t-2xl sm:rounded-2xl max-w-3xl w-full max-h-[92dvh] sm:max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl border border-[#b6c5d8] dark:border-[#4163a1]">
         {/* Sticky Header */}
-        <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2 border-b border-[#1e40af]">
+        <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#1e40af] text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl vms-seatplan-block flex items-center justify-center shrink-0 text-[#0284c7] dark:text-[#00e5ff]">
               <Forward className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black truncate">
+              <h3 className="text-sm sm:text-base font-black truncate text-slate-900 dark:text-white">
                 গতকালের আপ ট্রিপ ফরোয়ার্ড করুন
               </h3>
-              <p className="text-[11px] text-[#dbeafe] truncate">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                 পূর্ববর্তী দিনের সকল আপ ট্রিপ আজকের বা নির্দিষ্ট তারিখে নিয়ে এসে সহজেই এডিট/ডিলিট করুন
               </p>
             </div>
@@ -176,21 +175,21 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-[#dbeafe] hover:text-white rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
+            className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 text-slate-900">
+          <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1 text-slate-900 dark:text-slate-100">
             {/* Date Selection Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#f8fafc] p-4 rounded-2xl border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#f8fafc] dark:bg-[#132544] p-4 rounded-2xl border border-[#b6c5d8] dark:border-[#4163a1]">
               {/* Source Date */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#5ceeff]" />
                     <span>কোন তারিখ থেকে নিবেন (উৎস):</span>
                   </label>
                   <button
@@ -198,8 +197,8 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                     onClick={() => setSourceDate(yesterdayStr)}
                     className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
                       sourceDate === yesterdayStr
-                        ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
-                        : 'bg-white text-slate-700 border-slate-200'
+                        ? 'vms-seatplan-btn'
+                        : 'bg-white dark:bg-[#0b162c] text-slate-700 dark:text-slate-200 border-[#b6c5d8] dark:border-[#4163a1]'
                     }`}
                   >
                     গতকাল
@@ -208,7 +207,7 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                 <DateInput
                   value={sourceDate}
                   onChange={(e) => setSourceDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                  className="w-full px-3 py-2 bg-white dark:bg-[#0b162c] border border-[#b6c5d8] dark:border-[#4163a1] rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#4163a1]"
                   required
                 />
               </div>
@@ -216,8 +215,8 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
               {/* Target Date */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#5ceeff]" />
                     <span>কোন তারিখে যুক্ত করবেন (লক্ষ্য):</span>
                   </label>
                   <div className="flex items-center gap-1">
@@ -226,8 +225,8 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                       onClick={() => setTargetDate(todayStr)}
                       className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
                         targetDate === todayStr
-                          ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
-                          : 'bg-white text-slate-700 border-slate-200'
+                          ? 'vms-seatplan-btn'
+                          : 'bg-white dark:bg-[#0b162c] text-slate-700 dark:text-slate-200 border-[#b6c5d8] dark:border-[#4163a1]'
                       }`}
                     >
                       আজকে
@@ -237,8 +236,8 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                       onClick={() => setTargetDate(addDaysToDateStr(todayStr, 1))}
                       className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border cursor-pointer ${
                         targetDate === addDaysToDateStr(todayStr, 1)
-                          ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
-                          : 'bg-white text-slate-700 border-slate-200'
+                          ? 'vms-seatplan-btn'
+                          : 'bg-white dark:bg-[#0b162c] text-slate-700 dark:text-slate-200 border-[#b6c5d8] dark:border-[#4163a1]'
                       }`}
                     >
                       আগামীকাল
@@ -305,43 +304,21 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
-                {groupedPreview.map((grp) => {
-                  const routeShade = getRouteShadeStyle(grp.routeNumber, grp.routeName);
-                  return (
+                {groupedPreview.map((grp) => (
                   <div
                     key={grp.routeName}
-                    className="border-2 rounded-xl overflow-hidden"
-                    style={{ borderColor: routeShade.borderColor }}
+                    className="vms-seatplan-route-card rounded-xl overflow-hidden"
                   >
-                    <div
-                      className="px-3 py-2 border-b-2 flex items-center justify-between text-xs font-bold"
-                      style={{
-                        background: routeShade.background,
-                        color: routeShade.textColor,
-                        borderBottomColor: routeShade.borderColor,
-                        boxShadow: routeShade.bevelShadow,
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="px-2.5 py-0.5 rounded-md text-[10px] font-black tabular-nums border"
-                          style={{
-                            background: routeShade.badgeBackground,
-                            color: routeShade.badgeTextColor,
-                            borderColor: routeShade.borderColor,
-                            boxShadow: routeShade.badgeShadow,
-                          }}
-                        >
+                    <div className="vms-seatplan-route-header text-xs font-bold">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black tabular-nums vms-seatplan-block text-slate-900 dark:text-white border border-[#b6c5d8] dark:border-[#496dad] shrink-0 whitespace-nowrap">
                           {toBengaliDigits(grp.routeNumber)} নং রুট
                         </span>
-                        <span className="font-extrabold" style={{ color: routeShade.textColor }}>
+                        <span className="font-extrabold truncate text-slate-900 dark:text-white">
                           {stripRouteNumberPrefix(grp.routeName)}
                         </span>
                       </div>
-                      <span
-                        className="text-[11px] font-bold"
-                        style={{ color: routeShade.textColor }}
-                      >
+                      <span className="px-2 py-0.5 rounded-md bg-white/95 dark:bg-[#0f1d36] text-[#1e3a8a] dark:text-white border border-[#b6c5d8] dark:border-[#4163a1] text-[10px] font-extrabold shrink-0 whitespace-nowrap tabular-nums">
                         {toBengaliDigits(grp.trips.length)} টি ট্রিপ
                       </span>
                     </div>
@@ -349,7 +326,7 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
-                          <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
+                          <tr className="font-bold text-[11px]">
                             <th className="py-2 px-2.5 text-center w-10">সিলেক্ট</th>
                             <th className="py-2 px-2.5">সময়</th>
                             <th className="py-2 px-2.5">গাড়ি নম্বর</th>
@@ -358,7 +335,7 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                             <th className="py-2 px-2.5 text-center">স্ট্যাটাস</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-200">
+                        <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
                           {grp.trips.map((trip) => {
                             const duplicate = isDuplicateOnTarget(trip);
                             const checked = selectedIds.includes(trip.id);
@@ -410,8 +387,7 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
                       </table>
                     </div>
                   </div>
-                  );
-                })}
+                ))}
               </div>
             )}
           </div>
@@ -432,7 +408,7 @@ export const ForwardUpTripsModal: React.FC<ForwardUpTripsModalProps> = ({
               <button
                 type="submit"
                 disabled={submitting || selectedIds.length === 0}
-                className="min-h-[44px] px-5 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-black shadow-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-5 py-2 vms-seatplan-btn rounded-xl text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle className="w-4 h-4" />
                 <span>

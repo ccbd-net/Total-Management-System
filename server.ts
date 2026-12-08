@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { apiRouter } from './server/routes/api.ts';
 import { db } from './server/db.ts';
+import { attachRealtimeWebSocket } from './server/realtime.ts';
 import {
   BRAND_ASSET_FILENAMES,
   getDynamicManifest,
@@ -38,6 +39,7 @@ function getCliArgValue(flagName: string): string | undefined {
 async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
+  attachRealtimeWebSocket(httpServer);
   const cliPortRaw = getCliArgValue('port');
   const cliPort = cliPortRaw && !isNaN(Number(cliPortRaw)) ? Number(cliPortRaw) : undefined;
   const cliHost = getCliArgValue('host');

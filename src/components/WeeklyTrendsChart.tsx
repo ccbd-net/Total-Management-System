@@ -16,7 +16,7 @@ import type {
   WeeklyTrendDay,
   AnalyticsVehicleRow,
 } from '../types/index.ts';
-import { formatTaka, toBengaliDigits, formatBengaliDate } from '../utils/formatters.ts';
+import { toBengaliDigits, formatBengaliDate } from '../utils/formatters.ts';
 import { CHART_THREE_COLORS } from '../utils/routeSort.ts';
 import {
   ChevronLeft,
@@ -49,17 +49,13 @@ type WeeklyChartMode = 'bar' | 'area';
 
 const [COLOR_LIME, COLOR_TEAL, COLOR_AMBER] = CHART_THREE_COLORS;
 
-function formatShortYAxisTaka(value: number): string {
-  if (value === 0) return '৳০';
-  if (Math.abs(value) >= 100000) {
-    const lakh = Math.round((value / 100000) * 10) / 10;
-    return `৳${toBengaliDigits(lakh)}লক্ষ`;
-  }
+function formatShortYAxisCount(value: number): string {
+  if (value === 0) return '০';
   if (Math.abs(value) >= 1000) {
     const k = Math.round((value / 1000) * 10) / 10;
-    return `৳${toBengaliDigits(k)}হাজার`;
+    return `${toBengaliDigits(k)}হাজার`;
   }
-  return `৳${toBengaliDigits(Math.round(value))}`;
+  return toBengaliDigits(Math.round(value));
 }
 
 function formatDayMonthShort(dateStr: string): string {
@@ -164,38 +160,24 @@ const WeeklyChartTooltip: React.FC<CustomTooltipProps> = ({ active, payload }) =
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
             <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: COLOR_LIME }} />
-            <span>টিকিট বিক্রয়</span>
+            <span>বিক্রিত আসন</span>
           </div>
           <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-            {formatTaka(day.ticketSalesAmount)}
+            {toBengaliDigits(day.seatsSold)} টি
           </span>
         </div>
 
         <div className="text-[11px] text-slate-400 pl-4 tabular-nums">
-          {toBengaliDigits(day.ticketsCount)} টি টিকিট · {toBengaliDigits(day.seatsSold)} আসন
+          মোট অর্ডার: {toBengaliDigits(day.ticketsCount)} টি টিকিট
         </div>
 
         <div className="flex items-center justify-between gap-4 pt-1">
           <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
             <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: COLOR_TEAL }} />
-            <span>ফুয়েল খরচ</span>
+            <span>ব্যবহৃত ফুয়েল</span>
           </div>
           <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-            {formatTaka(day.fuelExpenseAmount)}
-          </span>
-        </div>
-
-        <div className="text-[11px] text-slate-400 pl-4 tabular-nums">
-          ব্যবহৃত তেল: {toBengaliDigits(day.fuelLiters)} লিটার
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-2 mt-1.5 border-t border-slate-100 dark:border-[#1e3358] font-bold">
-          <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
-            <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: COLOR_AMBER }} />
-            <span>দৈনিক নীট ব্যালেন্স</span>
-          </div>
-          <span className="tabular-nums text-slate-950 dark:text-white">
-            {formatTaka(day.netBalance)}
+            {toBengaliDigits(day.fuelLiters)} লিটার
           </span>
         </div>
       </div>
@@ -224,7 +206,7 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
   const totals = data?.totals;
 
   const hasWeeklyActivity = days.some(
-    (d) => d.ticketSalesAmount > 0 || d.fuelExpenseAmount > 0
+    (d) => d.seatsSold > 0 || d.ticketsCount > 0 || d.fuelLiters > 0
   );
 
   const chartVehicles = useMemo(() => {
@@ -288,12 +270,12 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
       {/* Header Toolbar */}
       <div className="vms-bevel-header px-3 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <h3 className="text-xs sm:text-sm font-bold text-slate-950 dark:text-white flex items-center gap-1.5">
-            <Bus className="w-3.5 h-3.5 text-[#109b82]" />
+          <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <Bus className="w-3.5 h-3.5 text-emerald-700 dark:text-[#109b82]" />
             <span>
               {sectionView === 'vehicle_trips'
                 ? 'গাড়ি-ভিত্তিক ট্রিপ সংখ্যা বার চার্ট'
-                : 'সাপ্তাহিক টিকিট বিক্রয় ও ফুয়েল খরচ'}
+                : 'সাপ্তাহিক আসন বিক্রয় ও ফুয়েল (লিটার)'}
             </span>
           </h3>
           <span className="text-[10px] sm:text-[11px] text-slate-600 dark:text-[#93c5fd] tabular-nums">
@@ -329,7 +311,7 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
               }`}
             >
               <TrendingUp className="w-3 h-3" />
-              <span>ফুয়েল ও বিক্রয়</span>
+              <span>আসন ও ফুয়েল</span>
             </button>
           </div>
 
@@ -458,32 +440,32 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
       ) : (
         <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-[#1e3358] border-b border-slate-200 dark:border-[#1e3358] bg-[#f8fafc] dark:bg-[#0b162c]">
           <div className="px-2.5 py-2 sm:px-3.5">
-            <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">সাপ্তাহিক বিক্রয়</div>
+            <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">সাপ্তাহিক আসন</div>
             <div className="text-xs sm:text-base font-black mt-0.5 tabular-nums text-[#365314] dark:text-[#a3e635]">
-              {formatTaka(totals?.totalTicketSales || 0)}
+              {toBengaliDigits(totals?.totalSeatsSold || 0)} আসন
             </div>
             <div className="text-[10px] text-slate-600 dark:text-slate-400 tabular-nums truncate">
-              {toBengaliDigits(totals?.totalTicketsCount || 0)} টিকিট · {toBengaliDigits(totals?.totalSeatsSold || 0)} আসন
+              {toBengaliDigits(totals?.totalTicketsCount || 0)} টি টিকিট
             </div>
           </div>
 
           <div className="px-2.5 py-2 sm:px-3.5">
             <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">সাপ্তাহিক ফুয়েল</div>
             <div className="text-xs sm:text-base font-black mt-0.5 tabular-nums text-[#0f594d] dark:text-[#2dd4bf]">
-              {formatTaka(totals?.totalFuelExpense || 0)}
+              {toBengaliDigits(totals?.totalFuelLiters || 0)} লিটার
             </div>
             <div className="text-[10px] text-slate-600 dark:text-slate-400 tabular-nums truncate">
-              {toBengaliDigits(totals?.totalFuelLiters || 0)} লিটার তেল
+              মোট ডিজেল ব্যবহার
             </div>
           </div>
 
           <div className="px-2.5 py-2 sm:px-3.5">
-            <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">নীট উদ্বৃত্ত</div>
+            <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300">গড় দৈনিক আসন</div>
             <div className="text-xs sm:text-base font-black text-[#7c3f06] dark:text-[#fbbf24] mt-0.5 tabular-nums">
-              {formatTaka(totals?.totalNetBalance || 0)}
+              {toBengaliDigits(Math.round((totals?.totalSeatsSold || 0) / Math.max(1, days.length)))} আসন
             </div>
             <div className="text-[10px] text-slate-600 dark:text-slate-400 tabular-nums truncate">
-              ফুয়েল ব্যয় {toBengaliDigits(totals?.fuelToSalesRatio || 0)}%
+              দৈনিক গড় বিক্রয়
             </div>
           </div>
         </div>
@@ -648,11 +630,11 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-xs inline-block" style={{ backgroundColor: COLOR_LIME }} />
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">টিকিট বিক্রয় (৳)</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">বিক্রিত আসন (সংখ্যা)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-xs inline-block" style={{ backgroundColor: COLOR_TEAL }} />
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">ফুয়েল খরচ (৳)</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">ব্যবহৃত ফুয়েল (লিটার)</span>
                 </div>
               </div>
               {!hasWeeklyActivity && !loading && (
@@ -670,11 +652,11 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
                     margin={{ top: 8, right: 8, left: 0, bottom: 16 }}
                   >
                     <defs>
-                      <linearGradient id="ticketSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="seatsSoldGrad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor={COLOR_LIME} stopOpacity={0.28} />
                         <stop offset="95%" stopColor={COLOR_LIME} stopOpacity={0.02} />
                       </linearGradient>
-                      <linearGradient id="fuelExpenseGrad" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="fuelLitersGrad" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor={COLOR_TEAL} stopOpacity={0.24} />
                         <stop offset="95%" stopColor={COLOR_TEAL} stopOpacity={0.02} />
                       </linearGradient>
@@ -690,8 +672,8 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
                     <YAxis
                       axisLine={false}
                       tickLine={false}
-                      width={56}
-                      tickFormatter={formatShortYAxisTaka}
+                      width={48}
+                      tickFormatter={formatShortYAxisCount}
                       tick={{ fontSize: 10, fill: '#64748b' }}
                     />
                     <Tooltip
@@ -700,23 +682,23 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
                     />
                     <Area
                       type="monotone"
-                      dataKey="ticketSalesAmount"
-                      name="টিকিট বিক্রয়"
+                      dataKey="seatsSold"
+                      name="বিক্রিত আসন"
                       stroke={COLOR_LIME}
                       strokeWidth={2.2}
                       fillOpacity={1}
-                      fill="url(#ticketSalesGrad)"
+                      fill="url(#seatsSoldGrad)"
                       dot={{ r: 3, fill: COLOR_LIME, strokeWidth: 1.5, stroke: '#ffffff' }}
                       activeDot={{ r: 5, fill: COLOR_LIME, strokeWidth: 2, stroke: '#ffffff' }}
                     />
                     <Area
                       type="monotone"
-                      dataKey="fuelExpenseAmount"
-                      name="ফুয়েল খরচ"
+                      dataKey="fuelLiters"
+                      name="ফুয়েল (লিটার)"
                       stroke={COLOR_TEAL}
                       strokeWidth={2.2}
                       fillOpacity={1}
-                      fill="url(#fuelExpenseGrad)"
+                      fill="url(#fuelLitersGrad)"
                       dot={{ r: 3, fill: COLOR_TEAL, strokeWidth: 1.5, stroke: '#ffffff' }}
                       activeDot={{ r: 5, fill: COLOR_TEAL, strokeWidth: 2, stroke: '#ffffff' }}
                     />
@@ -738,8 +720,8 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
                     <YAxis
                       axisLine={false}
                       tickLine={false}
-                      width={56}
-                      tickFormatter={formatShortYAxisTaka}
+                      width={48}
+                      tickFormatter={formatShortYAxisCount}
                       tick={{ fontSize: 10, fill: '#64748b' }}
                     />
                     <Tooltip
@@ -747,25 +729,18 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
                       cursor={{ fill: 'rgba(16, 155, 130, 0.08)' }}
                     />
                     <Bar
-                      dataKey="ticketSalesAmount"
-                      name="টিকিট বিক্রয়"
+                      dataKey="seatsSold"
+                      name="বিক্রিত আসন"
                       fill={COLOR_LIME}
                       radius={[4, 4, 0, 0]}
-                      maxBarSize={24}
+                      maxBarSize={26}
                     />
                     <Bar
-                      dataKey="fuelExpenseAmount"
-                      name="ফুয়েল খরচ"
+                      dataKey="fuelLiters"
+                      name="ফুয়েল (লিটার)"
                       fill={COLOR_TEAL}
                       radius={[4, 4, 0, 0]}
-                      maxBarSize={24}
-                    />
-                    <Bar
-                      dataKey="netBalance"
-                      name="নীট ব্যালেন্স"
-                      fill={COLOR_AMBER}
-                      radius={[4, 4, 0, 0]}
-                      maxBarSize={24}
+                      maxBarSize={26}
                     />
                   </BarChart>
                 )}
@@ -774,7 +749,7 @@ export const WeeklyTrendsChart: React.FC<WeeklyTrendsChartProps> = ({
               {!hasWeeklyActivity && !loading && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-[#0f1d36]/85 backdrop-blur-[1px] rounded-lg text-center px-3">
                   <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                    এই সপ্তাহে এখনো কোনো টিকিট বিক্রয় বা ফুয়েল খরচ নেই
+                    এই সপ্তাহে এখনো কোনো আসন বিক্রয় বা ফুয়েল তথ্য নেই
                   </p>
                   {canManageFuel && (
                     <button

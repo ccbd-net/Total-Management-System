@@ -481,20 +481,20 @@ export const UsersPage: React.FC<{
   return (
     <div className="space-y-3">
       {/* Compact Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
+        <div className="vms-seatplan-route-header px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {activeTab === 'supervisors' ? (
-              <Briefcase className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+              <Briefcase className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             ) : activeTab === 'drivers' ? (
-              <Truck className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+              <Truck className="w-4 h-4 shrink-0 text-emerald-700 dark:text-[#22ff66]" />
             ) : activeTab === 'create_user' ? (
-              <UserPlus className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+              <UserPlus className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             ) : (
-              <Users className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+              <Users className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             )}
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
+              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
                 {activeTab === 'supervisors'
                   ? `সুপারভাইজার (Mobile for WhatsApp) (${toBengaliDigits(supervisors.length)} জন)`
                   : activeTab === 'drivers'
@@ -503,13 +503,13 @@ export const UsersPage: React.FC<{
                   ? 'ইউজার ক্রিয়েটর (ম্যানেজার-০১ অনলী)'
                   : `ইউজার ডাটা (${toBengaliDigits(users.length)} জন)`}
               </h2>
-              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
+              <p className="hidden sm:block text-[10px] text-slate-600 dark:text-slate-300 leading-tight truncate">
                 {activeTab === 'supervisors'
                   ? 'সুপারভাইজার নাম, WhatsApp মোবাইল নম্বর ও ট্রিপ তালিকা'
                   : activeTab === 'drivers'
                   ? 'ড্রাইভারের নাম, WhatsApp মোবাইল নম্বর ও ট্রিপ তালিকা'
                   : activeTab === 'create_user'
-                  ? 'নতুন কাউন্টার অপারেটর, সমন্বয়ক, এ্যাডভাইজার, চেকার, ফুয়েল ও ম্যানেজার একাউন্ট তৈরি'
+                  ? 'নতুন কাউন্টার অপারেটর, সুপারভাইজার, ড্রাইভার, সমন্বয়ক, এ্যাডভাইজার, চেকার, ফুয়েল ও ম্যানেজার একাউন্ট তৈরি'
                   : 'সকল নিবন্ধিত ইউজার, রোল, কাউন্টার ও নিরাপত্তা পরিচালনা'}
               </p>
             </div>
@@ -519,7 +519,7 @@ export const UsersPage: React.FC<{
             <button
               type="button"
               onClick={fetchData}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 vms-seatplan-btn rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -530,7 +530,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="button"
                   onClick={openAddUserModal}
-                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
+                  className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন ইউজার</span>
@@ -539,7 +539,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="button"
                   onClick={openAddSupModal}
-                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
+                  className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন সুপারভাইজার</span>
@@ -548,7 +548,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="button"
                   onClick={openAddDriverModal}
-                  className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
+                  className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>নতুন ড্রাইভার</span>
@@ -627,17 +627,17 @@ export const UsersPage: React.FC<{
       {activeTab === 'create_user' && isManager1Only && (
         <form
           onSubmit={handleSaveUser}
-          className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden max-w-2xl"
+          className="vms-seatplan-route-card rounded-xl overflow-hidden max-w-2xl"
         >
-          <div className="bg-[#1e3a8a] px-4 py-2.5 text-white flex items-center justify-between">
+          <div className="vms-seatplan-route-header px-4 py-2.5 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <UserPlus className="w-4 h-4 text-[#93c5fd]" />
-              <span className="text-xs font-bold">নতুন ইউজার ও রোল তৈরি করুন</span>
+              <UserPlus className="w-4 h-4 text-[#0284c7] dark:text-[#5ceeff]" />
+              <span className="text-xs font-bold text-slate-900 dark:text-white">নতুন ইউজার ও রোল তৈরি করুন</span>
             </div>
             <button
               type="button"
               onClick={() => setActiveTab('users')}
-              className="text-[11px] font-bold px-2.5 py-1 bg-white/15 hover:bg-white/25 rounded-lg border border-white/20 cursor-pointer"
+              className="text-[11px] font-bold px-2.5 py-1 vms-seatplan-btn rounded-lg cursor-pointer"
             >
               ইউজার ডাটা দেখুন ({toBengaliDigits(users.length)})
             </button>
@@ -681,10 +681,12 @@ export const UsersPage: React.FC<{
                   className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold focus:bg-white outline-none"
                 >
                   <option value="booking_point">কাউন্টার বুকিং পয়েন্ট (Booking Operator)</option>
+                  <option value="supervisor">সুপারভাইজার (রোড বুকিং অ্যাক্সেস)</option>
+                  <option value="driver">ড্রাইভার (শুধুমাত্র ড্যাশবোর্ড ও ট্রিপ চার্ট)</option>
                   <option value="coordinator">সমন্বয়ক (ট্রিপ তৈরি ও ফিরতি ট্রিপ)</option>
-                  <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, প্রিন্ট ও পিডিএফ)</option>
+                  <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ)</option>
                   <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
-                  <option value="checker">চেকার (Checker)</option>
+                  <option value="checker">চেকার (Checker ও রোড বুকিং)</option>
                   <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
                   <option value="manager_2">ম্যানেজার-২ (অপারেশনাল ম্যানেজার)</option>
                   <option value="manager_3">ম্যানেজার-৩ (অপারেশনাল ম্যানেজার)</option>
@@ -762,7 +764,7 @@ export const UsersPage: React.FC<{
             <div className="pt-1 flex items-center justify-end gap-2">
               <button
                 type="submit"
-                className="px-5 py-2.5 min-h-[42px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-5 py-2.5 min-h-[42px] vms-seatplan-btn rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>নতুন ইউজার তৈরি করুন</span>
@@ -798,21 +800,21 @@ export const UsersPage: React.FC<{
 
       {/* TAB 1: USERS TABLE */}
       {activeTab === 'users' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse border border-slate-200 text-xs">
+            <table className="w-full text-left border-collapse border border-[#b6c5d8] dark:border-[#4163a1] text-xs">
               <thead>
-                <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                  <th className="py-2.5 px-3 border-r border-blue-600/60">ব্যবহারকারী</th>
-                  <th className="py-2.5 px-3 border-r border-blue-600/60">লগইন আইডি</th>
-                  <th className="py-2.5 px-3 border-r border-blue-600/60">ভূমিকা (Role)</th>
-                  <th className="py-2.5 px-3 border-r border-blue-600/60">নিযুক্ত কাউন্টার</th>
-                  <th className="py-2.5 px-3 border-r border-blue-600/60">মোবাইল</th>
-                  <th className="py-2.5 px-3 border-r border-blue-600/60 text-center">স্ট্যাটাস</th>
+                <tr className="font-bold text-[11px]">
+                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">ব্যবহারকারী</th>
+                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">লগইন আইডি</th>
+                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">ভূমিকা (Role)</th>
+                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">নিযুক্ত কাউন্টার</th>
+                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">মোবাইল</th>
+                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center">স্ট্যাটাস</th>
                   {isManager1Only && <th className="py-2.5 px-3 text-right">একশন</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 font-medium">
+              <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] font-medium">
                 {filteredUsers.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-slate-400">
@@ -849,18 +851,14 @@ export const UsersPage: React.FC<{
 
                       <td className="py-2.5 px-3 border-r border-slate-200">
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                             u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
-                              ? 'bg-[#1e3a8a] text-white'
-                              : u.role === 'advisor'
-                              ? 'bg-emerald-600 text-white'
-                              : u.role === 'manager_2' || u.role === 'manager_3' || u.role === 'moderator' || u.role === 'checker'
-                              ? 'bg-[#1d4ed8] text-white'
-                              : u.role === 'coordinator' || u.role === 'down_counter_head'
-                              ? 'bg-[#1e40af] text-white'
-                              : u.role === 'fuel_manager'
-                              ? 'bg-[#1e40af] text-white'
-                              : 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
+                              ? 'bg-slate-800 text-white border-slate-700'
+                              : u.role === 'advisor' || u.role === 'supervisor'
+                              ? 'bg-emerald-50 text-[#15803d] border-emerald-300'
+                              : u.role === 'driver'
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
+                              : 'bg-slate-100 text-slate-800 border-[#b6c5d8]'
                           }`}
                         >
                           {u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
@@ -873,6 +871,10 @@ export const UsersPage: React.FC<{
                             ? 'এ্যাডভাইজার (শেয়ারহোল্ডার)'
                             : u.role === 'coordinator' || u.role === 'down_counter_head'
                             ? 'সমন্বয়ক'
+                            : u.role === 'supervisor'
+                            ? 'সুপারভাইজার'
+                            : u.role === 'driver'
+                            ? 'ড্রাইভার'
                             : u.role === 'fuel_manager'
                             ? 'ফুয়েল ম্যানেজার'
                             : u.role === 'checker'
@@ -902,13 +904,17 @@ export const UsersPage: React.FC<{
                               u.role === 'moderator'
                                 ? 'কোম্পানি ম্যানেজার'
                                 : u.role === 'advisor'
-                                ? 'ভিউ ও প্রিন্ট/পিডিএফ (শেয়ারহোল্ডার)'
+                                ? 'ভিউ, রোড বুকিং ও পিডিএফ'
                                 : u.role === 'coordinator' || u.role === 'down_counter_head'
                                 ? 'ট্রিপ ও ফিরতি ট্রিপ সমন্বয়'
+                                : u.role === 'supervisor'
+                                ? 'রোড বুকিং ও ট্রিপ চার্ট'
+                                : u.role === 'driver'
+                                ? 'ড্যাশবোর্ড (ট্রিপ চার্ট ও নোটিশ)'
                                 : u.role === 'fuel_manager'
                                 ? 'জ্বালানি বিভাগ'
                                 : u.role === 'checker'
-                                ? 'ট্রিপ চেকিং'
+                                ? 'ট্রিপ চেকিং ও রোড বুকিং'
                                 : 'কোম্পানি স্কোপ'}
                             </span>
                           )}
@@ -1007,7 +1013,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="submit"
                   disabled={supSubmitting || parseCommaNames(quickSupNames).length === 0}
-                  className="px-5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                  className="px-5 py-2.5 vms-seatplan-btn text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{supSubmitting ? 'যুক্ত হচ্ছে...' : 'যুক্ত করুন'}</span>
@@ -1016,15 +1022,15 @@ export const UsersPage: React.FC<{
             </form>
           )}
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse border border-slate-200 text-xs">
+              <table className="w-full text-left border-collapse border border-[#b6c5d8] dark:border-[#4163a1] text-xs">
                 <thead>
-                  <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-16">ক্রম</th>
-                    <th className="py-2 px-4 border-r border-blue-600/60">সুপারভাইজারের নাম</th>
-                    <th className="py-2 px-3 border-r border-blue-600/60">মোবাইল (WhatsApp)</th>
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-40">
+                  <tr className="font-bold text-[11px]">
+                    <th className="py-2 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center w-16">ক্রম</th>
+                    <th className="py-2 px-4 border-r border-[#b6c5d8] dark:border-[#4163a1]">সুপারভাইজারের নাম</th>
+                    <th className="py-2 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">মোবাইল (WhatsApp)</th>
+                    <th className="py-2 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center w-40">
                       মোট পূর্ণাঙ্গ ট্রিপ
                     </th>
                     {isManager1Only && <th className="py-2 px-3 text-right w-24">একশন</th>}
@@ -1152,24 +1158,24 @@ export const UsersPage: React.FC<{
                 <button
                   type="submit"
                   disabled={driverSubmitting || parseCommaNames(quickDriverNames).length === 0}
-                  className="px-5 py-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                  className="px-5 py-2.5 vms-seatplan-btn text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4 text-emerald-700 dark:text-[#22ff66]" />
                   <span>{driverSubmitting ? 'যুক্ত হচ্ছে...' : 'যুক্ত করুন'}</span>
                 </button>
               </div>
             </form>
           )}
 
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse border border-slate-200 text-xs">
+              <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-16">ক্রম</th>
-                    <th className="py-2 px-4 border-r border-blue-600/60">ড্রাইভারের নাম</th>
-                    <th className="py-2 px-3 border-r border-blue-600/60">মোবাইল (WhatsApp)</th>
-                    <th className="py-2 px-3 border-r border-blue-600/60 text-center w-40">
+                  <tr>
+                    <th className="py-2 px-3 text-center w-16">ক্রম</th>
+                    <th className="py-2 px-4">ড্রাইভারের নাম</th>
+                    <th className="py-2 px-3">মোবাইল (WhatsApp)</th>
+                    <th className="py-2 px-3 text-center w-40">
                       মোট পূর্ণাঙ্গ ট্রিপ
                     </th>
                     {isManager1Only && <th className="py-2 px-3 text-right w-24">একশন</th>}
@@ -1261,15 +1267,15 @@ export const UsersPage: React.FC<{
       {/* Add / Edit User Modal */}
       {isUserModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-white">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 {editingUser ? 'ইউজার ও পিন সম্পাদনা' : 'নতুন ইউজার তৈরি করুন'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsUserModalOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1322,10 +1328,12 @@ export const UsersPage: React.FC<{
                     className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-bold focus:bg-white outline-none"
                   >
                     <option value="booking_point">কাউন্টার বুকিং পয়েন্ট (Booking Operator)</option>
+                    <option value="supervisor">সুপারভাইজার (রোড বুকিং অ্যাক্সেস)</option>
+                    <option value="driver">ড্রাইভার (শুধুমাত্র ড্যাশবোর্ড ও ট্রিপ চার্ট)</option>
                     <option value="coordinator">সমন্বয়ক (ট্রিপ তৈরি ও ফিরতি ট্রিপ)</option>
-                    <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, প্রিন্ট ও পিডিএফ)</option>
+                    <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ)</option>
                     <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
-                    <option value="checker">চেকার (Checker)</option>
+                    <option value="checker">চেকার (Checker ও রোড বুকিং)</option>
                     <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
                     <option value="manager_2">ম্যানেজার-২ (অপারেশনাল ম্যানেজার)</option>
                     <option value="manager_3">ম্যানেজার-৩ (অপারেশনাল ম্যানেজার)</option>
@@ -1434,7 +1442,7 @@ export const UsersPage: React.FC<{
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer"
+                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] vms-seatplan-btn rounded-xl text-xs font-bold transition-all cursor-pointer"
                 >
                   {editingUser ? 'তথ্য আপডেট করুন' : 'নতুন ব্যবহারকারী তৈরি করুন'}
                 </button>
@@ -1447,15 +1455,15 @@ export const UsersPage: React.FC<{
       {/* Add / Edit Supervisor Modal (NAME ONLY, comma-separated bulk supported) */}
       {isSupModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-white">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 {editingSup ? 'সুপারভাইজারের নাম সম্পাদনা' : 'নতুন সুপারভাইজার যোগ করুন'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsSupModalOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1538,7 +1546,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="submit"
                   disabled={supSubmitting}
-                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] vms-seatplan-btn rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   {supSubmitting
                     ? 'সংরক্ষণ হচ্ছে...'
@@ -1555,15 +1563,15 @@ export const UsersPage: React.FC<{
       {/* Add / Edit Driver Modal (NAME ONLY, comma-separated bulk supported) */}
       {isDriverModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-white">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header flex items-center justify-between gap-2">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 {editingDriver ? 'ড্রাইভারের নাম সম্পাদনা' : 'নতুন ড্রাইভার যোগ করুন'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsDriverModalOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1646,7 +1654,7 @@ export const UsersPage: React.FC<{
                 <button
                   type="submit"
                   disabled={driverSubmitting}
-                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer disabled:opacity-50"
+                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] vms-seatplan-btn rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
                 >
                   {driverSubmitting
                     ? 'সংরক্ষণ হচ্ছে...'
@@ -1667,17 +1675,17 @@ export const UsersPage: React.FC<{
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between">
+          <div className="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[90dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
-                <h3 className="font-bold text-sm">মুছে ফেলার নিশ্চিতকরণ</h3>
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-[#ff4d6d]" />
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white">মুছে ফেলার নিশ্চিতকরণ</h3>
               </div>
               <button
                 type="button"
                 onClick={() => !deletingTarget && setDeleteConfirmTarget(null)}
                 disabled={deletingTarget}
-                className="p-1 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

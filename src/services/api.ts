@@ -36,6 +36,17 @@ import type {
   AdminNoteCategory,
   AdminTodo,
   AdminTodoPriority,
+  RouteTimeSchedule,
+  RouteStoppageTime,
+  RouteTimeStatus,
+  TeamMessage,
+  TeamMessagePriority,
+  TeamMessageAttachment,
+  TeamMessageAttachmentKind,
+  RealtimePresenceUser,
+  CounterDepartureLog,
+  CounterDepartureStatus,
+  CounterBookingTimingStat,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
 import { sortVehiclesAscending } from '../utils/sortUtils.ts';
@@ -349,7 +360,9 @@ export const api = {
     }
   },
 
-  async createCounter(data: Partial<Counter>): Promise<{ success: boolean; counter: Counter }> {
+  async createCounter(
+    data: Partial<Counter> & { lat?: number; lng?: number }
+  ): Promise<{ success: boolean; counter: Counter }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/counters`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
@@ -366,7 +379,10 @@ export const api = {
     return result;
   },
 
-  async updateCounter(id: string, data: Partial<Counter>): Promise<{ success: boolean; counter: Counter }> {
+  async updateCounter(
+    id: string,
+    data: Partial<Counter> & { lat?: number; lng?: number; clearCoords?: boolean }
+  ): Promise<{ success: boolean; counter: Counter }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/counters/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
@@ -378,6 +394,28 @@ export const api = {
       const current = await browserDb.getCounters(activeCompanyId);
       const updated = current.map((c) => (c.id === id ? { ...c, ...result.counter } : c));
       await browserDb.saveCounters(updated, activeCompanyId);
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'COUNTER_UPDATED', companyId: activeCompanyId });
+    }
+    return result;
+  },
+
+  async saveCounterGeoEtas(
+    items: Array<{
+      counterId: string;
+      estimatedMinutesFromOrigin: number;
+      estimatedDistanceKm?: number;
+    }>
+  ): Promise<{ success: boolean; updatedCount: number; counters: Counter[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/counters/geo-etas`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ items }),
+    });
+    const result = await handleResponse<{ success: boolean; updatedCount: number; counters: Counter[] }>(res);
+    if (result.success && Array.isArray(result.counters)) {
+      await browserDb.saveCounters(result.counters, activeCompanyId);
       await api.syncVaultSnapshot({ force: true });
       browserDb.broadcastSync({ type: 'COUNTER_UPDATED', companyId: activeCompanyId });
     }
@@ -2133,7 +2171,7 @@ export const api = {
     return handleResponse<{ success: boolean; logoUrl: string; company?: any }>(res);
   },
 
-  // Admin Notepad & To-Do List (Manager-1 Only)
+  // Admin & Developer Notepad & To-Do List
   async getAdminNotes(): Promise<{ success: boolean; notes: AdminNote[] }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes`, {
       headers: { ...getAuthHeader() },
@@ -2146,6 +2184,7 @@ export const api = {
     content: string;
     category?: AdminNoteCategory;
     isPinned?: boolean;
+    isLocked?: boolean;
   }): Promise<{ success: boolean; note: AdminNote }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes`, {
       method: 'POST',
@@ -2166,6 +2205,7 @@ export const api = {
       content?: string;
       category?: AdminNoteCategory;
       isPinned?: boolean;
+      isLocked?: boolean;
     }
   ): Promise<{ success: boolean; note: AdminNote }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-notes/${id}`, {
@@ -2204,6 +2244,7 @@ export const api = {
     notes?: string;
     priority?: AdminTodoPriority;
     dueDate?: string;
+    isPinned?: boolean;
   }): Promise<{ success: boolean; todo: AdminTodo }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-todos`, {
       method: 'POST',
@@ -2225,6 +2266,7 @@ export const api = {
       priority?: AdminTodoPriority;
       dueDate?: string;
       isCompleted?: boolean;
+      isPinned?: boolean;
     }
   ): Promise<{ success: boolean; todo: AdminTodo }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/admin-todos/${id}`, {
@@ -2247,6 +2289,309 @@ export const api = {
     const result = await handleResponse<{ success: boolean }>(res);
     if (result.success) {
       await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  // Route & Bus Time Management Database
+  async getTimeSchedules(): Promise<{ success: boolean; schedules: RouteTimeSchedule[] }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/time-schedules`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean; schedules: RouteTimeSchedule[] }>(res);
+  },
+
+  async createTimeSchedule(payload: {
+    routeId?: string;
+    routeName: string;
+    direction: 'UP' | 'DOWN';
+    departureTime: string;
+    coachLabel?: string;
+    vehicleRegNo?: string;
+    totalDurationMinutes?: number;
+    delayMinutes?: number;
+    status?: RouteTimeStatus;
+    delayReason?: string;
+    stoppages?: Array<Partial<RouteStoppageTime>>;
+    isActive?: boolean;
+  }): Promise<{ success: boolean; schedule: RouteTimeSchedule }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/time-schedules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; schedule: RouteTimeSchedule }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TIME_SCHEDULE_UPDATED', companyId: result.schedule.companyId });
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async updateTimeSchedule(
+    id: string,
+    payload: {
+      routeId?: string;
+      routeName?: string;
+      direction?: 'UP' | 'DOWN';
+      departureTime?: string;
+      coachLabel?: string;
+      vehicleRegNo?: string;
+      totalDurationMinutes?: number;
+      delayMinutes?: number;
+      status?: RouteTimeStatus;
+      delayReason?: string;
+      stoppages?: Array<Partial<RouteStoppageTime>>;
+      isActive?: boolean;
+    }
+  ): Promise<{ success: boolean; schedule: RouteTimeSchedule }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/time-schedules/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; schedule: RouteTimeSchedule }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TIME_SCHEDULE_UPDATED', companyId: result.schedule.companyId });
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async deleteTimeSchedule(id: string): Promise<{ success: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/time-schedules/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{ success: boolean }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TIME_SCHEDULE_UPDATED', companyId: localStorage.getItem('zb_active_company_id') || undefined });
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async seedTimeSchedulesFromRoutes(): Promise<{
+    success: boolean;
+    createdCount: number;
+    schedules: RouteTimeSchedule[];
+  }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/time-schedules/seed-from-routes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({}),
+    });
+    const result = await handleResponse<{
+      success: boolean;
+      createdCount: number;
+      schedules: RouteTimeSchedule[];
+    }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TIME_SCHEDULE_UPDATED', companyId: localStorage.getItem('zb_active_company_id') || undefined });
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  // Counter Departure Now-Time Database
+  async getCounterDepartures(params?: {
+    date?: string;
+    vehicleRegNo?: string;
+    scheduleId?: string;
+    direction?: 'UP' | 'DOWN';
+  }): Promise<{
+    success: boolean;
+    logs: CounterDepartureLog[];
+    bookingStats?: Record<string, CounterBookingTimingStat>;
+  }> {
+    const qs = new URLSearchParams();
+    if (params?.date) qs.set('date', params.date);
+    if (params?.vehicleRegNo) qs.set('vehicleRegNo', params.vehicleRegNo);
+    if (params?.scheduleId) qs.set('scheduleId', params.scheduleId);
+    if (params?.direction) qs.set('direction', params.direction);
+    const qStr = qs.toString();
+    const res = await fetchWithAutoRehydrate(
+      qStr ? `${API_BASE}/counter-departures?${qStr}` : `${API_BASE}/counter-departures`,
+      { headers: { ...getAuthHeader() } }
+    );
+    return handleResponse<{
+      success: boolean;
+      logs: CounterDepartureLog[];
+      bookingStats?: Record<string, CounterBookingTimingStat>;
+    }>(res);
+  },
+
+  async recordCounterDeparture(payload: {
+    date?: string;
+    scheduleId: string;
+    counterId: string;
+    actualDepartureTime?: string;
+    status?: CounterDepartureStatus;
+    note?: string;
+    broadcastToChat?: boolean;
+  }): Promise<{ success: boolean; log: CounterDepartureLog; isUpdate: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/counter-departures`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; log: CounterDepartureLog; isUpdate: boolean }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  async deleteCounterDeparture(id: string): Promise<{ success: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/counter-departures/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{ success: boolean }>(res);
+    if (result.success) {
+      await api.syncVaultSnapshot({ force: true });
+    }
+    return result;
+  },
+
+  // Unified Real-Time Group Messaging
+  async getTeamMessages(
+    since?: string
+  ): Promise<{ success: boolean; messages: TeamMessage[]; onlineUsers: RealtimePresenceUser[] }> {
+    const qs = since ? `?since=${encodeURIComponent(since)}` : '';
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/team-messages${qs}`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{
+      success: boolean;
+      messages: TeamMessage[];
+      onlineUsers: RealtimePresenceUser[];
+    }>(res);
+  },
+
+  async uploadTeamChatFile(input: {
+    file?: File;
+    fileName?: string;
+    mimeType?: string;
+    base64Data?: string;
+    kind?: TeamMessageAttachmentKind;
+    chartDate?: string;
+  }): Promise<{ success: boolean; attachment: TeamMessageAttachment }> {
+    const MAX_BYTES = 5 * 1024 * 1024;
+    let fileName = input.fileName || input.file?.name || 'attachment';
+    let mimeType = (input.mimeType || input.file?.type || '').toLowerCase();
+    let dataBase64 = input.base64Data || '';
+
+    if (input.file) {
+      if (input.file.size <= 0) {
+        throw new Error('খালি ফাইল আপলোড করা যাবে না।');
+      }
+      if (input.file.size > MAX_BYTES) {
+        throw new Error('ফাইলের সাইজ সর্বোচ্চ ৫ MB এর মধ্যে হতে হবে।');
+      }
+      if (!mimeType) {
+        const lower = input.file.name.toLowerCase();
+        if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) mimeType = 'image/jpeg';
+        else if (lower.endsWith('.png')) mimeType = 'image/png';
+        else if (lower.endsWith('.pdf')) mimeType = 'application/pdf';
+      }
+      dataBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('ফাইল পড়া যায়নি।'));
+        reader.readAsDataURL(input.file!);
+      });
+    }
+
+    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(mimeType)) {
+      throw new Error('শুধুমাত্র JPG, PNG অথবা PDF ফাইল আপলোড করা যাবে।');
+    }
+    if (!dataBase64) {
+      throw new Error('ফাইলের ডাটা পাওয়া যায়নি।');
+    }
+
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/team-messages/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({
+        fileName,
+        mimeType,
+        dataBase64,
+        kind: input.kind,
+        chartDate: input.chartDate,
+      }),
+    });
+    return handleResponse<{ success: boolean; attachment: TeamMessageAttachment }>(res);
+  },
+
+  async sendTeamMessage(payload: {
+    id?: string;
+    text?: string;
+    priority?: TeamMessagePriority;
+    isPinned?: boolean;
+    routeId?: string;
+    routeName?: string;
+    tripTime?: string;
+    attachment?: TeamMessageAttachment;
+  }): Promise<{ success: boolean; message: TeamMessage }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/team-messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    const result = await handleResponse<{ success: boolean; message: TeamMessage }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TEAM_MESSAGE_UPDATED', companyId: result.message.companyId });
+    }
+    return result;
+  },
+
+  async pinTeamMessage(id: string, isPinned?: boolean): Promise<{ success: boolean; message: TeamMessage }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/team-messages/${id}/pin`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ isPinned }),
+    });
+    const result = await handleResponse<{ success: boolean; message: TeamMessage }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TEAM_MESSAGE_UPDATED', companyId: result.message.companyId });
+    }
+    return result;
+  },
+
+  async prunePreviousDateMessages(): Promise<{
+    success: boolean;
+    cutoffDate: string;
+    deletedCount: number;
+    remainingCount: number;
+  }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/team-messages/previous-dates`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{
+      success: boolean;
+      cutoffDate: string;
+      deletedCount: number;
+      remainingCount: number;
+    }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({
+        type: 'TEAM_MESSAGE_UPDATED',
+        companyId: localStorage.getItem('zb_active_company_id') || undefined,
+      });
+    }
+    return result;
+  },
+
+  async deleteTeamMessage(id: string): Promise<{ success: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/team-messages/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    const result = await handleResponse<{ success: boolean }>(res);
+    if (result.success) {
+      browserDb.broadcastSync({ type: 'TEAM_MESSAGE_UPDATED', companyId: localStorage.getItem('zb_active_company_id') || undefined });
     }
     return result;
   },

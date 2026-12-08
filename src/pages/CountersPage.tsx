@@ -4,6 +4,11 @@ import { api } from '../services/api.ts';
 import type { Counter } from '../types/index.ts';
 import { formatTaka, toBengaliDigits, formatBengaliDateTime } from '../utils/formatters.ts';
 import {
+  formatCounterSerial,
+  getCounterSerialNumber,
+  sortCountersBySerial,
+} from '../utils/counterSort.ts';
+import {
   Building2,
   Plus,
   Search,
@@ -17,7 +22,11 @@ import {
   RefreshCw,
   X,
   Trash2,
+  Lock,
+  Navigation,
+  Clock,
 } from 'lucide-react';
+import { CounterCoordinatePicker } from '../components/GoogleMapsCounterTools.tsx';
 
 export const CountersPage: React.FC = () => {
   const { isMasterAdmin, activeCompanyId, user } = useAuth();
@@ -39,9 +48,15 @@ export const CountersPage: React.FC = () => {
   const [tripDirection, setTripDirection] = useState<'UP' | 'DOWN'>('UP');
   const [directionFilter, setDirectionFilter] = useState<'ALL' | 'UP' | 'DOWN'>('ALL');
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
+  const [latStr, setLatStr] = useState<string>('');
+  const [lngStr, setLngStr] = useState<string>('');
+  const [serialNumberStr, setSerialNumberStr] = useState<string>('');
+  const [showMapPicker, setShowMapPicker] = useState<boolean>(false);
 
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<Counter | null>(null);
+  const [deletingCounter, setDeletingCounter] = useState<boolean>(false);
 
   // Popular distinct bus seat colors
   const presetColors = [
@@ -88,6 +103,14 @@ export const CountersPage: React.FC = () => {
     const available = presetColors.find((c) => !usedColors.has(c.toUpperCase())) || '#2563EB';
     setSeatColor(available);
     setStatus('active');
+    const numbered = counters
+      .map((c) => getCounterSerialNumber(c))
+      .filter((n): n is number => n !== null);
+    const nextSerial = numbered.length > 0 ? Math.max(...numbered) + 1 : 0;
+    setSerialNumberStr(String(nextSerial));
+    setLatStr('');
+    setLngStr('');
+    setShowMapPicker(false);
     setErrorMsg('');
     setIsModalOpen(true);
   };
@@ -106,6 +129,12 @@ export const CountersPage: React.FC = () => {
     setCounterType(c.counterType || 'road_booking');
     setTripDirection(c.tripDirection === 'DOWN' ? 'DOWN' : 'UP');
     setStatus(c.status || 'active');
+    const sn = getCounterSerialNumber(c);
+    setSerialNumberStr(sn !== null ? String(sn) : '');
+    const hasCoords = typeof c.lat === 'number' && typeof c.lng === 'number';
+    setLatStr(hasCoords ? String(c.lat) : '');
+    setLngStr(hasCoords ? String(c.lng) : '');
+    setShowMapPicker(hasCoords);
     setErrorMsg('');
     setIsModalOpen(true);
   };
@@ -120,6 +149,40 @@ export const CountersPage: React.FC = () => {
       ? Math.min(100, Math.max(0, Number(commissionPercent) || 0))
       : 0;
 
+    const cleanLat = latStr.trim();
+    const cleanLng = lngStr.trim();
+    let parsedLat: number | undefined;
+    let parsedLng: number | undefined;
+    let clearCoords = false;
+
+    if (cleanLat !== '' || cleanLng !== '') {
+      const latNum = Number(cleanLat);
+      const lngNum = Number(cleanLng);
+      if (
+        cleanLat === '' ||
+        cleanLng === '' ||
+        !Number.isFinite(latNum) ||
+        !Number.isFinite(lngNum) ||
+        latNum < -90 ||
+        latNum > 90 ||
+        lngNum < -180 ||
+        lngNum > 180
+      ) {
+        setErrorMsg('সঠিক Latitude (-90 থেকে 90) এবং Longitude (-180 থেকে 180) দিন অথবা দুটোই ফাঁকা রাখুন।');
+        return;
+      }
+      parsedLat = latNum;
+      parsedLng = lngNum;
+    } else if (editingCounter && typeof editingCounter.lat === 'number' && typeof editingCounter.lng === 'number') {
+      clearCoords = true;
+    }
+
+    const cleanSerial = serialNumberStr.trim();
+    const parsedSerial =
+      cleanSerial !== '' && !isNaN(Number(cleanSerial))
+        ? Math.max(0, Math.floor(Number(cleanSerial)))
+        : undefined;
+
     try {
       if (editingCounter) {
         await api.updateCounter(editingCounter.id, {
@@ -133,6 +196,9 @@ export const CountersPage: React.FC = () => {
           counterType,
           tripDirection,
           status,
+          serialNumber: parsedSerial !== undefined ? parsedSerial : (null as any),
+          ...(parsedLat !== undefined && parsedLng !== undefined ? { lat: parsedLat, lng: parsedLng } : {}),
+          ...(clearCoords ? { clearCoords: true } : {}),
         });
         setSuccessMsg(`কাউন্টার "${name}" এর তথ্য সফলভাবে আপডেট হয়েছে!`);
       } else {
@@ -147,6 +213,8 @@ export const CountersPage: React.FC = () => {
           counterType,
           tripDirection,
           companyId: activeCompanyId || user?.companyId,
+          ...(parsedSerial !== undefined ? { serialNumber: parsedSerial } : {}),
+          ...(parsedLat !== undefined && parsedLng !== undefined ? { lat: parsedLat, lng: parsedLng } : {}),
         });
         setSuccessMsg(`নতুন কাউন্টার "${name}" সফলভাবে যুক্ত হয়েছে!`);
       }
@@ -157,46 +225,61 @@ export const CountersPage: React.FC = () => {
     }
   };
 
-  const handleDeleteCounter = async (cnt: Counter) => {
-    if (!window.confirm(`আপনি কি নিশ্চিত যে "${cnt.name}" (${cnt.code}) কাউন্টারটি মুছে ফেলতে চান?`)) {
+  const handleDeleteCounter = (cnt: Counter) => {
+    if (cnt.isSystemFixed) {
+      setErrorMsg('স্থায়ী রোড বুকিং কাউন্টার মুছে ফেলা যাবে না।');
       return;
     }
     setErrorMsg('');
     setSuccessMsg('');
+    setConfirmDeleteTarget(cnt);
+  };
+
+  const confirmDeleteCounterAction = async () => {
+    if (!confirmDeleteTarget) return;
+    setDeletingCounter(true);
+    setErrorMsg('');
+    setSuccessMsg('');
     try {
-      await api.deleteCounter(cnt.id);
-      setSuccessMsg(`কাউন্টার "${cnt.name}" সফলভাবে মুছে ফেলা হয়েছে!`);
+      await api.deleteCounter(confirmDeleteTarget.id);
+      setSuccessMsg(`কাউন্টার "${confirmDeleteTarget.name}" সফলভাবে মুছে ফেলা হয়েছে!`);
+      setConfirmDeleteTarget(null);
       await fetchCounters();
     } catch (err: any) {
       setErrorMsg(err.message || 'কাউন্টার মুছে ফেলা ব্যর্থ হয়েছে।');
+    } finally {
+      setDeletingCounter(false);
     }
   };
 
-  const filteredCounters = counters.filter((c) => {
-    if (directionFilter === 'UP' && c.tripDirection !== 'UP') return false;
-    if (directionFilter === 'DOWN' && c.tripDirection !== 'DOWN') return false;
-    if (!searchTerm.trim()) return true;
-    const term = searchTerm.toLowerCase();
-    return (
-      c.name.toLowerCase().includes(term) ||
-      c.code.toLowerCase().includes(term) ||
-      c.address.toLowerCase().includes(term) ||
-      c.phone.includes(term)
-    );
-  });
+  const filteredCounters = sortCountersBySerial(
+    counters.filter((c) => {
+      if (directionFilter === 'UP' && c.tripDirection !== 'UP') return false;
+      if (directionFilter === 'DOWN' && c.tripDirection !== 'DOWN') return false;
+      if (!searchTerm.trim()) return true;
+      const term = searchTerm.toLowerCase();
+      return (
+        c.name.toLowerCase().includes(term) ||
+        c.code.toLowerCase().includes(term) ||
+        c.address.toLowerCase().includes(term) ||
+        c.phone.includes(term) ||
+        formatCounterSerial(c, false).includes(term)
+      );
+    })
+  );
 
   return (
     <div className="space-y-3">
       {/* Compact Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
+        <div className="vms-seatplan-route-header px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Building2 className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            <Building2 className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
+              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
                 কাউন্টার ব্যবস্থাপনা ও আপ/ডাউন ট্রিপ নির্ধারণ
               </h2>
-              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
+              <p className="hidden sm:block text-[10px] text-slate-600 dark:text-slate-300 leading-tight truncate">
                 আপ বা ডাউন ট্রিপ ক্যাটাগরি এবং স্বতন্ত্র সিট কালার প্যালেট পরিচালনা
               </p>
             </div>
@@ -206,7 +289,7 @@ export const CountersPage: React.FC = () => {
             <button
               type="button"
               onClick={fetchCounters}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 vms-bevel-btn rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -216,7 +299,7 @@ export const CountersPage: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
+                className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>নতুন কাউন্টার</span>
@@ -231,6 +314,12 @@ export const CountersPage: React.FC = () => {
         <div className="p-2.5 bg-[#eff6ff] text-[#1e3a8a] rounded-xl text-xs font-semibold border border-[#bfdbfe] flex items-center gap-2">
           <CheckCircle className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
           <span>{successMsg}</span>
+        </div>
+      )}
+      {errorMsg && !isModalOpen && (
+        <div className="p-2.5 bg-red-50 text-red-700 rounded-xl text-xs font-semibold border border-red-200 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
@@ -291,33 +380,36 @@ export const CountersPage: React.FC = () => {
           filteredCounters.map((cnt) => (
             <div
               key={cnt.id}
-              className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
+              className="vms-seatplan-route-card rounded-xl overflow-hidden flex flex-col justify-between"
             >
               <div>
-                {/* Top Strip with Counter Seat Color Swatch */}
-                <div
-                  className={`${
-                    cnt.tripDirection === 'UP'
-                      ? 'bg-[#1d4ed8]'
-                      : cnt.tripDirection === 'DOWN'
-                      ? 'bg-[#1e3a8a]'
-                      : 'bg-[#1e40af]'
-                  } px-3 py-1.5 text-white flex items-center justify-between gap-2`}
-                >
+                {/* Top Strip with Counter Seat Color Swatch (Seat-Plan Matched) */}
+                <div className="vms-seatplan-route-header px-3 py-1.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className="w-4 h-4 rounded border border-white/80 shrink-0 shadow-2xs"
                       style={{ backgroundColor: cnt.seatColor }}
                     />
-                    <h3 className="font-bold text-xs truncate">{cnt.name}</h3>
+                    {getCounterSerialNumber(cnt) !== null && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded bg-[#eff6ff] dark:bg-[#0f1f3d] border border-[#bfdbfe] dark:border-[#496dad] text-[10px] font-mono font-extrabold text-[#1d4ed8] dark:text-[#5ceeff] inline-flex items-center justify-center shrink-0">
+                        {formatCounterSerial(cnt, false)}
+                      </span>
+                    )}
+                    <h3 className="font-bold text-xs truncate text-slate-900 dark:text-white">{cnt.name}</h3>
+                    {cnt.isSystemFixed && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[9px] font-extrabold text-[#15803d] dark:text-[#22ff66] shrink-0">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>স্থায়ী</span>
+                      </span>
+                    )}
                   </div>
-                  <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-[10px] font-mono font-bold shrink-0">
+                  <span className="px-1.5 py-0.5 rounded bg-white/75 dark:bg-[#0f1f3d] border border-[#b6c5d8] dark:border-[#496dad] text-[10px] font-mono font-bold text-slate-900 dark:text-[#ccf8ff] shrink-0">
                     {cnt.code}
                   </span>
                 </div>
 
                 {/* Excel Sheet Rows */}
-                <div className="divide-y divide-slate-200 text-[11px]">
+                <div className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] text-[11px]">
                   <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[#f1f5f9]">
                     <span className="font-bold text-slate-700">
                       {cnt.tripDirection === 'UP'
@@ -372,30 +464,64 @@ export const CountersPage: React.FC = () => {
                       কমিশন: {toBengaliDigits(cnt.commissionPercent || 0)}%
                     </span>
                   </div>
+
+                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-white text-[10.5px]">
+                    {typeof cnt.lat === 'number' && typeof cnt.lng === 'number' ? (
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700">
+                        <Navigation className="w-3 h-3 shrink-0" />
+                        <span>
+                          GPS: {cnt.lat.toFixed(4)}, {cnt.lng.toFixed(4)}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 font-semibold text-slate-400">
+                        <Navigation className="w-3 h-3 shrink-0" />
+                        <span>GPS সেট করা হয়নি</span>
+                      </span>
+                    )}
+                    {typeof cnt.estimatedMinutesFromOrigin === 'number' && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1d4ed8] font-mono font-extrabold">
+                        <Clock className="w-2.5 h-2.5" />
+                        +{toBengaliDigits(cnt.estimatedMinutesFromOrigin)} মি.
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               {/* Actions */}
               {isMasterAdmin && (
-                <div className="px-3 py-1.5 border-t border-slate-200 bg-[#f8fafc] flex items-center justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(cnt)}
-                    className="px-2 py-1 text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                    title="সম্পাদনা"
-                  >
-                    <Edit className="w-3 h-3" />
-                    <span>এডিট</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCounter(cnt)}
-                    className="px-2 py-1 text-red-600 bg-white hover:bg-red-50 border border-slate-200 rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                    title="মুছে ফেলুন"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>ডিলিট</span>
-                  </button>
+                <div className="px-3 py-1.5 border-t border-[#b6c5d8] dark:border-[#4163a1] bg-[#f8fafc] flex items-center justify-between gap-1.5">
+                  {cnt.isSystemFixed ? (
+                    <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
+                      <Lock className="w-3 h-3 text-[#15803d]" />
+                      <span>সিস্টেম স্থায়ী কাউন্টার</span>
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(cnt)}
+                      className="px-2 py-1 text-[#0284c7] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#b6c5d8] rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="সম্পাদনা"
+                    >
+                      <Edit className="w-3 h-3" />
+                      <span>এডিট</span>
+                    </button>
+                    {!cnt.isSystemFixed && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCounter(cnt)}
+                        className="px-2 py-1 text-red-600 bg-white hover:bg-red-50 border border-slate-200 rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        title="মুছে ফেলুন"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>ডিলিট</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -406,15 +532,15 @@ export const CountersPage: React.FC = () => {
       {/* Add / Edit Counter Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-white">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header flex items-center justify-between gap-2">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 {editingCounter ? 'কাউন্টার সম্পাদনা' : 'নতুন কাউন্টার তৈরি'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -429,6 +555,15 @@ export const CountersPage: React.FC = () => {
                   </div>
                 )}
 
+                {editingCounter?.isSystemFixed && (
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-[#15803d] flex items-center gap-2">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      এটি সিস্টেমের স্থায়ী রোড বুকিং কাউন্টার। এর নাম, ধরন, ট্রিপ দিক ও সক্রিয় অবস্থা লক করা আছে; তবে রঙ, ভাড়া ও কমিশন পরিবর্তন করা যাবে।
+                    </span>
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1.5">
                     কাউন্টারের ধরণ (Counter Category) *
@@ -436,8 +571,11 @@ export const CountersPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setCounterType('master_booking')}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`p-3 rounded-xl border text-left transition-all ${
+                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         counterType === 'master_booking'
                           ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -454,8 +592,11 @@ export const CountersPage: React.FC = () => {
 
                     <button
                       type="button"
+                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setCounterType('road_booking')}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      className={`p-3 rounded-xl border text-left transition-all ${
+                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         counterType === 'road_booking'
                           ? 'bg-[#eff6ff] border-[#1e3a8a] text-slate-900 ring-2 ring-[#1e3a8a]/20'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -466,7 +607,7 @@ export const CountersPage: React.FC = () => {
                         <span>রোড বুকিং কাউন্টার</span>
                       </div>
                       <div className="text-[11px] text-slate-600 mt-1 leading-snug">
-                        সাধারণ কাউন্টার; শুধুমাত্র যাত্রী ও সিট বুকিং এবং টিকিট প্রিন্ট।
+                        সুপারভাইজার / পথিমধ্যে যাত্রী ও রোড বুকিং।
                       </div>
                     </button>
                   </div>
@@ -480,8 +621,11 @@ export const CountersPage: React.FC = () => {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
+                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setTripDirection('UP')}
-                      className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                      className={`p-2.5 rounded-xl border text-center transition-all ${
+                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         tripDirection === 'UP'
                           ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20 font-bold'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -492,8 +636,11 @@ export const CountersPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setTripDirection('DOWN')}
-                      className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
+                      className={`p-2.5 rounded-xl border text-center transition-all ${
+                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                      } ${
                         tripDirection === 'DOWN'
                           ? 'bg-[#eff6ff] border-[#1e3a8a] text-slate-900 ring-2 ring-[#1e3a8a]/20 font-bold'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -515,25 +662,42 @@ export const CountersPage: React.FC = () => {
                   <input
                     type="text"
                     value={name ?? ''}
+                    disabled={Boolean(editingCounter?.isSystemFixed)}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="যেমন: মাদারীপুর নতুন বাস টার্মিনাল কাউন্টার"
-                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-65 disabled:cursor-not-allowed"
                     required
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    ইউনিক কাউন্টার কোড *
-                  </label>
-                  <input
-                    type="text"
-                    value={code ?? ''}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    placeholder="যেমন: MDP-01, SYD-01"
-                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold uppercase outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
-                    required
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      কাউন্টার সিরিয়াল নং (0, 1, 2... 10)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={serialNumberStr ?? ''}
+                      onChange={(e) => setSerialNumberStr(e.target.value)}
+                      placeholder="0, 1, 2, 3 ... 10"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      ইউনিক কাউন্টার কোড *
+                    </label>
+                    <input
+                      type="text"
+                      value={code ?? ''}
+                      onChange={(e) => setCode(e.target.value.toUpperCase())}
+                      placeholder="যেমন: CPM0, CPM1, CPM2"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold uppercase outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      required
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -638,13 +802,46 @@ export const CountersPage: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Google Maps Counter GPS Picker */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-800">
+                      গুগোল ম্যাপস অবস্থান ও রুট ETA (ঐচ্ছিক)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMapPicker((v) => !v)}
+                      className="px-2.5 py-1 rounded-lg bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Navigation className="w-3 h-3" />
+                      <span>{showMapPicker ? 'ম্যাপ লুকান' : 'ম্যাপে অবস্থান পিন করুন'}</span>
+                    </button>
+                  </div>
+                  {showMapPicker && (
+                    <CounterCoordinatePicker
+                      latStr={latStr}
+                      lngStr={lngStr}
+                      counterName={name}
+                      onChangeCoords={(nextLat, nextLng) => {
+                        setLatStr(nextLat);
+                        setLngStr(nextLng);
+                      }}
+                      onClearCoords={() => {
+                        setLatStr('');
+                        setLngStr('');
+                      }}
+                    />
+                  )}
+                </div>
+
                 {editingCounter && (
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">স্ট্যাটাস</label>
                     <select
                       value={status ?? 'active'}
+                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onChange={(e) => setStatus(e.target.value as any)}
-                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 disabled:opacity-65 disabled:cursor-not-allowed"
                     >
                       <option value="active">সক্রিয় (Active)</option>
                       <option value="inactive">নিষ্ক্রিয় (Inactive)</option>
@@ -657,18 +854,66 @@ export const CountersPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2.5 min-h-[44px] bg-white hover:bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-[#1e3a8a] font-bold cursor-pointer"
+                  className="px-4 py-2.5 min-h-[44px] bg-white hover:bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-800 font-bold cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 min-h-[44px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-md cursor-pointer"
+                  className="px-5 py-2.5 min-h-[44px] vms-seatplan-btn rounded-xl text-xs font-bold cursor-pointer"
                 >
                   সংরক্ষণ করুন
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Delete Confirmation Modal */}
+      {confirmDeleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-white w-full sm:max-w-sm rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[#b6c5d8] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-[#dc2626]" />
+                <h3 className="font-bold text-sm text-slate-900">কাউন্টার মুছে ফেলার নিশ্চিতকরণ</h3>
+              </div>
+              <button
+                type="button"
+                disabled={deletingCounter}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="p-1 text-slate-600 hover:bg-black/5 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 text-xs text-slate-800 leading-relaxed">
+              আপনি কি নিশ্চিত যে <strong>"{confirmDeleteTarget.name}"</strong> ({confirmDeleteTarget.code}) কাউন্টারটি স্থায়ীভাবে মুছে ফেলতে চান?
+            </div>
+            <div className="px-4 py-3 bg-[#f8fafc] border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingCounter}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={deletingCounter}
+                onClick={confirmDeleteCounterAction}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingCounter ? 'মুছে ফেলা হচ্ছে...' : 'মুছে ফেলুন'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

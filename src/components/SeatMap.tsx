@@ -181,22 +181,16 @@ export const SeatMap: React.FC<SeatMapProps> = ({
             </div>
           )}
 
-          {/* Right: Driver Indicator (Beveled Cabin) */}
-          <div
-            className="flex flex-col items-center justify-center w-20 sm:w-26 h-[36px] sm:h-[52px] bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] text-white rounded-lg sm:rounded-xl border border-[#3b82f6]/60 shrink-0"
-            style={{
-              boxShadow:
-                'inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 0 rgba(15,23,42,0.3), 0 3px 8px rgba(2,6,23,0.28)',
-            }}
-          >
-            <div className="flex items-center gap-1 text-[11px] sm:text-sm font-bold">
+          {/* Right: Driver Indicator (Seat-Plan Beveled Cabin) */}
+          <div className="flex flex-col items-center justify-center w-20 sm:w-26 h-[36px] sm:h-[52px] vms-seatplan-block no-dark-surface text-slate-900 dark:text-white rounded-lg sm:rounded-xl border border-[#b6c5d8] dark:border-[#496dad] shrink-0">
+            <div className="flex items-center gap-1 text-[11px] sm:text-sm font-extrabold">
               <span>চালক</span>
-              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#93c5fd] dark:text-[#00f0ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-700 dark:text-[#00f0ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 3v18M3 12h18" />
               </svg>
             </div>
-            <span className="text-[8px] sm:text-[9.5px] text-[#dbeafe]">Driver Cabin</span>
+            <span className="text-[8px] sm:text-[9.5px] font-semibold text-slate-600 dark:text-slate-300">Driver Cabin</span>
           </div>
         </div>
 

@@ -495,28 +495,28 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150 print:hidden">
       <div className="bg-white w-full max-w-5xl rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[94dvh] overflow-hidden">
-        {/* Sticky Cobalt Modal Header */}
-        <div className="shrink-0 bg-[#1d4ed8] px-4 py-3 text-white flex items-center justify-between gap-3">
+        {/* Sticky Seat-Plan Modal Header */}
+        <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <Award className="w-4 h-4 text-[#bfdbfe]" />
+            <div className="w-8 h-8 rounded-lg vms-seatplan-block flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 text-emerald-700 dark:text-[#22ff66]" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm sm:text-base font-black truncate">
+                <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
                   ১০০% পূর্ণাঙ্গ ট্রিপ ও খরচ লেজার — {target.vehicleRegNo}
                 </h3>
                 <span
                   className={`px-2 py-0.5 rounded text-[11px] font-black tabular-nums ${
                     completeness.isComplete
                       ? 'bg-[#16a34a] text-white'
-                      : 'bg-white text-[#1e3a8a]'
+                      : 'vms-seatplan-block text-slate-900 dark:text-[#5ceeff]'
                   }`}
                 >
                   {toBengaliDigits(completeness.percent)}% সম্পন্ন
                 </span>
               </div>
-              <p className="text-[11px] text-[#dbeafe] truncate">
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                 তারিখ: {formatBengaliDate(target.operationalDate)} • রুট: {target.routeMerged || upTrip?.routeName || '-'}
                 {target.isNightHold ? ' • নাইট হোল্ড' : ''}
               </p>
@@ -526,7 +526,7 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
+            className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
             title="বন্ধ করুন"
           >
             <X className="w-5 h-5" />
@@ -569,7 +569,7 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
               <div className="w-full sm:w-48 h-2 bg-slate-200 rounded-full overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
-                    completeness.isComplete ? 'bg-[#16a34a]' : 'bg-[#1d4ed8]'
+                    completeness.isComplete ? 'bg-[#16a34a]' : 'bg-amber-500 dark:bg-[#00e5ff]'
                   }`}
                   style={{ width: `${completeness.percent}%` }}
                 />
@@ -644,27 +644,27 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
           </div>
 
           {/* 3. Trip Expense Entry / Ledger Form (Editable Built-in Categories & UP/DOWN Split) */}
-          <form onSubmit={handleSaveExpense} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-3.5 py-2 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-[#bfdbfe]" />
-                <span className="text-xs font-bold">
+          <form onSubmit={handleSaveExpense} className="vms-seatplan-route-card rounded-xl overflow-hidden">
+            <div className="px-3.5 py-2 vms-seatplan-route-header">
+              <div className="flex items-center gap-2 min-w-0">
+                <Receipt className="w-4 h-4 text-[#0284c7] dark:text-[#5ceeff] shrink-0" />
+                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                   ট্রিপ খরচ এন্ট্রি (আপ ট্রিপ ও ডাউন ট্রিপ দুই পার্ট)
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {canEditExpenses && (
                   <button
                     type="button"
                     onClick={() => setShowCatManager(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/30 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 vms-seatplan-btn rounded-lg text-[11px] font-bold cursor-pointer"
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#bfdbfe]" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#5ceeff]" />
                     <span>বিল্ট-ইন খাত এডিট</span>
                   </button>
                 )}
                 {savedExpense?.updatedBy && (
-                  <span className="text-[10px] text-[#dbeafe]">
+                  <span className="hidden sm:inline text-[10px] text-slate-600 dark:text-slate-300">
                     সর্বশেষ: {savedExpense.updatedBy}
                   </span>
                 )}
@@ -881,18 +881,18 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
                         type="button"
                         disabled={reconciling || loading}
                         onClick={handleQuickReconcile}
-                        className="min-h-[38px] px-3.5 py-1.5 bg-[#1e3a8a] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="min-h-[38px] px-3.5 py-1.5 vms-seatplan-btn text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <ShieldCheck className="w-4 h-4 text-[#bfdbfe]" />
+                        <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-[#22ff66]" />
                         <span>{reconciling ? 'অনুমোদন হচ্ছে...' : 'হিসাব অনুমোদন করুন'}</span>
                       </button>
                     )}
                     <button
                       type="submit"
                       disabled={saving}
-                      className="min-h-[38px] px-4 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                      className="min-h-[38px] px-4 py-1.5 vms-seatplan-btn text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      <Save className="w-4 h-4" />
+                      <Save className="w-4 h-4 text-emerald-700 dark:text-[#22ff66]" />
                       <span>{saving ? 'সংরক্ষণ হচ্ছে...' : 'খরচ সংরক্ষণ করুন'}</span>
                     </button>
                   </div>
@@ -913,7 +913,7 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
               <button
                 type="button"
                 onClick={fetchCompleteDetail}
-                className="px-3 py-1.5 bg-[#1d4ed8] text-white text-xs font-bold rounded-lg cursor-pointer"
+                className="px-3 py-1.5 vms-seatplan-btn text-xs font-bold rounded-lg cursor-pointer"
               >
                 পুনরায় চেষ্টা করুন
               </button>
@@ -1186,17 +1186,17 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
             <button
               type="button"
               onClick={handleDownloadPDF}
-              className="min-h-[40px] px-3.5 py-1.5 bg-[#1e3a8a] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-3.5 py-1.5 vms-seatplan-btn text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-4 h-4 text-[#bfdbfe]" />
+              <Download className="w-4 h-4 text-rose-600 dark:text-[#ff4d6d]" />
               <span>ট্রিপ শিট PDF</span>
             </button>
             <button
               type="button"
               onClick={handlePrintSheet}
-              className="min-h-[40px] px-3.5 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-3.5 py-1.5 vms-seatplan-btn text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-4 h-4 text-[#0284c7] dark:text-[#5ceeff]" />
               <span>প্রিন্ট</span>
             </button>
             <button

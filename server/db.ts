@@ -34,7 +34,17 @@ import type {
   AdminNoteCategory,
   AdminTodo,
   AdminTodoPriority,
+  RouteTimeSchedule,
+  RouteStoppageTime,
+  RouteTimeStatus,
+  TeamMessage,
+  TeamMessagePriority,
+  TeamMessageAttachment,
+  CounterGeoPoint,
+  CounterDepartureLog,
+  CounterDepartureStatus,
 } from '../src/types/index.ts';
+import { getDhakaDateKeyFromIso } from '../src/utils/departureTiming.ts';
 import {
   DEFAULT_TRIP_EXPENSE_CATEGORIES,
   normalizeTripExpenseCategories,
@@ -58,6 +68,7 @@ export { generateValidSeatList };
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+export const DEV_NOTES_SCOPE = '__system_developer__';
 
 export type StoredUser = User & {
   uid?: string;
@@ -94,6 +105,10 @@ export interface DatabaseSchema {
   tripExpenses?: Record<string, TripExpenseRecord[]>;
   adminNotes?: Record<string, AdminNote[]>;
   adminTodos?: Record<string, AdminTodo[]>;
+  routeTimeSchedules?: Record<string, RouteTimeSchedule[]>;
+  teamMessages?: Record<string, TeamMessage[]>;
+  counterGeoMeta?: Record<string, Record<string, CounterGeoPoint>>;
+  counterDepartureLogs?: Record<string, CounterDepartureLog[]>;
 }
 
 export function hashPin(pin: string, salt: string): string {
@@ -152,7 +167,9 @@ export function normalizeUserRole(role?: string, companyId?: string, loginId?: s
     role === 'advisor' ||
     role === 'booking_point' ||
     role === 'fuel_manager' ||
-    role === 'checker'
+    role === 'checker' ||
+    role === 'supervisor' ||
+    role === 'driver'
   ) {
     return role;
   }
@@ -403,6 +420,10 @@ class Database {
           if (!parsed.tripExpenses) parsed.tripExpenses = {};
           if (!parsed.adminNotes) parsed.adminNotes = {};
           if (!parsed.adminTodos) parsed.adminTodos = {};
+          if (!parsed.routeTimeSchedules) parsed.routeTimeSchedules = {};
+          if (!parsed.teamMessages) parsed.teamMessages = {};
+          if (!parsed.counterGeoMeta) parsed.counterGeoMeta = {};
+          if (!parsed.counterDepartureLogs) parsed.counterDepartureLogs = {};
 
           // Normalize legacy roles (super_admin -> system_developer, company_admin/master_admin -> manager_1, moderator -> manager_2)
           parsed.users.forEach((u: any) => {
@@ -508,18 +529,49 @@ class Database {
           }
           if (parsed.adminNotes) {
             for (const cmpKey of Object.keys(parsed.adminNotes)) {
-              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+              if (cmpKey !== DEV_NOTES_SCOPE && (!validIds.has(cmpKey) || deletedIds.has(cmpKey))) {
                 delete parsed.adminNotes[cmpKey];
               }
             }
           }
           if (parsed.adminTodos) {
             for (const cmpKey of Object.keys(parsed.adminTodos)) {
-              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+              if (cmpKey !== DEV_NOTES_SCOPE && (!validIds.has(cmpKey) || deletedIds.has(cmpKey))) {
                 delete parsed.adminTodos[cmpKey];
               }
             }
           }
+          if (parsed.routeTimeSchedules) {
+            for (const cmpKey of Object.keys(parsed.routeTimeSchedules)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.routeTimeSchedules[cmpKey];
+              }
+            }
+          }
+          if (parsed.teamMessages) {
+            for (const cmpKey of Object.keys(parsed.teamMessages)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.teamMessages[cmpKey];
+              }
+            }
+          }
+          if (parsed.counterGeoMeta) {
+            for (const cmpKey of Object.keys(parsed.counterGeoMeta)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.counterGeoMeta[cmpKey];
+              }
+            }
+          }
+          if (parsed.counterDepartureLogs) {
+            for (const cmpKey of Object.keys(parsed.counterDepartureLogs)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.counterDepartureLogs[cmpKey];
+              }
+            }
+          }
+
+          this.ensureFixedRoadCountersInData(parsed);
+          this.hydrateCounterGeoInData(parsed);
 
           return parsed;
         }
@@ -661,6 +713,10 @@ class Database {
     if (!parsed.tripExpenses) parsed.tripExpenses = {};
     if (!parsed.adminNotes) parsed.adminNotes = {};
     if (!parsed.adminTodos) parsed.adminTodos = {};
+    if (!parsed.routeTimeSchedules) parsed.routeTimeSchedules = {};
+    if (!parsed.teamMessages) parsed.teamMessages = {};
+    if (!parsed.counterGeoMeta) parsed.counterGeoMeta = {};
+    if (!parsed.counterDepartureLogs) parsed.counterDepartureLogs = {};
 
     parsed.users = (parsed.users || []).map((u: any) => ({
       ...u,
@@ -695,7 +751,124 @@ class Database {
       };
     });
 
+    this.ensureFixedRoadCountersInData(parsed);
+    this.hydrateCounterGeoInData(parsed);
+
     return parsed as DatabaseSchema;
+  }
+
+  private hydrateCounterGeoInData(targetData: Partial<DatabaseSchema>): void {
+    if (!targetData || !Array.isArray(targetData.counters)) return;
+    const geoMap = targetData.counterGeoMeta || {};
+    for (const c of targetData.counters) {
+      if (!c.companyId) continue;
+      const meta = geoMap[c.companyId]?.[c.id];
+      if (!meta) continue;
+      if (typeof meta.lat === 'number' && typeof meta.lng === 'number') {
+        c.lat = meta.lat;
+        c.lng = meta.lng;
+      }
+      if (typeof meta.estimatedMinutesFromOrigin === 'number') {
+        c.estimatedMinutesFromOrigin = meta.estimatedMinutesFromOrigin;
+      }
+      if (typeof meta.estimatedDistanceKm === 'number') {
+        c.estimatedDistanceKm = meta.estimatedDistanceKm;
+      }
+    }
+  }
+
+  private ensureFixedRoadCountersInData(targetData: Partial<DatabaseSchema>, companyIdFilter?: string): boolean {
+    if (!targetData) return false;
+    if (!Array.isArray(targetData.counters)) targetData.counters = [];
+    const companies = (targetData.companies || []).filter(
+      (c) => !companyIdFilter || c.id === companyIdFilter
+    );
+    let changed = false;
+    const roadDefs: Array<{
+      direction: 'UP' | 'DOWN';
+      name: string;
+      preferredCode: string;
+      preferredColor: string;
+    }> = [
+      { direction: 'UP', name: 'রোড বুকিং আপ', preferredCode: 'ROADUP', preferredColor: '#0EA5E9' },
+      { direction: 'DOWN', name: 'রোড বুকিং ডাউন', preferredCode: 'ROADDN', preferredColor: '#10B981' },
+    ];
+    const fallbackPalette = ['#0EA5E9', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#F97316', '#6366F1'];
+
+    for (const comp of companies) {
+      const companyCounters = targetData.counters.filter((c) => c.companyId === comp.id);
+      for (const def of roadDefs) {
+        const existing =
+          companyCounters.find((c) => c.isSystemFixed && c.tripDirection === def.direction) ||
+          companyCounters.find(
+            (c) =>
+              c.counterType === 'road_booking' &&
+              c.tripDirection === def.direction &&
+              (c.name.trim() === def.name || c.code.toUpperCase() === def.preferredCode)
+          );
+        if (existing) {
+          if (
+            !existing.isSystemFixed ||
+            existing.name !== def.name ||
+            existing.counterType !== 'road_booking' ||
+            existing.tripDirection !== def.direction ||
+            existing.status !== 'active'
+          ) {
+            existing.isSystemFixed = true;
+            existing.name = def.name;
+            existing.counterType = 'road_booking';
+            existing.tripDirection = def.direction;
+            existing.status = 'active';
+            changed = true;
+          }
+          continue;
+        }
+
+        const usedCodes = new Set(companyCounters.map((c) => c.code.toUpperCase()));
+        let code = def.preferredCode;
+        let idx = 2;
+        while (usedCodes.has(code)) {
+          code = `${def.preferredCode}${idx++}`;
+        }
+
+        const usedColors = new Set(
+          companyCounters.filter((c) => c.status === 'active').map((c) => c.seatColor.toUpperCase())
+        );
+        const chosenColor =
+          (!usedColors.has(def.preferredColor) && def.preferredColor) ||
+          fallbackPalette.find((col) => !usedColors.has(col.toUpperCase())) ||
+          def.preferredColor;
+
+        const created: Counter = {
+          id: `cnt-road-${def.direction.toLowerCase()}-${comp.id}`,
+          companyId: comp.id,
+          name: def.name,
+          code,
+          counterType: 'road_booking',
+          tripDirection: def.direction,
+          address: 'পথিমধ্যে রোড বুকিং কাউন্টার',
+          phone: '',
+          seatColor: chosenColor,
+          passengerFare: 0,
+          commissionPercent: 0,
+          status: 'active',
+          isSystemFixed: true,
+          createdAt: new Date().toISOString(),
+        };
+        targetData.counters.push(created);
+        companyCounters.push(created);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  public ensureFixedRoadCounters(companyId?: string, shouldSave: boolean = true): boolean {
+    const changed = this.ensureFixedRoadCountersInData(this.data, companyId);
+    if (changed && shouldSave) {
+      this.save();
+    }
+    return changed;
   }
 
   // Companies
@@ -776,6 +949,7 @@ class Database {
       createdAt: new Date().toISOString(),
     });
 
+    this.ensureFixedRoadCounters(newCompany.id, false);
     this.save();
     return newCompany;
   }
@@ -983,7 +1157,7 @@ class Database {
     }
     if (this.data.adminNotes) {
       for (const cmpKey of Object.keys(this.data.adminNotes)) {
-        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+        if (cmpKey !== DEV_NOTES_SCOPE && (!validIds.has(cmpKey) || deletedSet.has(cmpKey))) {
           delete this.data.adminNotes[cmpKey];
           removedCount++;
         }
@@ -991,8 +1165,40 @@ class Database {
     }
     if (this.data.adminTodos) {
       for (const cmpKey of Object.keys(this.data.adminTodos)) {
-        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+        if (cmpKey !== DEV_NOTES_SCOPE && (!validIds.has(cmpKey) || deletedSet.has(cmpKey))) {
           delete this.data.adminTodos[cmpKey];
+          removedCount++;
+        }
+      }
+    }
+    if (this.data.routeTimeSchedules) {
+      for (const cmpKey of Object.keys(this.data.routeTimeSchedules)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.routeTimeSchedules[cmpKey];
+          removedCount++;
+        }
+      }
+    }
+    if (this.data.teamMessages) {
+      for (const cmpKey of Object.keys(this.data.teamMessages)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.teamMessages[cmpKey];
+          removedCount++;
+        }
+      }
+    }
+    if (this.data.counterGeoMeta) {
+      for (const cmpKey of Object.keys(this.data.counterGeoMeta)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.counterGeoMeta[cmpKey];
+          removedCount++;
+        }
+      }
+    }
+    if (this.data.counterDepartureLogs) {
+      for (const cmpKey of Object.keys(this.data.counterDepartureLogs)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.counterDepartureLogs[cmpKey];
           removedCount++;
         }
       }
@@ -1119,6 +1325,28 @@ class Database {
       delete this.data.adminTodos[id];
       removedCount++;
     }
+    if (this.data.routeTimeSchedules && this.data.routeTimeSchedules[id]) {
+      delete this.data.routeTimeSchedules[id];
+      removedCount++;
+    }
+    if (this.data.teamMessages && this.data.teamMessages[id]) {
+      delete this.data.teamMessages[id];
+      removedCount++;
+    }
+    if (this.data.counterGeoMeta && this.data.counterGeoMeta[id]) {
+      delete this.data.counterGeoMeta[id];
+      removedCount++;
+    }
+    if (this.data.counterDepartureLogs && this.data.counterDepartureLogs[id]) {
+      delete this.data.counterDepartureLogs[id];
+      removedCount++;
+    }
+    try {
+      const uploadDir = path.join(DATA_DIR, 'chat-uploads', path.basename(id));
+      if (fs.existsSync(uploadDir)) {
+        fs.rmSync(uploadDir, { recursive: true, force: true });
+      }
+    } catch {}
 
     if (
       this.data.companies.length === 0 ||
@@ -1657,7 +1885,13 @@ class Database {
     const index = this.data.counters.findIndex((c) => c.id === id);
     if (index === -1) throw new Error('কাউন্টার খুঁজে পাওয়া যায়নি!');
     const counter = this.data.counters[index];
+    if (counter.isSystemFixed) {
+      throw new Error('রোড বুকিং আপ ও রোড বুকিং ডাউন নির্ধারিত স্থায়ী কাউন্টার মুছে ফেলা যাবে না!');
+    }
     this.data.counters.splice(index, 1);
+    if (counter.companyId && this.data.counterGeoMeta?.[counter.companyId]?.[counter.id]) {
+      delete this.data.counterGeoMeta[counter.companyId][counter.id];
+    }
     this.save();
     return counter;
   }
@@ -1823,8 +2057,13 @@ class Database {
   }
 
   public getCounters(companyId?: string) {
-    if (!companyId) return this.data.counters;
-    return this.data.counters.filter((c) => c.companyId === companyId);
+    if (companyId) {
+      this.ensureFixedRoadCounters(companyId, true);
+      this.hydrateCounterGeoInData(this.data);
+      return this.data.counters.filter((c) => c.companyId === companyId);
+    }
+    this.hydrateCounterGeoInData(this.data);
+    return this.data.counters;
   }
 
   public getVehicles(companyId?: string) {
@@ -2167,12 +2406,21 @@ class Database {
         bookingCounter.counterType === 'road_booking' &&
         (!params.companyId || !bookingCounter.companyId || bookingCounter.companyId === params.companyId)
     );
-    if (
-      params.updatedByRole === 'booking_point' &&
-      !isRoadCounterBooking &&
-      (!params.updatedByCounterId || booking.counterId !== params.updatedByCounterId)
-    ) {
-      throw new Error('আপনি শুধুমাত্র আপনার নিজের কাউন্টারের বুকিং এডিট করতে পারবেন!');
+    const actorRole = normalizeUserRole(params.updatedByRole, params.companyId);
+    if (actorRole === 'fuel_manager' || actorRole === 'driver') {
+      throw new Error('আপনার রোল থেকে বুকিং এডিট করার অনুমতি নেই!');
+    }
+    if (actorRole === 'booking_point') {
+      if (isRoadCounterBooking) {
+        throw new Error('কাউন্টার মাস্টার রোড বুকিং এডিট করতে পারবেন না!');
+      }
+      if (!params.updatedByCounterId || booking.counterId !== params.updatedByCounterId) {
+        throw new Error('আপনি শুধুমাত্র আপনার নিজের কাউন্টারের বুকিং এডিট করতে পারবেন!');
+      }
+    } else if (actorRole === 'supervisor' || actorRole === 'checker' || actorRole === 'advisor') {
+      if (!isRoadCounterBooking) {
+        throw new Error('আপনার রোল থেকে শুধুমাত্র রোড বুকিং এডিট করা যাবে!');
+      }
     }
 
     const schedule = this.data.schedules.find((s) => s.id === booking.scheduleId);
@@ -2220,7 +2468,7 @@ class Database {
     }
 
     const effectiveCounterId =
-      params.updatedByRole === 'booking_point'
+      actorRole === 'booking_point'
         ? booking.counterId
         : params.counterId || booking.counterId;
 
@@ -2230,6 +2478,12 @@ class Database {
     }
     if (schedule.companyId && counter.companyId && counter.companyId !== schedule.companyId) {
       throw new Error('অন্য কোম্পানির কাউন্টার নির্বাচন করা যাবে না!');
+    }
+    if (
+      (actorRole === 'supervisor' || actorRole === 'checker' || actorRole === 'advisor') &&
+      (counter.counterType !== 'road_booking' || counter.status !== 'active')
+    ) {
+      throw new Error('আপনার রোল থেকে শুধুমাত্র সক্রিয় রোড বুকিং কাউন্টার ব্যবহার করা যাবে!');
     }
 
     let grossSeatFare = 0;
@@ -3154,6 +3408,10 @@ class Database {
       tripExpenses: this.data.tripExpenses || {},
       adminNotes: this.data.adminNotes || {},
       adminTodos: this.data.adminTodos || {},
+      routeTimeSchedules: this.data.routeTimeSchedules || {},
+      teamMessages: this.data.teamMessages || {},
+      counterGeoMeta: this.data.counterGeoMeta || {},
+      counterDepartureLogs: this.data.counterDepartureLogs || {},
       settings: this.data.settings,
     };
   }
@@ -3189,6 +3447,12 @@ class Database {
       fuelEntries: [],
       fuelSettings: {},
       companySettings: {},
+      adminNotes: this.data.adminNotes?.[DEV_NOTES_SCOPE]
+        ? { [DEV_NOTES_SCOPE]: this.data.adminNotes[DEV_NOTES_SCOPE] }
+        : {},
+      adminTodos: this.data.adminTodos?.[DEV_NOTES_SCOPE]
+        ? { [DEV_NOTES_SCOPE]: this.data.adminTodos[DEV_NOTES_SCOPE] }
+        : {},
       settings: this.data.settings,
     };
   }
@@ -3251,6 +3515,18 @@ class Database {
         : {},
       adminTodos: this.data.adminTodos?.[companyId]
         ? { [companyId]: this.data.adminTodos[companyId] }
+        : {},
+      routeTimeSchedules: this.data.routeTimeSchedules?.[companyId]
+        ? { [companyId]: this.data.routeTimeSchedules[companyId] }
+        : {},
+      teamMessages: this.data.teamMessages?.[companyId]
+        ? { [companyId]: this.data.teamMessages[companyId] }
+        : {},
+      counterGeoMeta: this.data.counterGeoMeta?.[companyId]
+        ? { [companyId]: this.data.counterGeoMeta[companyId] }
+        : {},
+      counterDepartureLogs: this.data.counterDepartureLogs?.[companyId]
+        ? { [companyId]: this.data.counterDepartureLogs[companyId] }
         : {},
     };
   }
@@ -3421,6 +3697,46 @@ class Database {
       }
     }
 
+    if (vault.routeTimeSchedules && typeof vault.routeTimeSchedules === 'object') {
+      if (!this.data.routeTimeSchedules) this.data.routeTimeSchedules = {};
+      for (const [cmpId, timeList] of Object.entries(vault.routeTimeSchedules)) {
+        if (!deletedSet.has(cmpId) && Array.isArray(timeList) && (!this.data.routeTimeSchedules[cmpId] || this.data.routeTimeSchedules[cmpId].length === 0)) {
+          this.data.routeTimeSchedules[cmpId] = timeList;
+          restoredCount += timeList.length;
+        }
+      }
+    }
+
+    if (vault.teamMessages && typeof vault.teamMessages === 'object') {
+      if (!this.data.teamMessages) this.data.teamMessages = {};
+      for (const [cmpId, msgList] of Object.entries(vault.teamMessages)) {
+        if (!deletedSet.has(cmpId) && Array.isArray(msgList) && (!this.data.teamMessages[cmpId] || this.data.teamMessages[cmpId].length === 0)) {
+          this.data.teamMessages[cmpId] = msgList;
+          restoredCount += msgList.length;
+        }
+      }
+    }
+
+    if (vault.counterGeoMeta && typeof vault.counterGeoMeta === 'object') {
+      if (!this.data.counterGeoMeta) this.data.counterGeoMeta = {};
+      for (const [cmpId, geoMap] of Object.entries(vault.counterGeoMeta)) {
+        if (!deletedSet.has(cmpId) && geoMap && typeof geoMap === 'object' && (!this.data.counterGeoMeta[cmpId] || Object.keys(this.data.counterGeoMeta[cmpId]).length === 0)) {
+          this.data.counterGeoMeta[cmpId] = geoMap;
+          restoredCount += Object.keys(geoMap).length;
+        }
+      }
+    }
+
+    if (vault.counterDepartureLogs && typeof vault.counterDepartureLogs === 'object') {
+      if (!this.data.counterDepartureLogs) this.data.counterDepartureLogs = {};
+      for (const [cmpId, logList] of Object.entries(vault.counterDepartureLogs)) {
+        if (!deletedSet.has(cmpId) && Array.isArray(logList) && (!this.data.counterDepartureLogs[cmpId] || this.data.counterDepartureLogs[cmpId].length === 0)) {
+          this.data.counterDepartureLogs[cmpId] = logList;
+          restoredCount += logList.length;
+        }
+      }
+    }
+
     if (vault.settings && typeof vault.settings === 'object') {
       const companyNamesSet = new Set(
         (this.data.companies || []).map((c) => c.name.trim().toLowerCase())
@@ -3441,6 +3757,8 @@ class Database {
       }
     }
 
+    this.ensureFixedRoadCounters(undefined, false);
+    this.hydrateCounterGeoInData(this.data);
     this.purgeOrphanedCompanyRecords(false);
     if (restoredCount > 0) {
       this.save();
@@ -3510,10 +3828,24 @@ class Database {
     if (vault.adminTodos && typeof vault.adminTodos === 'object') {
       this.data.adminTodos = vault.adminTodos;
     }
+    if (vault.routeTimeSchedules && typeof vault.routeTimeSchedules === 'object') {
+      this.data.routeTimeSchedules = vault.routeTimeSchedules;
+    }
+    if (vault.teamMessages && typeof vault.teamMessages === 'object') {
+      this.data.teamMessages = vault.teamMessages;
+    }
+    if (vault.counterGeoMeta && typeof vault.counterGeoMeta === 'object') {
+      this.data.counterGeoMeta = vault.counterGeoMeta;
+    }
+    if (vault.counterDepartureLogs && typeof vault.counterDepartureLogs === 'object') {
+      this.data.counterDepartureLogs = vault.counterDepartureLogs;
+    }
     if (vault.settings && typeof vault.settings === 'object') {
       this.data.settings = { ...this.data.settings, ...vault.settings };
     }
 
+    this.ensureFixedRoadCounters(undefined, false);
+    this.hydrateCounterGeoInData(this.data);
     this.purgeOrphanedCompanyRecords(false);
     this.save();
 
@@ -3548,6 +3880,7 @@ class Database {
       content: string;
       category?: AdminNoteCategory;
       isPinned?: boolean;
+      isLocked?: boolean;
       createdByUserId: string;
       createdByName: string;
     }
@@ -3564,6 +3897,7 @@ class Database {
       content: payload.content.trim().slice(0, 8000),
       category: payload.category || 'general',
       isPinned: Boolean(payload.isPinned),
+      isLocked: Boolean(payload.isLocked),
       createdByUserId: payload.createdByUserId,
       createdByName: payload.createdByName,
       createdAt: now,
@@ -3582,6 +3916,7 @@ class Database {
       content?: string;
       category?: AdminNoteCategory;
       isPinned?: boolean;
+      isLocked?: boolean;
     }
   ): AdminNote | null {
     const list = this.data.adminNotes?.[companyId];
@@ -3589,6 +3924,18 @@ class Database {
     const note = list.find((n) => n.id === noteId);
     if (!note) return null;
 
+    if (
+      note.isLocked &&
+      updates.isLocked !== false &&
+      (updates.title !== undefined ||
+        updates.content !== undefined ||
+        updates.category !== undefined ||
+        updates.isPinned !== undefined)
+    ) {
+      throw new Error('এই নোটটি লক করা আছে! পরিবর্তন করতে আগে আনলক করুন।');
+    }
+
+    if (updates.isLocked !== undefined) note.isLocked = Boolean(updates.isLocked);
     if (updates.title !== undefined) note.title = updates.title.trim().slice(0, 160);
     if (updates.content !== undefined) note.content = updates.content.trim().slice(0, 8000);
     if (updates.category !== undefined) note.category = updates.category;
@@ -3604,6 +3951,9 @@ class Database {
     if (!Array.isArray(list)) return false;
     const idx = list.findIndex((n) => n.id === noteId);
     if (idx === -1) return false;
+    if (list[idx].isLocked) {
+      throw new Error('লক করা নোট মুছে ফেলা যাবে না! আগে আনলক করুন।');
+    }
     list.splice(idx, 1);
     this.save();
     return true;
@@ -3615,6 +3965,9 @@ class Database {
     const priorityRank: Record<AdminTodoPriority, number> = { high: 0, medium: 1, low: 2 };
     return [...list].sort((a, b) => {
       if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
+      const pinA = Boolean(a.isPinned);
+      const pinB = Boolean(b.isPinned);
+      if (pinA !== pinB) return pinA ? -1 : 1;
       const pDiff = (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1);
       if (pDiff !== 0) return pDiff;
       return b.updatedAt.localeCompare(a.updatedAt);
@@ -3628,6 +3981,7 @@ class Database {
       notes?: string;
       priority?: AdminTodoPriority;
       dueDate?: string;
+      isPinned?: boolean;
       createdByUserId: string;
     }
   ): AdminTodo {
@@ -3643,6 +3997,7 @@ class Database {
       notes: payload.notes ? payload.notes.trim().slice(0, 1000) : '',
       priority: payload.priority || 'medium',
       dueDate: payload.dueDate ? payload.dueDate.trim().slice(0, 20) : '',
+      isPinned: Boolean(payload.isPinned),
       isCompleted: false,
       createdByUserId: payload.createdByUserId,
       createdAt: now,
@@ -3661,6 +4016,7 @@ class Database {
       notes?: string;
       priority?: AdminTodoPriority;
       dueDate?: string;
+      isPinned?: boolean;
       isCompleted?: boolean;
     }
   ): AdminTodo | null {
@@ -3673,6 +4029,7 @@ class Database {
     if (updates.notes !== undefined) todo.notes = updates.notes.trim().slice(0, 1000);
     if (updates.priority !== undefined) todo.priority = updates.priority;
     if (updates.dueDate !== undefined) todo.dueDate = updates.dueDate.trim().slice(0, 20);
+    if (updates.isPinned !== undefined) todo.isPinned = Boolean(updates.isPinned);
     if (updates.isCompleted !== undefined) {
       todo.isCompleted = Boolean(updates.isCompleted);
       todo.completedAt = todo.isCompleted ? new Date().toISOString() : undefined;
@@ -3691,6 +4048,668 @@ class Database {
     list.splice(idx, 1);
     this.save();
     return true;
+  }
+
+  // ==========================================
+  // ROUTE & BUS TIME MANAGEMENT DATABASE
+  // ==========================================
+  private normalizeStoppages(stoppages: Array<Partial<RouteStoppageTime>> = []): RouteStoppageTime[] {
+    return stoppages
+      .map((s, idx) => ({
+        id: s.id && String(s.id).trim() ? String(s.id).trim() : `stp-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+        stopName: String(s.stopName || '').trim(),
+        orderIndex: Number.isFinite(Number(s.orderIndex)) ? Number(s.orderIndex) : idx,
+        offsetMinutes: Math.max(0, Math.round(Number(s.offsetMinutes) || 0)),
+        haltMinutes: Math.max(0, Math.round(Number(s.haltMinutes) || 0)),
+        notes: s.notes ? String(s.notes).trim().slice(0, 200) : undefined,
+      }))
+      .filter((s) => Boolean(s.stopName))
+      .sort((a, b) => a.orderIndex - b.orderIndex || a.offsetMinutes - b.offsetMinutes)
+      .map((s, idx) => ({ ...s, orderIndex: idx }));
+  }
+
+  public getRouteTimeSchedules(companyId: string): RouteTimeSchedule[] {
+    if (!this.data.routeTimeSchedules) this.data.routeTimeSchedules = {};
+    const list = this.data.routeTimeSchedules[companyId] || [];
+    const toSortableMinutes = (rawTime: string): number => {
+      const m = String(rawTime || '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+      if (!m) return 9999;
+      let h = Number(m[1]);
+      const min = Number(m[2]);
+      const mer = (m[3] || '').toUpperCase();
+      if (mer === 'PM' && h < 12) h += 12;
+      if (mer === 'AM' && h === 12) h = 0;
+      return h * 60 + min;
+    };
+    return [...list].sort((a, b) => {
+      if (a.direction !== b.direction) return a.direction === 'UP' ? -1 : 1;
+      const diff = toSortableMinutes(a.departureTime) - toSortableMinutes(b.departureTime);
+      if (diff !== 0) return diff;
+      return a.routeName.localeCompare(b.routeName);
+    });
+  }
+
+  public createRouteTimeSchedule(
+    companyId: string,
+    payload: {
+      routeId?: string;
+      routeName: string;
+      direction: 'UP' | 'DOWN';
+      departureTime: string;
+      coachLabel?: string;
+      vehicleRegNo?: string;
+      totalDurationMinutes?: number;
+      delayMinutes?: number;
+      status?: RouteTimeStatus;
+      delayReason?: string;
+      stoppages?: Array<Partial<RouteStoppageTime>>;
+      isActive?: boolean;
+      updatedBy?: string;
+    }
+  ): RouteTimeSchedule {
+    if (!this.data.routeTimeSchedules) this.data.routeTimeSchedules = {};
+    if (!Array.isArray(this.data.routeTimeSchedules[companyId])) {
+      this.data.routeTimeSchedules[companyId] = [];
+    }
+    const now = new Date().toISOString();
+    const stoppages = this.normalizeStoppages(payload.stoppages || []);
+    const lastOffset = stoppages.length > 0 ? stoppages[stoppages.length - 1].offsetMinutes : 0;
+    const totalDurationMinutes = Math.max(
+      lastOffset,
+      Math.round(Number(payload.totalDurationMinutes) || lastOffset || 120)
+    );
+    const delayMinutes = Math.max(0, Math.round(Number(payload.delayMinutes) || 0));
+    const status: RouteTimeStatus =
+      payload.status === 'cancelled'
+        ? 'cancelled'
+        : delayMinutes > 0 || payload.status === 'delayed'
+        ? 'delayed'
+        : 'on_time';
+
+    const item: RouteTimeSchedule = {
+      id: `rts-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      companyId,
+      routeId: String(payload.routeId || '').trim() || 'custom',
+      routeName: String(payload.routeName || '').trim().slice(0, 140),
+      direction: payload.direction === 'DOWN' ? 'DOWN' : 'UP',
+      departureTime: String(payload.departureTime || '').trim().slice(0, 32),
+      coachLabel: payload.coachLabel ? String(payload.coachLabel).trim().slice(0, 60) : undefined,
+      vehicleRegNo: payload.vehicleRegNo ? String(payload.vehicleRegNo).trim().slice(0, 60) : undefined,
+      totalDurationMinutes,
+      delayMinutes,
+      status,
+      delayReason: payload.delayReason ? String(payload.delayReason).trim().slice(0, 200) : undefined,
+      stoppages,
+      isActive: payload.isActive !== false,
+      updatedBy: payload.updatedBy,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.data.routeTimeSchedules[companyId].push(item);
+    this.save();
+    return item;
+  }
+
+  public updateRouteTimeSchedule(
+    companyId: string,
+    scheduleId: string,
+    updates: {
+      routeId?: string;
+      routeName?: string;
+      direction?: 'UP' | 'DOWN';
+      departureTime?: string;
+      coachLabel?: string;
+      vehicleRegNo?: string;
+      totalDurationMinutes?: number;
+      delayMinutes?: number;
+      status?: RouteTimeStatus;
+      delayReason?: string;
+      stoppages?: Array<Partial<RouteStoppageTime>>;
+      isActive?: boolean;
+      updatedBy?: string;
+    }
+  ): RouteTimeSchedule | null {
+    const list = this.data.routeTimeSchedules?.[companyId];
+    if (!Array.isArray(list)) return null;
+    const item = list.find((r) => r.id === scheduleId);
+    if (!item) return null;
+
+    if (updates.routeId !== undefined) item.routeId = String(updates.routeId || 'custom').trim();
+    if (updates.routeName !== undefined) item.routeName = String(updates.routeName).trim().slice(0, 140) || item.routeName;
+    if (updates.direction === 'UP' || updates.direction === 'DOWN') item.direction = updates.direction;
+    if (updates.departureTime !== undefined) item.departureTime = String(updates.departureTime).trim().slice(0, 32) || item.departureTime;
+    if (updates.coachLabel !== undefined) item.coachLabel = String(updates.coachLabel).trim().slice(0, 60) || undefined;
+    if (updates.vehicleRegNo !== undefined) item.vehicleRegNo = String(updates.vehicleRegNo).trim().slice(0, 60) || undefined;
+    if (updates.stoppages !== undefined) {
+      item.stoppages = this.normalizeStoppages(updates.stoppages);
+    }
+    const lastOffset = item.stoppages.length > 0 ? item.stoppages[item.stoppages.length - 1].offsetMinutes : 0;
+    if (updates.totalDurationMinutes !== undefined) {
+      item.totalDurationMinutes = Math.max(lastOffset, Math.round(Number(updates.totalDurationMinutes) || 0));
+    } else if (lastOffset > item.totalDurationMinutes) {
+      item.totalDurationMinutes = lastOffset;
+    }
+    if (updates.delayMinutes !== undefined) {
+      item.delayMinutes = Math.max(0, Math.round(Number(updates.delayMinutes) || 0));
+    }
+    if (updates.status !== undefined) {
+      item.status = updates.status;
+    } else if (updates.delayMinutes !== undefined && item.status !== 'cancelled') {
+      item.status = item.delayMinutes > 0 ? 'delayed' : 'on_time';
+    }
+    if (item.status === 'on_time') {
+      item.delayMinutes = 0;
+    }
+    if (updates.delayReason !== undefined) {
+      item.delayReason = String(updates.delayReason).trim().slice(0, 200) || undefined;
+    }
+    if (updates.isActive !== undefined) item.isActive = Boolean(updates.isActive);
+    if (updates.updatedBy) item.updatedBy = updates.updatedBy;
+    item.updatedAt = new Date().toISOString();
+
+    this.save();
+    return item;
+  }
+
+  public deleteRouteTimeSchedule(companyId: string, scheduleId: string): boolean {
+    const list = this.data.routeTimeSchedules?.[companyId];
+    if (!Array.isArray(list)) return false;
+    const idx = list.findIndex((r) => r.id === scheduleId);
+    if (idx === -1) return false;
+    list.splice(idx, 1);
+    this.save();
+    return true;
+  }
+
+  public seedRouteTimeSchedulesFromRoutes(
+    companyId: string,
+    updatedBy: string
+  ): { createdCount: number; schedules: RouteTimeSchedule[] } {
+    if (!this.data.routeTimeSchedules) this.data.routeTimeSchedules = {};
+    if (!Array.isArray(this.data.routeTimeSchedules[companyId])) {
+      this.data.routeTimeSchedules[companyId] = [];
+    }
+    const existing = this.data.routeTimeSchedules[companyId];
+    const companyRoutes = this.getRoutes(companyId).filter((r) => r.status !== 'inactive');
+    const companySchedules = this.getSchedules(companyId);
+
+    const existingKeys = new Set(
+      existing.map((e) => `${e.routeId}::${e.direction}::${e.departureTime.trim().toLowerCase()}`)
+    );
+
+    const template = this.getTripChartTemplate(companyId);
+    const templateTimesByRouteId = new Map<string, string[]>();
+    for (const sec of template.sections || []) {
+      for (const row of sec.rows || []) {
+        const rid = row.routeId || sec.defaultRouteId;
+        if (rid && row.departureTime) {
+          const arr = templateTimesByRouteId.get(rid) || [];
+          if (!arr.includes(row.departureTime)) {
+            arr.push(row.departureTime);
+          }
+          templateTimesByRouteId.set(rid, arr);
+        }
+      }
+    }
+
+    let createdCount = 0;
+    const now = new Date().toISOString();
+
+    for (const route of companyRoutes) {
+      const dir: 'UP' | 'DOWN' = route.direction === 'DOWN' ? 'DOWN' : 'UP';
+      const routeScheduleTimes = companySchedules
+        .filter((s) => s.routeId === route.id && s.departureTime)
+        .map((s) => s.departureTime.trim());
+      const templateTimes = templateTimesByRouteId.get(route.id) || [];
+
+      const uniqueTimes = Array.from(
+        new Set(
+          routeScheduleTimes.length > 0
+            ? routeScheduleTimes
+            : templateTimes.length > 0
+            ? templateTimes.slice(0, 6)
+            : ['07:00 AM', '11:00 AM', '03:00 PM']
+        )
+      );
+
+      const orderedStops = [
+        route.origin,
+        ...(Array.isArray(route.intermediateStops) ? route.intermediateStops : []),
+        route.destination,
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+
+      const dedupedStops: string[] = [];
+      for (const st of orderedStops) {
+        if (dedupedStops[dedupedStops.length - 1] !== st) dedupedStops.push(st);
+      }
+
+      const estimatedTotalMins = route.distanceKm && route.distanceKm > 0
+        ? Math.max(60, Math.round((route.distanceKm / 45) * 60))
+        : Math.max(90, (dedupedStops.length - 1) * 25);
+
+      const stoppages: RouteStoppageTime[] = dedupedStops.map((stopName, idx) => {
+        const ratio = dedupedStops.length > 1 ? idx / (dedupedStops.length - 1) : 0;
+        const offsetMinutes = idx === 0 ? 0 : Math.round((estimatedTotalMins * ratio) / 5) * 5;
+        const isTerminal = idx === 0 || idx === dedupedStops.length - 1;
+        return {
+          id: `stp-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+          stopName,
+          orderIndex: idx,
+          offsetMinutes,
+          haltMinutes: isTerminal ? 0 : 2,
+        };
+      });
+
+      uniqueTimes.forEach((depTime, tIdx) => {
+        const key = `${route.id}::${dir}::${depTime.toLowerCase()}`;
+        if (existingKeys.has(key)) return;
+        existingKeys.add(key);
+
+        const item: RouteTimeSchedule = {
+          id: `rts-${Date.now()}-${createdCount}-${Math.floor(100 + Math.random() * 900)}`,
+          companyId,
+          routeId: route.id,
+          routeName: route.name,
+          direction: dir,
+          departureTime: depTime,
+          coachLabel: `ট্রিপ-${tIdx + 1}`,
+          totalDurationMinutes: estimatedTotalMins,
+          delayMinutes: 0,
+          status: 'on_time',
+          stoppages: stoppages.map((s) => ({
+            ...s,
+            id: `stp-${Date.now()}-${createdCount}-${s.orderIndex}-${Math.floor(Math.random() * 1000)}`,
+          })),
+          isActive: true,
+          updatedBy,
+          createdAt: now,
+          updatedAt: now,
+        };
+        existing.push(item);
+        createdCount++;
+      });
+    }
+
+    if (createdCount > 0) {
+      this.save();
+    }
+
+    return {
+      createdCount,
+      schedules: this.getRouteTimeSchedules(companyId),
+    };
+  }
+
+  // ==========================================
+  // COUNTER GEO COORDINATES & DEPARTURE NOW-TIME LOGS
+  // ==========================================
+  public upsertCounterGeo(
+    companyId: string,
+    counterId: string,
+    geo: Partial<CounterGeoPoint> & { clearCoords?: boolean }
+  ): CounterGeoPoint | null {
+    if (!companyId || !counterId) return null;
+    if (!this.data.counterGeoMeta) this.data.counterGeoMeta = {};
+    if (!this.data.counterGeoMeta[companyId]) this.data.counterGeoMeta[companyId] = {};
+
+    const prev = this.data.counterGeoMeta[companyId][counterId] || {};
+    const next: CounterGeoPoint = { ...prev };
+
+    if (geo.clearCoords) {
+      delete next.lat;
+      delete next.lng;
+    } else if (
+      typeof geo.lat === 'number' &&
+      Number.isFinite(geo.lat) &&
+      typeof geo.lng === 'number' &&
+      Number.isFinite(geo.lng)
+    ) {
+      next.lat = Number(geo.lat.toFixed(6));
+      next.lng = Number(geo.lng.toFixed(6));
+    }
+
+    if (
+      typeof geo.estimatedMinutesFromOrigin === 'number' &&
+      Number.isFinite(geo.estimatedMinutesFromOrigin)
+    ) {
+      next.estimatedMinutesFromOrigin = Math.max(0, Math.round(geo.estimatedMinutesFromOrigin));
+    }
+    if (
+      typeof geo.estimatedDistanceKm === 'number' &&
+      Number.isFinite(geo.estimatedDistanceKm)
+    ) {
+      next.estimatedDistanceKm = Math.max(0, Math.round(geo.estimatedDistanceKm * 10) / 10);
+    }
+
+    this.data.counterGeoMeta[companyId][counterId] = next;
+
+    const targetCounter = this.data.counters.find(
+      (c) => c.id === counterId && c.companyId === companyId
+    );
+    if (targetCounter) {
+      if (typeof next.lat === 'number' && typeof next.lng === 'number') {
+        targetCounter.lat = next.lat;
+        targetCounter.lng = next.lng;
+      } else if (geo.clearCoords) {
+        delete targetCounter.lat;
+        delete targetCounter.lng;
+      }
+      if (typeof next.estimatedMinutesFromOrigin === 'number') {
+        targetCounter.estimatedMinutesFromOrigin = next.estimatedMinutesFromOrigin;
+      }
+      if (typeof next.estimatedDistanceKm === 'number') {
+        targetCounter.estimatedDistanceKm = next.estimatedDistanceKm;
+      }
+    }
+
+    this.save();
+    return next;
+  }
+
+  public batchSaveCounterEtas(
+    companyId: string,
+    items: Array<{
+      counterId: string;
+      estimatedMinutesFromOrigin: number;
+      estimatedDistanceKm?: number;
+    }>
+  ): number {
+    if (!companyId || !Array.isArray(items) || items.length === 0) return 0;
+    if (!this.data.counterGeoMeta) this.data.counterGeoMeta = {};
+    if (!this.data.counterGeoMeta[companyId]) this.data.counterGeoMeta[companyId] = {};
+
+    let updatedCount = 0;
+    for (const item of items) {
+      if (!item?.counterId) continue;
+      const counter = this.data.counters.find(
+        (c) => c.id === item.counterId && c.companyId === companyId
+      );
+      if (!counter) continue;
+
+      const mins = Math.max(0, Math.round(Number(item.estimatedMinutesFromOrigin) || 0));
+      const distKm =
+        typeof item.estimatedDistanceKm === 'number' && Number.isFinite(item.estimatedDistanceKm)
+          ? Math.max(0, Math.round(item.estimatedDistanceKm * 10) / 10)
+          : undefined;
+
+      const prev = this.data.counterGeoMeta[companyId][counter.id] || {};
+      this.data.counterGeoMeta[companyId][counter.id] = {
+        ...prev,
+        estimatedMinutesFromOrigin: mins,
+        ...(distKm !== undefined ? { estimatedDistanceKm: distKm } : {}),
+      };
+      counter.estimatedMinutesFromOrigin = mins;
+      if (distKm !== undefined) {
+        counter.estimatedDistanceKm = distKm;
+      }
+      updatedCount++;
+    }
+
+    if (updatedCount > 0) {
+      this.save();
+    }
+    return updatedCount;
+  }
+
+  public getCounterDepartureLogs(
+    companyId: string,
+    filters?: {
+      date?: string;
+      vehicleRegNo?: string;
+      scheduleId?: string;
+      direction?: 'UP' | 'DOWN';
+    }
+  ): CounterDepartureLog[] {
+    if (!this.data.counterDepartureLogs) this.data.counterDepartureLogs = {};
+    const list = this.data.counterDepartureLogs[companyId] || [];
+    const vehQuery = filters?.vehicleRegNo?.trim().toLowerCase() || '';
+
+    return list
+      .filter((log) => {
+        if (filters?.date && log.date !== filters.date) return false;
+        if (filters?.scheduleId && log.scheduleId !== filters.scheduleId) return false;
+        if (filters?.direction && log.direction !== filters.direction) return false;
+        if (vehQuery && !log.vehicleRegNo.toLowerCase().includes(vehQuery)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+  }
+
+  public upsertCounterDepartureLog(
+    companyId: string,
+    payload: Omit<CounterDepartureLog, 'id' | 'companyId' | 'updatedAt'>
+  ): { log: CounterDepartureLog; isUpdate: boolean } {
+    if (!this.data.counterDepartureLogs) this.data.counterDepartureLogs = {};
+    if (!Array.isArray(this.data.counterDepartureLogs[companyId])) {
+      this.data.counterDepartureLogs[companyId] = [];
+    }
+    const list = this.data.counterDepartureLogs[companyId];
+    const nowIso = new Date().toISOString();
+
+    const existing = list.find(
+      (item) =>
+        item.date === payload.date &&
+        item.scheduleId === payload.scheduleId &&
+        item.counterId === payload.counterId
+    );
+
+    if (existing) {
+      existing.tripNo = payload.tripNo;
+      existing.vehicleRegNo = payload.vehicleRegNo;
+      existing.routeId = payload.routeId;
+      existing.routeName = payload.routeName;
+      existing.direction = payload.direction;
+      existing.counterName = payload.counterName;
+      existing.counterCode = payload.counterCode;
+      existing.scheduledDepartureTime = payload.scheduledDepartureTime;
+      existing.estimatedMinutesFromOrigin = payload.estimatedMinutesFromOrigin;
+      existing.estimatedCounterTime = payload.estimatedCounterTime;
+      existing.actualDepartureTime = payload.actualDepartureTime;
+      existing.actualDepartureIso = payload.actualDepartureIso;
+      existing.delayMinutes = payload.delayMinutes;
+      existing.status = payload.status;
+      existing.note = payload.note;
+      existing.recordedById = payload.recordedById;
+      existing.recordedByName = payload.recordedByName;
+      existing.recordedByRole = payload.recordedByRole;
+      existing.updatedAt = nowIso;
+      this.save();
+      return { log: existing, isUpdate: true };
+    }
+
+    const created: CounterDepartureLog = {
+      id: `dlog-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      companyId,
+      ...payload,
+      updatedAt: nowIso,
+    };
+    list.push(created);
+    if (list.length > 2500) {
+      this.data.counterDepartureLogs[companyId] = list
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 2200);
+    }
+    this.save();
+    return { log: created, isUpdate: false };
+  }
+
+  public deleteCounterDepartureLog(companyId: string, logId: string): CounterDepartureLog | null {
+    const list = this.data.counterDepartureLogs?.[companyId];
+    if (!Array.isArray(list)) return null;
+    const idx = list.findIndex((item) => item.id === logId);
+    if (idx === -1) return null;
+    const [removed] = list.splice(idx, 1);
+    this.save();
+    return removed || null;
+  }
+
+  // ==========================================
+  // UNIFIED GROUP MESSAGING & URGENT ALERTS
+  // ==========================================
+  private unlinkChatUploadFile(companyId: string, attachmentUrl?: string): void {
+    if (!attachmentUrl || typeof attachmentUrl !== 'string') return;
+    const prefix = `/api/chat-files/${companyId}/`;
+    if (!attachmentUrl.startsWith(prefix)) return;
+    const rawFileName = attachmentUrl.slice(prefix.length).split('?')[0];
+    const safeFileName = path.basename(rawFileName);
+    if (!safeFileName || safeFileName === '.' || safeFileName === '..') return;
+    const targetPath = path.join(DATA_DIR, 'chat-uploads', path.basename(companyId), safeFileName);
+    try {
+      if (fs.existsSync(targetPath)) {
+        fs.unlinkSync(targetPath);
+      }
+    } catch {}
+  }
+
+  public getTeamMessages(companyId: string, sinceIso?: string): TeamMessage[] {
+    if (!this.data.teamMessages) this.data.teamMessages = {};
+    const list = this.data.teamMessages[companyId] || [];
+    const filtered = sinceIso
+      ? list.filter((m) => m.createdAt > sinceIso)
+      : list;
+    return [...filtered].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  public createTeamMessage(
+    companyId: string,
+    payload: {
+      id?: string;
+      senderId: string;
+      senderName: string;
+      senderRole: UserRole;
+      senderRoleLabel?: string;
+      text: string;
+      priority?: TeamMessagePriority;
+      isPinned?: boolean;
+      routeId?: string;
+      routeName?: string;
+      tripTime?: string;
+      attachment?: TeamMessageAttachment;
+    }
+  ): { message: TeamMessage; created: boolean } {
+    if (!this.data.teamMessages) this.data.teamMessages = {};
+    if (!Array.isArray(this.data.teamMessages[companyId])) {
+      this.data.teamMessages[companyId] = [];
+    }
+    const list = this.data.teamMessages[companyId];
+
+    if (payload.id) {
+      const existing = list.find((m) => m.id === payload.id);
+      if (existing) {
+        return { message: existing, created: false };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const message: TeamMessage = {
+      id: payload.id || `msg-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      companyId,
+      senderId: payload.senderId,
+      senderName: payload.senderName.trim().slice(0, 80),
+      senderRole: payload.senderRole,
+      senderRoleLabel: payload.senderRoleLabel,
+      text: (payload.text || '').trim().slice(0, 1000),
+      priority: payload.priority === 'urgent' ? 'urgent' : 'normal',
+      isPinned: Boolean(payload.isPinned),
+      routeId: payload.routeId ? String(payload.routeId).trim() : undefined,
+      routeName: payload.routeName ? String(payload.routeName).trim().slice(0, 120) : undefined,
+      tripTime: payload.tripTime ? String(payload.tripTime).trim().slice(0, 32) : undefined,
+      attachment: payload.attachment,
+      createdAt: now,
+    };
+
+    list.push(message);
+    if (list.length > 500) {
+      const pinned = list.filter((m) => m.isPinned);
+      const unpinned = list.filter((m) => !m.isPinned).slice(-450);
+      this.data.teamMessages[companyId] = [...pinned, ...unpinned].sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt)
+      );
+    }
+
+    this.save();
+    return { message, created: true };
+  }
+
+  public togglePinTeamMessage(
+    companyId: string,
+    messageId: string,
+    isPinned?: boolean
+  ): TeamMessage | null {
+    const list = this.data.teamMessages?.[companyId];
+    if (!Array.isArray(list)) return null;
+    const msg = list.find((m) => m.id === messageId);
+    if (!msg) return null;
+    msg.isPinned = isPinned !== undefined ? Boolean(isPinned) : !msg.isPinned;
+    msg.updatedAt = new Date().toISOString();
+    this.save();
+    return msg;
+  }
+
+  public deleteTeamMessage(companyId: string, messageId: string): boolean {
+    const list = this.data.teamMessages?.[companyId];
+    if (!Array.isArray(list)) return false;
+    const idx = list.findIndex((m) => m.id === messageId);
+    if (idx === -1) return false;
+    const [removed] = list.splice(idx, 1);
+    const stillReferenced =
+      removed?.attachment?.url &&
+      list.some((m) => m.attachment?.url === removed.attachment?.url);
+    if (!stillReferenced) {
+      this.unlinkChatUploadFile(companyId, removed?.attachment?.url);
+    }
+    this.save();
+    return true;
+  }
+
+  public pruneTeamMessagesBeforeDate(
+    companyId: string,
+    cutoffDhakaDate: string
+  ): { deletedCount: number; remainingCount: number } {
+    if (!this.data.teamMessages) this.data.teamMessages = {};
+    const list = this.data.teamMessages[companyId] || [];
+    if (list.length === 0) {
+      return { deletedCount: 0, remainingCount: 0 };
+    }
+
+    const kept: TeamMessage[] = [];
+    const removed: TeamMessage[] = [];
+
+    for (const msg of list) {
+      const msgDate = getDhakaDateKeyFromIso(msg.createdAt);
+      if (msgDate && msgDate < cutoffDhakaDate) {
+        removed.push(msg);
+      } else {
+        kept.push(msg);
+      }
+    }
+
+    if (removed.length === 0) {
+      return { deletedCount: 0, remainingCount: kept.length };
+    }
+
+    const activeUrls = new Set(
+      kept.map((m) => m.attachment?.url).filter((u): u is string => Boolean(u))
+    );
+    for (const oldMsg of removed) {
+      const u = oldMsg.attachment?.url;
+      if (u && !activeUrls.has(u)) {
+        this.unlinkChatUploadFile(companyId, u);
+      }
+    }
+
+    this.data.teamMessages[companyId] = kept;
+    this.save();
+    return {
+      deletedCount: removed.length,
+      remainingCount: kept.length,
+    };
   }
 }
 

@@ -176,15 +176,15 @@ export const RoutesPage: React.FC = () => {
   return (
     <div className="space-y-3">
       {/* Compact Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
+        <div className="vms-seatplan-route-header px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <MapPin className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            <MapPin className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
+              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
                 রুট ও স্টপেজ ব্যবস্থাপনা
               </h2>
-              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
+              <p className="hidden sm:block text-[10px] text-slate-600 dark:text-slate-300 leading-tight truncate">
                 বাস চলাচলের প্রধান রুট, মধ্যবর্তী স্টপেজ ও কিমি দূরত্ব
               </p>
             </div>
@@ -194,7 +194,7 @@ export const RoutesPage: React.FC = () => {
             <button
               type="button"
               onClick={fetchRoutes}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 vms-bevel-btn rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -204,7 +204,7 @@ export const RoutesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
+                className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>নতুন রুট</span>
@@ -288,37 +288,29 @@ export const RoutesPage: React.FC = () => {
         {filtered.map((r) => (
           <div
             key={r.id}
-            className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
+            className="vms-seatplan-route-card rounded-xl overflow-hidden flex flex-col justify-between"
           >
             <div>
-              {/* Route Title Strip */}
-              <div
-                className={`${
-                  r.direction === 'UP'
-                    ? 'bg-[#1d4ed8]'
-                    : r.direction === 'DOWN'
-                    ? 'bg-[#1e3a8a]'
-                    : 'bg-[#1e40af]'
-                } px-3 py-1.5 text-white flex items-center justify-between gap-2`}
-              >
+              {/* Route Title Strip (Matched to CountersPage) */}
+              <div className="vms-seatplan-route-header px-3 py-1.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {r.routeNumber && (
-                    <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-[10px] font-black tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-white/75 dark:bg-[#0f1f3d] border border-[#b6c5d8] dark:border-[#496dad] text-[10px] font-black tabular-nums text-slate-900 dark:text-[#ccf8ff] shrink-0">
                       রুট #{toBengaliDigits(r.routeNumber)}
                     </span>
                   )}
-                  <h3 className="font-bold text-xs truncate">
+                  <h3 className="font-bold text-xs truncate text-slate-900 dark:text-white">
                     {r.origin} - {r.destination}
                   </h3>
                 </div>
-                <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-[10px] font-bold shrink-0">
+                <span className="px-1.5 py-0.5 rounded bg-white/75 dark:bg-[#0f1f3d] border border-[#b6c5d8] dark:border-[#496dad] text-[10px] font-bold text-[#0284c7] dark:text-[#5ceeff] shrink-0">
                   {r.direction === 'UP' ? 'আপ রুট' : r.direction === 'DOWN' ? 'ডাউন রুট' : 'উভয় দিক'}
                 </span>
               </div>
 
-              {/* Compact Route Info Rows */}
-              <div className="p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200 text-xs">
+              {/* Compact Route Info Rows (Excel Sheet Grid Rows) */}
+              <div className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] text-[11px]">
+                <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[#f1f5f9]">
                   <div className="flex items-center gap-1.5 text-slate-800 font-semibold min-w-0">
                     <span className="truncate">{r.origin}</span>
                     <ArrowRight className="w-3 h-3 text-[#1d4ed8] shrink-0" />
@@ -341,7 +333,7 @@ export const RoutesPage: React.FC = () => {
                 </div>
 
                 {/* Intermediate Stops */}
-                <div>
+                <div className="px-3 py-2 bg-white">
                   <span className="text-[10px] font-bold text-slate-500 block mb-1">
                     মধ্যবর্তী স্টপেজ:
                   </span>
@@ -365,15 +357,15 @@ export const RoutesPage: React.FC = () => {
 
             {/* Edit / Delete Action Buttons */}
             {isMasterAdmin && (
-              <div className="px-3 py-1.5 border-t border-slate-200 bg-[#f8fafc] flex items-center justify-between">
-                <span className="text-[10px] text-slate-500">
+              <div className="px-3 py-1.5 border-t border-[#b6c5d8] dark:border-[#4163a1] bg-[#f8fafc] flex items-center justify-between gap-1.5">
+                <span className="text-[10px] font-bold text-slate-500">
                   ম্যানেজার নিয়ন্ত্রণ
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => openEditModal(r)}
-                    className="px-2 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] text-[11px] font-bold rounded-md transition-colors flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 text-[#0284c7] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#b6c5d8] rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Edit className="w-3 h-3" />
                     <span>সম্পাদনা</span>
@@ -381,7 +373,7 @@ export const RoutesPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleDelete(r)}
-                    className="px-2 py-1 bg-white hover:bg-red-50 text-red-600 border border-slate-200 text-[11px] font-bold rounded-md transition-colors flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 text-red-600 bg-white hover:bg-red-50 border border-slate-200 rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
                     <span>মুছুন</span>
@@ -396,20 +388,20 @@ export const RoutesPage: React.FC = () => {
       {/* Add / Edit Route Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
                   {editingRoute ? 'রুট তথ্য সম্পাদনা' : 'নতুন রুট তৈরি করুন'}
                 </h3>
-                <p className="text-[11px] text-[#dbeafe] truncate">
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                   এখানে নির্ধারিত গাড়ি ভাড়া আপ ও ডাউন ট্রিপ হিসাব সমন্বয়ে যুক্ত হবে (সিট ভাড়ায় নয়)
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer shrink-0"
+                className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

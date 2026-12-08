@@ -17,6 +17,8 @@ import type {
   SavedTripChart,
   AdminNote,
   AdminTodo,
+  RouteTimeSchedule,
+  TeamMessage,
 } from '../types/index.ts';
 
 const DB_NAME = 'BusCounterDB_v1';
@@ -46,6 +48,8 @@ export interface FullVaultSnapshot {
   tripExpenses?: Record<string, TripExpenseRecord[]>;
   adminNotes?: Record<string, AdminNote[]>;
   adminTodos?: Record<string, AdminTodo[]>;
+  routeTimeSchedules?: Record<string, RouteTimeSchedule[]>;
+  teamMessages?: Record<string, TeamMessage[]>;
   settings?: SystemSettings;
   updatedAt?: string;
 }
@@ -64,6 +68,8 @@ export interface SyncPayload {
     | 'FUEL_ENTRY_CREATED'
     | 'TRIP_EXPENSE_UPDATED'
     | 'TRIP_CHART_UPDATED'
+    | 'TIME_SCHEDULE_UPDATED'
+    | 'TEAM_MESSAGE_UPDATED'
     | 'COMPANY_CHANGED'
     | 'VAULT_REHYDRATED'
     | 'FORCE_REFRESH';
@@ -735,6 +741,12 @@ export const browserDb = {
       }
       if (vault.adminTodos && vault.adminTodos[companyId]) {
         delete vault.adminTodos[companyId];
+      }
+      if (vault.routeTimeSchedules && vault.routeTimeSchedules[companyId]) {
+        delete vault.routeTimeSchedules[companyId];
+      }
+      if (vault.teamMessages && vault.teamMessages[companyId]) {
+        delete vault.teamMessages[companyId];
       }
       if (vault.companies.length === 0 && vault.settings) {
         vault.settings = {

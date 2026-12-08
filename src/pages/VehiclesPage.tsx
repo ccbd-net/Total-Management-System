@@ -85,8 +85,10 @@ export const VehiclesPage: React.FC<{
   const [status, setStatus] = useState<'active' | 'maintenance' | 'inactive'>('active');
   const [notes, setNotes] = useState<string>('');
 
-  // Seat Layout Preview Modal
+  // Seat Layout Preview Modal & Inline Delete Modal
   const [previewVehicle, setPreviewVehicle] = useState<Vehicle | null>(null);
+  const [confirmDeleteVehicle, setConfirmDeleteVehicle] = useState<Vehicle | null>(null);
+  const [deletingVehicle, setDeletingVehicle] = useState<boolean>(false);
 
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [successMsg, setSuccessMsg] = useState<string>('');
@@ -236,18 +238,26 @@ export const VehiclesPage: React.FC<{
     }
   };
 
-  const handleDeleteVehicle = async (v: Vehicle) => {
-    if (!window.confirm(`আপনি কি নিশ্চিত যে "${v.regNo}" (শেয়ারহোল্ডার: ${v.ownerName}) গাড়িটি মুছে ফেলতে চান?`)) {
-      return;
-    }
+  const handleDeleteVehicle = (v: Vehicle) => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setConfirmDeleteVehicle(v);
+  };
+
+  const executeDeleteVehicle = async () => {
+    if (!confirmDeleteVehicle || deletingVehicle) return;
+    setDeletingVehicle(true);
     setErrorMsg('');
     setSuccessMsg('');
     try {
-      await api.deleteVehicle(v.id);
-      setSuccessMsg(`গাড়ি "${v.regNo}" সফলভাবে মুছে ফেলা হয়েছে!`);
+      await api.deleteVehicle(confirmDeleteVehicle.id);
+      setSuccessMsg(`গাড়ি "${confirmDeleteVehicle.regNo}" সফলভাবে মুছে ফেলা হয়েছে!`);
+      setConfirmDeleteVehicle(null);
       await fetchVehiclesAndSchedules();
     } catch (err: any) {
       setErrorMsg(err.message || 'গাড়ি ডিলিট ব্যর্থ হয়েছে।');
+    } finally {
+      setDeletingVehicle(false);
     }
   };
 
@@ -392,15 +402,15 @@ export const VehiclesPage: React.FC<{
   return (
     <div className="space-y-3">
       {/* Compact Header */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col md:flex-row md:items-center justify-between gap-2">
+      <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
+        <div className="vms-seatplan-route-header flex-wrap sm:flex-nowrap gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Bus className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+            <Bus className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-white">
-                গাড়ি ও শেয়ারহোল্ডার ব্যবস্থাপনা (Fleet & Shareholders)
+              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
+                গাড়ি ও শেয়ারহোল্ডার ব্যবস্থাপনা (Fleet &amp; Shareholders)
               </h2>
-              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
+              <p className="hidden sm:block text-[10px] text-slate-600 dark:text-slate-300 leading-tight truncate">
                 শেয়ারহোল্ডার গ্রুপ, গাড়ির বহর, ট্রিপ আয় ও আপ-ডাউন গাড়ি ভাড়া হিসাব
               </p>
             </div>
@@ -432,7 +442,7 @@ export const VehiclesPage: React.FC<{
             <button
               type="button"
               onClick={fetchVehiclesAndSchedules}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] border border-[#3b82f6]/40 text-white rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 vms-seatplan-btn rounded-lg transition-colors cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -442,9 +452,9 @@ export const VehiclesPage: React.FC<{
               <button
                 type="button"
                 onClick={openAddModal}
-                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-extrabold rounded-lg shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-[#1e40af]"
+                className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 text-emerald-700 dark:text-[#22ff66]" />
                 <span>নতুন গাড়ি যুক্ত</span>
               </button>
             )}
@@ -499,24 +509,24 @@ export const VehiclesPage: React.FC<{
           </div>
 
           {fleetLayout === 'table' ? (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse border border-slate-200 text-xs">
+                <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#1d4ed8] text-white font-bold text-[11px] border-b border-[#1e40af]">
-                      <th className="py-2 px-3 border-r border-blue-600/60 text-center w-12">নং</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60">গাড়ির নম্বর (Reg No)</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60">শেয়ারহোল্ডার</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60">ড্রাইভারের নাম</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60">মোবাইল</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60 text-center">আসন সংখ্যা</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60 text-center">আজকের ট্রিপ</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60 text-center">চলতি মাসের ট্রিপ</th>
-                      <th className="py-2 px-3 border-r border-blue-600/60 text-center w-24">স্ট্যাটাস</th>
+                    <tr>
+                      <th className="py-2 px-3 text-center w-12">নং</th>
+                      <th className="py-2 px-3">গাড়ির নম্বর (Reg No)</th>
+                      <th className="py-2 px-3">শেয়ারহোল্ডার</th>
+                      <th className="py-2 px-3">ড্রাইভারের নাম</th>
+                      <th className="py-2 px-3">মোবাইল</th>
+                      <th className="py-2 px-3 text-center">আসন সংখ্যা</th>
+                      <th className="py-2 px-3 text-center">আজকের ট্রিপ</th>
+                      <th className="py-2 px-3 text-center">চলতি মাসের ট্রিপ</th>
+                      <th className="py-2 px-3 text-center w-24">স্ট্যাটাস</th>
                       <th className="py-2 px-3 text-right">একশন</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 font-medium">
+                  <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] font-medium">
                     {vehicles.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-12 text-center text-slate-400 border border-slate-200">
@@ -595,19 +605,21 @@ export const VehiclesPage: React.FC<{
                                   : ''}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-[#1e3a8a] tabular-nums">
+                            <td className="py-2.5 px-3 text-center font-bold text-[#1e3a8a] dark:text-[#5ceeff] tabular-nums">
                               {toBengaliDigits(todayCount)} টি
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center bg-[#eff6ff] font-extrabold text-[#1e3a8a] tabular-nums">
-                              {toBengaliDigits(monthCount)} টি
+                            <td className="py-2.5 px-3 text-center tabular-nums">
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/60 dark:text-[#22ff66] dark:border-emerald-700 font-extrabold">
+                                {toBengaliDigits(monthCount)} টি
+                              </span>
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center">
+                            <td className="py-2.5 px-3 text-center">
                               <span
                                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                                   v.status === 'active'
                                     ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
                                     : v.status === 'maintenance'
-                                    ? 'bg-[#1e3a8a] text-white border border-[#1e40af]'
+                                    ? 'bg-amber-50 text-amber-900 border border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700'
                                     : 'bg-[#f8fafc] text-slate-600 border border-slate-200'
                                 }`}
                               >
@@ -672,14 +684,20 @@ export const VehiclesPage: React.FC<{
                 return (
                   <div
                     key={v.id}
-                    className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
+                    className="vms-seatplan-route-card rounded-xl overflow-hidden flex flex-col justify-between"
                   >
-                    <div className={`${v.status === 'active' ? 'bg-[#1d4ed8]' : v.status === 'maintenance' ? 'bg-[#1e3a8a]' : 'bg-[#1e40af]'} px-3 py-1.5 text-white flex items-center justify-between gap-2`}>
+                    <div className="vms-seatplan-route-header">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <Bus className="w-3.5 h-3.5 shrink-0 text-[#bfdbfe]" />
-                        <h3 className="font-bold text-xs truncate font-mono">{v.regNo}</h3>
+                        <Bus className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
+                        <h3 className="font-bold text-xs truncate font-mono text-slate-900 dark:text-white">{v.regNo}</h3>
                       </div>
-                      <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-[10px] font-bold shrink-0">
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 border ${
+                        v.status === 'active'
+                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-[#22ff66] dark:border-emerald-700'
+                          : v.status === 'maintenance'
+                          ? 'bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700'
+                          : 'vms-seatplan-block text-slate-800 dark:text-slate-300'
+                      }`}>
                         {v.status === 'active' ? 'সক্রিয়' : v.status === 'maintenance' ? 'সার্ভিসিং' : 'নিষ্ক্রিয়'}
                       </span>
                     </div>
@@ -726,10 +744,10 @@ export const VehiclesPage: React.FC<{
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-md text-[10px] font-bold"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 vms-seatplan-btn rounded-md text-[10px] font-bold"
                                 title="হোয়াটসঅ্যাপে বার্তা পাঠান"
                               >
-                                <MessageCircle className="w-3 h-3" />
+                                <MessageCircle className="w-3 h-3 text-emerald-700 dark:text-[#22ff66]" />
                                 <span>হোয়াটসঅ্যাপ</span>
                               </a>
                             )}
@@ -738,17 +756,17 @@ export const VehiclesPage: React.FC<{
                       )}
 
                       {/* Trip Counts Today & Monthly */}
-                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
-                        <div className="p-2 bg-[#f8fafc] rounded-xl border border-slate-200 text-center">
-                          <div className="text-[10px] text-slate-600">আজকের ট্রিপ</div>
-                          <div className="text-sm font-black text-[#1e3a8a] mt-0.5">
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200 dark:border-[#254173]">
+                        <div className="p-2 bg-[#f8fafc] dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#2b4a82] text-center">
+                          <div className="text-[10px] text-slate-600 dark:text-slate-300">আজকের ট্রিপ</div>
+                          <div className="text-sm font-black text-slate-900 dark:text-[#5ceeff] mt-0.5">
                             {toBengaliDigits(todayCount)} টি
                           </div>
                         </div>
 
-                        <div className="p-2 bg-[#eff6ff] rounded-xl border border-[#bfdbfe] text-center">
-                          <div className="text-[10px] text-slate-600">চলতি মাসে ট্রিপ</div>
-                          <div className="text-sm font-black text-[#1d4ed8] mt-0.5">
+                        <div className="p-2 bg-emerald-50/75 dark:bg-[#152647] rounded-xl border border-emerald-300 dark:border-emerald-600/60 text-center">
+                          <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200">চলতি মাসে ট্রিপ</div>
+                          <div className="text-sm font-black text-emerald-800 dark:text-[#22ff66] mt-0.5">
                             {toBengaliDigits(monthCount)} টি
                           </div>
                         </div>
@@ -841,9 +859,9 @@ export const VehiclesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                className="px-2.5 py-1 vms-seatplan-btn rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#5ceeff]" />
                 <span>প্রিন্ট</span>
               </button>
             </div>
@@ -892,37 +910,37 @@ export const VehiclesPage: React.FC<{
               return (
                 <div
                   key={o.ownerName}
-                  className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col justify-between"
+                  className="vms-seatplan-route-card rounded-xl overflow-hidden flex flex-col justify-between"
                 >
                   {/* Shareholder Header */}
-                  <div className="bg-[#1d4ed8] px-3 py-2 text-white flex items-center justify-between gap-2">
+                  <div className="vms-seatplan-route-header">
                     <div className="flex items-center gap-2 min-w-0">
-                      <User className="w-4 h-4 shrink-0 text-[#bfdbfe]" />
+                      <User className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
                       <div className="min-w-0">
-                        <h3 className="font-bold text-xs sm:text-sm truncate">
+                        <h3 className="font-bold text-xs sm:text-sm truncate text-slate-900 dark:text-white">
                           {toBengaliDigits(ownerIdx + 1)}. {o.ownerName}
                         </h3>
                         {o.ownerPhone && (
-                          <div className="text-[10px] text-[#dbeafe] font-mono truncate">
+                          <div className="text-[10px] text-slate-600 dark:text-slate-300 font-mono truncate">
                             {o.ownerPhone}
                           </div>
                         )}
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-bold shrink-0">
+                    <span className="px-2 py-0.5 rounded vms-seatplan-block text-[10px] font-bold text-slate-900 dark:text-white shrink-0 whitespace-nowrap">
                       {toBengaliDigits(o.vehicles.length)} টি গাড়ি
                     </span>
                   </div>
 
                   <div className="p-3 space-y-2.5">
                     {/* Per-Vehicle Breakdown Table inside Shareholder Group */}
-                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="border border-[#b6c5d8] dark:border-[#4163a1] rounded-xl overflow-hidden">
                       <table className="w-full text-[11px] border-collapse">
                         <thead>
-                          <tr className="bg-[#1e3a8a] text-white font-bold">
-                            <th className="py-1.5 px-2 text-left border-r border-blue-700/60">গাড়ি নাম্বার</th>
-                            <th className="py-1.5 px-2 text-center border-r border-blue-700/60">ট্রিপ (দিন/মাস)</th>
-                            <th className="py-1.5 px-2 text-right border-r border-blue-700/60">আয় (দিন/মাস)</th>
+                          <tr>
+                            <th className="py-1.5 px-2 text-left">গাড়ি নাম্বার</th>
+                            <th className="py-1.5 px-2 text-center">ট্রিপ (দিন/মাস)</th>
+                            <th className="py-1.5 px-2 text-right">আয় (দিন/মাস)</th>
                             <th className="py-1.5 px-2 text-right">গাড়ি ভাড়া (আপ+ডাউন)</th>
                           </tr>
                         </thead>
@@ -950,15 +968,15 @@ export const VehiclesPage: React.FC<{
                           ))}
                         </tbody>
                         <tfoot>
-                          <tr className="bg-[#eff6ff] border-t border-[#bfdbfe] font-extrabold text-[#1e3a8a]">
-                            <td className="py-1.5 px-2 border-r border-[#bfdbfe]">গ্রুপ মোট ({toBengaliDigits(o.vehicles.length)} গাড়ি)</td>
-                            <td className="py-1.5 px-2 border-r border-[#bfdbfe] text-center tabular-nums">
+                          <tr className="font-extrabold">
+                            <td className="py-1.5 px-2">গ্রুপ মোট ({toBengaliDigits(o.vehicles.length)} গাড়ি)</td>
+                            <td className="py-1.5 px-2 text-center tabular-nums">
                               {toBengaliDigits(groupDailyTripCount)} / {toBengaliDigits(groupMonthlyTripCount)} টি
                             </td>
-                            <td className="py-1.5 px-2 border-r border-[#bfdbfe] text-right tabular-nums text-[#16a34a]">
+                            <td className="py-1.5 px-2 text-right tabular-nums text-[#16a34a] dark:text-[#22ff66]">
                               {formatTaka(dailyAmount)} / {formatTaka(monthlyAmount)}
                             </td>
-                            <td className="py-1.5 px-2 text-right tabular-nums text-[#1d4ed8]">
+                            <td className="py-1.5 px-2 text-right tabular-nums text-[#1d4ed8] dark:text-[#5ceeff]">
                               {formatTaka(dailyVehicleRent)} / {formatTaka(monthlyVehicleRent)}
                             </td>
                           </tr>
@@ -969,33 +987,33 @@ export const VehiclesPage: React.FC<{
                     {/* Trip Statistics: Daily vs Monthly */}
                     <div className="grid grid-cols-2 gap-2.5">
                       {/* Selected Day Stats */}
-                      <div className="p-2.5 bg-[#f8fafc] rounded-xl border border-slate-200">
-                        <div className="text-[10px] font-bold text-slate-600 mb-0.5">
+                      <div className="p-2.5 bg-[#f8fafc] dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#2b4a82]">
+                        <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-0.5">
                           নির্বাচিত দিন ({formatBengaliDate(reportDate)})
                         </div>
-                        <div className="text-base font-black text-[#1e3a8a] tabular-nums">
+                        <div className="text-base font-black text-slate-900 dark:text-[#5ceeff] tabular-nums">
                           {toBengaliDigits(groupDailyTripCount)} <span className="text-xs font-semibold">টি ট্রিপ</span>
                         </div>
-                        <div className="text-[11px] text-slate-700 mt-0.5 tabular-nums">
-                          যাত্রী: {toBengaliDigits(dailySeats)} | আয়: <strong className="text-[#16a34a]">{formatTaka(dailyAmount)}</strong>
+                        <div className="text-[11px] text-slate-700 dark:text-slate-200 mt-0.5 tabular-nums">
+                          যাত্রী: {toBengaliDigits(dailySeats)} | আয়: <strong className="text-[#16a34a] dark:text-[#22ff66]">{formatTaka(dailyAmount)}</strong>
                         </div>
-                        <div className="text-[10.5px] text-[#1d4ed8] font-bold mt-0.5 tabular-nums">
+                        <div className="text-[10.5px] text-[#1d4ed8] dark:text-[#5ceeff] font-bold mt-0.5 tabular-nums">
                           গাড়ি ভাড়া: {formatTaka(dailyVehicleRent)}
                         </div>
                       </div>
 
                       {/* Monthly Stats */}
-                      <div className="p-2.5 bg-[#eff6ff] rounded-xl border border-[#bfdbfe]">
-                        <div className="text-[10px] font-bold text-[#1e3a8a] mb-0.5">
+                      <div className="p-2.5 bg-emerald-50/75 dark:bg-[#152647] rounded-xl border border-emerald-300 dark:border-emerald-600/60">
+                        <div className="text-[10px] font-bold text-slate-700 dark:text-slate-200 mb-0.5">
                           চলতি মাসে ({reportMonth})
                         </div>
-                        <div className="text-base font-black text-[#1d4ed8] tabular-nums">
+                        <div className="text-base font-black text-emerald-800 dark:text-[#22ff66] tabular-nums">
                           {toBengaliDigits(groupMonthlyTripCount)} <span className="text-xs font-semibold">টি ট্রিপ</span>
                         </div>
-                        <div className="text-[11px] text-[#1e3a8a] mt-0.5 tabular-nums">
-                          যাত্রী: {toBengaliDigits(monthlySeats)} | আয়: <strong className="text-[#16a34a]">{formatTaka(monthlyAmount)}</strong>
+                        <div className="text-[11px] text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">
+                          যাত্রী: {toBengaliDigits(monthlySeats)} | আয়: <strong className="text-emerald-800 dark:text-[#22ff66]">{formatTaka(monthlyAmount)}</strong>
                         </div>
-                        <div className="text-[10.5px] text-[#1d4ed8] font-bold mt-0.5 tabular-nums">
+                        <div className="text-[10.5px] text-slate-700 dark:text-[#5ceeff] font-bold mt-0.5 tabular-nums">
                           গাড়ি ভাড়া: {formatTaka(monthlyVehicleRent)}
                         </div>
                       </div>
@@ -1003,7 +1021,7 @@ export const VehiclesPage: React.FC<{
 
                     {/* Direct WhatsApp Shareholder Report Action */}
                     {normalizeWhatsAppPhone(o.ownerPhone) && (
-                      <div className="pt-1.5 border-t border-slate-200">
+                      <div className="pt-1.5 border-t border-slate-200 dark:border-[#254173]">
                         <a
                           href={buildWhatsAppUrl(
                             o.ownerPhone,
@@ -1030,9 +1048,9 @@ export const VehiclesPage: React.FC<{
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="w-full py-2 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                          className="w-full py-2 px-3 vms-seatplan-btn rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                         >
-                          <MessageCircle className="w-4 h-4" />
+                          <MessageCircle className="w-4 h-4 text-emerald-700 dark:text-[#22ff66]" />
                           <span>হোয়াটসঅ্যাপে হিসাব পাঠান ({o.ownerPhone})</span>
                         </a>
                       </div>
@@ -1049,14 +1067,14 @@ export const VehiclesPage: React.FC<{
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
-              <h3 className="text-sm sm:text-base font-bold text-white">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
                 {editingVehicle ? 'গাড়ি ও শেয়ারহোল্ডার তথ্য সম্পাদনা' : 'নতুন গাড়ি ও শেয়ারহোল্ডার সংযোজন'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1304,7 +1322,7 @@ export const VehiclesPage: React.FC<{
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-md cursor-pointer transition-all"
+                  className="flex-1 sm:flex-none px-5 py-2.5 min-h-[44px] vms-seatplan-btn rounded-xl text-xs font-bold cursor-pointer transition-all"
                 >
                   {editingVehicle ? 'গাড়ির তথ্য আপডেট করুন' : 'নতুন গাড়ি সংরক্ষণ করুন'}
                 </button>
@@ -1321,15 +1339,15 @@ export const VehiclesPage: React.FC<{
           onClick={() => setIsDriverPopupOpen(false)}
         >
           <div
-            className="bg-white rounded-t-2xl sm:rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 flex flex-col max-h-[85dvh] overflow-hidden"
+            className="bg-white rounded-t-2xl sm:rounded-2xl max-w-sm w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[85dvh] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
               <div className="flex items-center gap-2 min-w-0">
-                <Truck className="w-4 h-4 text-[#bfdbfe] shrink-0" />
+                <Truck className="w-4 h-4 text-[#0284c7] dark:text-[#5ceeff] shrink-0" />
                 <div className="min-w-0">
-                  <h4 className="text-sm font-bold text-white truncate">ড্রাইভারের তালিকা</h4>
-                  <p className="text-[10px] text-[#dbeafe] truncate">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">ড্রাইভারের তালিকা</h4>
+                  <p className="text-[10px] text-slate-600 dark:text-slate-300 truncate">
                     মোট {toBengaliDigits(drivers.length)} জন ড্রাইভার
                   </p>
                 </div>
@@ -1337,7 +1355,7 @@ export const VehiclesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setIsDriverPopupOpen(false)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1374,7 +1392,7 @@ export const VehiclesPage: React.FC<{
                         setDriverName(driverSearch.trim());
                         setIsDriverPopupOpen(false);
                       }}
-                      className="px-3 py-2 min-h-[40px] bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold cursor-pointer"
+                      className="px-3 py-2 min-h-[40px] vms-seatplan-btn rounded-xl text-xs font-bold cursor-pointer"
                     >
                       "{driverSearch.trim()}" ব্যবহার করুন
                     </button>
@@ -1400,7 +1418,7 @@ export const VehiclesPage: React.FC<{
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
                           className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected ? 'bg-[#1d4ed8] text-white' : 'bg-[#f8fafc] text-[#1d4ed8]'
+                            isSelected ? 'vms-seatplan-block text-slate-900 dark:text-[#00e5ff]' : 'bg-[#f8fafc] text-[#1d4ed8]'
                           }`}
                         >
                           <Truck className="w-3.5 h-3.5" />
@@ -1445,11 +1463,11 @@ export const VehiclesPage: React.FC<{
       {/* Seat Map Preview Modal */}
       {previewVehicle && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full shadow-2xl border border-[#b6c5d8] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
               <div className="min-w-0">
-                <h3 className="font-bold text-sm sm:text-base text-white truncate">{previewVehicle.regNo}</h3>
-                <p className="text-[11px] text-[#dbeafe] truncate">
+                <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">{previewVehicle.regNo}</h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                   শেয়ারহোল্ডার: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা:{' '}
                   {toBengaliDigits(getEffectiveSeatCapacity(previewVehicle.seatCapacity, previewVehicle.hasEngineCoverSeats))} সিট
                   {previewVehicle.hasEngineCoverSeats && supportsEngineCover(previewVehicle.seatCapacity)
@@ -1460,7 +1478,7 @@ export const VehiclesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setPreviewVehicle(null)}
-                className="p-1.5 text-[#dbeafe] hover:text-white hover:bg-white/15 rounded-lg cursor-pointer shrink-0"
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1482,9 +1500,57 @@ export const VehiclesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setPreviewVehicle(null)}
-                className="px-5 py-2 min-h-[44px] bg-[#1e3a8a] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold cursor-pointer"
+                className="px-5 py-2 min-h-[44px] vms-seatplan-btn rounded-xl text-xs font-bold cursor-pointer"
               >
                 বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Vehicle Delete Confirmation Modal */}
+      {confirmDeleteVehicle && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-[#b6c5d8] overflow-hidden">
+            <div className="px-4 py-3 vms-seatplan-route-header">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-600 dark:text-[#ff4d6d]" />
+                <span>গাড়ি মুছে ফেলা নিশ্চিত করুন</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => !deletingVehicle && setConfirmDeleteVehicle(null)}
+                className="p-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/15 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs text-slate-800 dark:text-slate-200">
+              <p className="leading-relaxed">
+                আপনি কি নিশ্চিত যে <strong className="font-mono">{confirmDeleteVehicle.regNo}</strong> (শেয়ারহোল্ডার:{' '}
+                <strong>{confirmDeleteVehicle.ownerName || 'সাধারণ'}</strong>) গাড়িটি স্থায়ীভাবে মুছে ফেলতে চান?
+              </p>
+            </div>
+
+            <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0f1d36] border-t border-slate-200 dark:border-[#2b4a82] flex items-center justify-end gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={deletingVehicle}
+                onClick={() => setConfirmDeleteVehicle(null)}
+                className="px-4 py-2 min-h-[42px] bg-white hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                বাতিল
+              </button>
+              <button
+                type="button"
+                disabled={deletingVehicle}
+                onClick={executeDeleteVehicle}
+                className="px-4 py-2 min-h-[42px] bg-[#be123c] hover:bg-[#9f1239] text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingVehicle ? 'মুছে ফেলা হচ্ছে...' : 'স্থায়ীভাবে মুছুন'}</span>
               </button>
             </div>
           </div>

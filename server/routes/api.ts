@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import { GoogleGenAI } from '@google/genai';
 import {
   db,
@@ -13,6 +15,7 @@ import {
   getDefaultCompanyLoginConfig,
   generateValidSeatList,
   normalizeComparableDate,
+  DEV_NOTES_SCOPE,
   type StoredCompany,
   type StoredUser,
 } from '../db.ts';
@@ -27,6 +30,7 @@ import {
   destroySession,
   authMiddleware,
   requireRole,
+  getSessionUser,
   verifySignedTokenPayload,
   buildSafeSessionUser,
   type AuthenticatedRequest,
@@ -49,7 +53,17 @@ import type {
   CompleteTripCounterBreakdown,
   AdminNoteCategory,
   AdminTodoPriority,
+  RouteTimeStatus,
+  TeamMessagePriority,
+  CounterDepartureStatus,
+  TeamMessageAttachment,
+  TeamMessageAttachmentKind,
 } from '../../src/types/index.ts';
+import {
+  broadcastCompanyEvent,
+  getBengaliRoleLabel,
+  getOnlineCompanyUsers,
+} from '../realtime.ts';
 import { compareVehicleRegNo } from '../../src/utils/sortUtils.ts';
 import {
   isValidSeatCapacity,
@@ -57,6 +71,15 @@ import {
   supportsEngineCover,
   getEffectiveSeatCapacity,
 } from '../../src/utils/seatPlan.ts';
+import {
+  getTodayDhakaDateKey,
+  getNowDhakaTime12H,
+  addMinutesToClock12H,
+  parseClock12HToMinutes,
+  toDhakaIsoFromDateAndClock,
+  computeCounterBookingTimingStats,
+} from '../../src/utils/departureTiming.ts';
+import { sortCountersBySerial } from '../../src/utils/counterSort.ts';
 
 export const apiRouter = express.Router();
 
@@ -254,6 +277,28 @@ export function canManageSchedules(user?: User): boolean {
   return false;
 }
 
+// Rule 2.1 Permission helper for Counter Departure Now-Time Logging:
+// Allowed: Company Managers, সমন্বয়ক (Coordinator), সুপারভাইজার (Supervisor), or assigned Counter Operator (own counterId only)
+export function canRecordCounterDeparture(user?: User, counterId?: string): boolean {
+  if (!user) return false;
+  if (isSystemDeveloperRole(user)) return false;
+  const role = normalizeUserRole(user.role, user.companyId, user.loginId);
+  if (isCompanyManagerRole(role) || role === 'coordinator' || role === 'supervisor') {
+    return true;
+  }
+  if (role === 'booking_point' && Boolean(counterId) && user.counterId === counterId) {
+    return true;
+  }
+  return false;
+}
+
+function parseOptionalCoord(raw: unknown, min: number, max: number): number | undefined | 'invalid' {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) return 'invalid';
+  return Number(num.toFixed(6));
+}
+
 // Permission helper for Trip Expenses (Strictly Company Managers ONLY)
 export function canManageTripExpenses(user?: User): boolean {
   if (!user) return false;
@@ -329,6 +374,12 @@ function matchesLoginRoleGroup(role: User['role'], group?: string): boolean {
   if (group === 'counter_operator') {
     return role === 'booking_point';
   }
+  if (group === 'supervisor') {
+    return role === 'supervisor';
+  }
+  if (group === 'driver') {
+    return role === 'driver';
+  }
   if (group === 'advisor') {
     return role === 'advisor';
   }
@@ -339,6 +390,8 @@ function matchesLoginRoleGroup(role: User['role'], group?: string): boolean {
     return (
       role === 'fuel_manager' ||
       role === 'checker' ||
+      role === 'supervisor' ||
+      role === 'driver' ||
       role === 'coordinator' ||
       role === 'down_counter_head'
     );
@@ -1156,7 +1209,7 @@ apiRouter.get('/counters', authMiddleware, requireCompanyScope, (req: Authentica
       assignedUsers,
     };
   });
-  res.json({ counters: countersWithUsers });
+  res.json({ counters: sortCountersBySerial(countersWithUsers) });
 });
 
 // Add Counter (Company Managers ONLY)
@@ -1166,9 +1219,32 @@ apiRouter.post(
   requireCompanyScope,
   requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
-    const { name, code, address, phone, seatColor, counterType, tripDirection, passengerFare, commissionPercent } = req.body;
+    const {
+      name,
+      code,
+      address,
+      phone,
+      seatColor,
+      counterType,
+      tripDirection,
+      passengerFare,
+      commissionPercent,
+      serialNumber,
+      lat,
+      lng,
+    } = req.body;
     if (!name || !code || !seatColor) {
       return res.status(400).json({ error: 'কাউন্টারের নাম, কোড এবং সিট রঙ আবশ্যক।' });
+    }
+    const parsedSerial =
+      serialNumber !== undefined && serialNumber !== '' && serialNumber !== null && !isNaN(Number(serialNumber))
+        ? Math.max(0, Math.floor(Number(serialNumber)))
+        : undefined;
+
+    const parsedLat = parseOptionalCoord(lat, -90, 90);
+    const parsedLng = parseOptionalCoord(lng, -180, 180);
+    if (parsedLat === 'invalid' || parsedLng === 'invalid') {
+      return res.status(400).json({ error: 'সঠিক অক্ষাংশ (Lat -90..90) এবং দ্রাঘিমাংশ (Lng -180..180) দিন।' });
     }
 
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
@@ -1214,11 +1290,18 @@ apiRouter.post(
       seatColor: cleanColor,
       passengerFare: parsedPassengerFare,
       commissionPercent: parsedCommissionPercent,
+      ...(parsedSerial !== undefined ? { serialNumber: parsedSerial } : {}),
+      ...(typeof parsedLat === 'number' && typeof parsedLng === 'number'
+        ? { lat: parsedLat, lng: parsedLng }
+        : {}),
       status: 'active',
       createdAt: new Date().toISOString(),
     };
 
     db.getCounters().push(newCounter);
+    if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
+      db.upsertCounterGeo(companyId, newCounter.id, { lat: parsedLat, lng: parsedLng });
+    }
     db.save();
 
     db.logAudit({
@@ -1235,6 +1318,36 @@ apiRouter.post(
   }
 );
 
+// Batch Save Google Maps Route ETA & Distance per Counter (Managers & Coordinator)
+apiRouter.put(
+  '/counters/geo-etas',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক গুগোল ম্যাপস সময়সূচি ETA সেভ করতে পারবেন।' });
+    }
+    const companyId = getRequestCompanyId(req)!;
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (rawItems.length === 0) {
+      return res.status(400).json({ error: 'সংরক্ষণের জন্য কোনো কাউন্টার ETA পাওয়া যায়নি।' });
+    }
+
+    const updatedCount = db.batchSaveCounterEtas(companyId, rawItems);
+    broadcastCompanyEvent(companyId, {
+      type: 'time:schedule:updated',
+      companyId,
+      action: 'updated',
+    });
+
+    res.json({
+      success: true,
+      updatedCount,
+      counters: sortCountersBySerial(db.getCounters(companyId)),
+    });
+  }
+);
+
 // Update Counter
 apiRouter.put(
   '/counters/:id',
@@ -1243,10 +1356,31 @@ apiRouter.put(
   requireRole(['manager_1', 'manager_2', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    const { name, code, address, phone, seatColor, status, counterType, tripDirection, passengerFare, commissionPercent } = req.body;
+    const {
+      name,
+      code,
+      address,
+      phone,
+      seatColor,
+      status,
+      counterType,
+      tripDirection,
+      passengerFare,
+      commissionPercent,
+      serialNumber,
+      lat,
+      lng,
+      clearCoords,
+    } = req.body;
     const counter = db.getCounters().find((c) => c.id === id);
     if (!counter) {
       return res.status(404).json({ error: 'কাউন্টার পাওয়া যায়নি।' });
+    }
+
+    const parsedLat = parseOptionalCoord(lat, -90, 90);
+    const parsedLng = parseOptionalCoord(lng, -180, 180);
+    if (parsedLat === 'invalid' || parsedLng === 'invalid') {
+      return res.status(400).json({ error: 'সঠিক অক্ষাংশ (Lat -90..90) এবং দ্রাঘিমাংশ (Lng -180..180) দিন।' });
     }
 
     const activeCompany = getRequestCompanyId(req);
@@ -1255,6 +1389,32 @@ apiRouter.put(
     }
 
     const companyId = counter.companyId;
+
+    if (counter.isSystemFixed) {
+      const requestedName = name !== undefined ? String(name).trim() : counter.name;
+      const requestedType =
+        counterType !== undefined
+          ? counterType === 'master_booking'
+            ? 'master_booking'
+            : 'road_booking'
+          : counter.counterType;
+      const requestedDirection =
+        tripDirection !== undefined
+          ? tripDirection === 'DOWN'
+            ? 'DOWN'
+            : 'UP'
+          : counter.tripDirection;
+      if (
+        (requestedName && requestedName !== counter.name) ||
+        requestedType !== counter.counterType ||
+        requestedDirection !== counter.tripDirection ||
+        status === 'inactive'
+      ) {
+        return res.status(403).json({
+          error: 'স্থায়ী রোড বুকিং কাউন্টারের নাম, ধরন, দিক বা সক্রিয় অবস্থা পরিবর্তন করা যাবে না।',
+        });
+      }
+    }
 
     if (code) {
       const cleanCode = code.trim().toUpperCase();
@@ -1265,12 +1425,14 @@ apiRouter.put(
       counter.code = cleanCode;
     }
 
-    if (counterType) {
-      counter.counterType = counterType === 'master_booking' ? 'master_booking' : 'road_booking';
-    }
+    if (!counter.isSystemFixed) {
+      if (counterType) {
+        counter.counterType = counterType === 'master_booking' ? 'master_booking' : 'road_booking';
+      }
 
-    if (tripDirection !== undefined) {
-      counter.tripDirection = tripDirection === 'DOWN' ? 'DOWN' : 'UP';
+      if (tripDirection !== undefined) {
+        counter.tripDirection = tripDirection === 'DOWN' ? 'DOWN' : 'UP';
+      }
     }
 
     if (seatColor) {
@@ -1278,7 +1440,7 @@ apiRouter.put(
       const existingColor = db
         .getCounters(companyId)
         .find((c) => c.id !== id && c.status === 'active' && c.seatColor.toUpperCase() === cleanColor);
-      if (existingColor && (status !== 'inactive')) {
+      if (existingColor && (status !== 'inactive' || counter.isSystemFixed)) {
         return res.status(400).json({
           error: `এই সিট কালারটি (${cleanColor}) ইতিমধ্যেই '${existingColor.name}' কাউন্টারে ব্যবহৃত হচ্ছে। ভিন্ন রঙ নির্বাচন করুন।`,
         });
@@ -1286,7 +1448,7 @@ apiRouter.put(
       counter.seatColor = cleanColor;
     }
 
-    if (name) counter.name = name.trim();
+    if (name && !counter.isSystemFixed) counter.name = name.trim();
     if (address !== undefined) counter.address = address.trim();
     if (phone !== undefined) counter.phone = phone.trim();
     if (passengerFare !== undefined) {
@@ -1301,7 +1463,23 @@ apiRouter.put(
           ? Math.min(100, Math.max(0, Number(commissionPercent)))
           : 0;
     }
-    if (status) counter.status = status;
+    if (serialNumber !== undefined) {
+      if (serialNumber === '' || serialNumber === null) {
+        delete counter.serialNumber;
+      } else if (!isNaN(Number(serialNumber))) {
+        counter.serialNumber = Math.max(0, Math.floor(Number(serialNumber)));
+      }
+    }
+    if (status && !counter.isSystemFixed) counter.status = status;
+
+    if (clearCoords === true) {
+      db.upsertCounterGeo(companyId || activeCompany!, counter.id, { clearCoords: true });
+    } else if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
+      db.upsertCounterGeo(companyId || activeCompany!, counter.id, {
+        lat: parsedLat,
+        lng: parsedLng,
+      });
+    }
 
     db.save();
 
@@ -1337,6 +1515,9 @@ apiRouter.delete(
         existing.companyId !== activeCompany
       ) {
         return res.status(403).json({ error: 'অন্য কোম্পানির কাউন্টার মুছে ফেলার অনুমতি নেই।' });
+      }
+      if (existing?.isSystemFixed) {
+        return res.status(403).json({ error: 'স্থায়ী রোড বুকিং কাউন্টার মুছে ফেলা যাবে না।' });
       }
       const deleted = db.deleteCounter(req.params.id);
       db.logAudit({
@@ -1843,7 +2024,12 @@ apiRouter.delete(
 
 apiRouter.get('/routes', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
-  res.json({ routes: db.getRoutes(companyId) });
+  const rawRoutes = db.getRoutes(companyId);
+  const routes =
+    req.user?.role === 'driver'
+      ? rawRoutes.map((r) => ({ ...r, baseFare: 0 }))
+      : rawRoutes;
+  res.json({ routes });
 });
 
 apiRouter.post(
@@ -2078,16 +2264,20 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
     });
   }
 
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  const isDriverActor = actorRole === 'driver';
+
   const enrichedSchedules = schedules.map((s) => {
     const linkedRoute = routeMap.get(s.routeId);
     const col = getScheduleCollectionBreakdown(s, activeBookings);
     return {
       ...s,
       routeNumber: s.routeNumber ?? linkedRoute?.routeNumber,
-      vehicleRent: s.vehicleRent ?? linkedRoute?.baseFare ?? 0,
-      totalSeatCollection: col.seatCollection,
-      totalCargoCollection: col.cargoCollection,
-      totalCollection: col.totalCollection,
+      fare: isDriverActor ? 0 : s.fare,
+      vehicleRent: isDriverActor ? 0 : s.vehicleRent ?? linkedRoute?.baseFare ?? 0,
+      totalSeatCollection: isDriverActor ? 0 : col.seatCollection,
+      totalCargoCollection: isDriverActor ? 0 : col.cargoCollection,
+      totalCollection: isDriverActor ? 0 : col.totalCollection,
     };
   });
 
@@ -2107,11 +2297,36 @@ apiRouter.get('/schedules/:id', authMiddleware, requireCompanyScope, (req: Authe
     return res.status(404).json({ error: 'শিডিউল পাওয়া যায়নি।' });
   }
 
-  const bookings = db.getBookings(companyId).filter((b) => b.scheduleId === schedule.id && b.status === 'booked');
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  const isDriverActor = actorRole === 'driver';
+  const rawBookings = db.getBookings(companyId).filter((b) => b.scheduleId === schedule.id && b.status === 'booked');
+  const bookings = isDriverActor
+    ? rawBookings.map((b) => ({
+        ...b,
+        farePerSeat: 0,
+        grossSeatFare: 0,
+        commissionPercent: 0,
+        commissionAmount: 0,
+        seatFare: 0,
+        cargoFare: 0,
+        grossTotalFare: 0,
+        totalFare: 0,
+      }))
+    : rawBookings;
+  const safeSchedule = isDriverActor
+    ? {
+        ...schedule,
+        fare: 0,
+        vehicleRent: 0,
+        totalSeatCollection: 0,
+        totalCargoCollection: 0,
+        totalCollection: 0,
+      }
+    : schedule;
   const validSeats = generateValidSeatList(schedule.seatCapacity, schedule.hasEngineCoverSeats);
 
   res.json({
-    schedule,
+    schedule: safeSchedule,
     bookings,
     validSeats,
   });
@@ -2481,17 +2696,12 @@ apiRouter.post(
   }
 );
 
-// Digital UP Trip Chart Template (GET)
+// Digital UP Trip Chart Template (GET - readable by all authenticated company staff)
 apiRouter.get(
   '/trip-chart-template',
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল ট্রিপ চার্ট ব্যবহার করতে পারবেন।',
-      });
-    }
     const companyId = getRequestCompanyId(req)!;
     const template = db.getTripChartTemplate(companyId);
     res.json({ success: true, template });
@@ -2531,17 +2741,12 @@ apiRouter.put(
   }
 );
 
-// Date-wise Saved Digital UP Trip Charts (List with Schedule Date Summaries)
+// Date-wise Saved Digital UP Trip Charts (List with Schedule Date Summaries - readable by all company staff)
 apiRouter.get(
   '/trip-charts',
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক সংরক্ষিত ডিজিটাল চার্ট দেখতে পারবেন।',
-      });
-    }
     const companyId = getRequestCompanyId(req)!;
     const charts = db.getSavedTripCharts(companyId);
     const upSchedules = db
@@ -2604,17 +2809,12 @@ apiRouter.get(
   }
 );
 
-// Date-wise Saved Digital UP Trip Chart (GET single date)
+// Date-wise Saved Digital UP Trip Chart (GET single date - readable by all company staff)
 apiRouter.get(
   '/trip-charts/:date',
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
-      return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট দেখতে পারবেন।',
-      });
-    }
     const targetDate = String(req.params.date || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
       return res.status(400).json({ error: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন।' });
@@ -3355,11 +3555,8 @@ apiRouter.delete(
 // ==========================================
 
 apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (
-    req.user?.role === 'fuel_manager' ||
-    req.user?.role === 'checker' ||
-    req.user?.role === 'advisor'
-  ) {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'fuel_manager' || actorRole === 'driver') {
     return res.status(403).json({ error: 'আপনার রোল থেকে টিকিট বুকিং করার অনুমতি নেই।' });
   }
   const {
@@ -3388,24 +3585,41 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
     return res.status(400).json({ error: 'শিডিউল এবং কমপক্ষে একটি সিট অথবা মালের ভাড়া প্রদান করুন।' });
   }
 
-  // Determine effective counter
+  // Strict Counter vs Road Booking Access Matrix
   const companyId = getRequestCompanyId(req);
+  const companyCounters = db.getCounters(companyId);
   let effectiveCounterId = counterId;
-  if (req.user?.role === 'booking_point' && req.user.counterId) {
-    // Allow booking_point users to also book onto an active road_booking counter of their own company
-    const requestedCounter = counterId
-      ? db.getCounters(companyId).find((c) => c.id === counterId)
-      : undefined;
-    if (
-      requestedCounter &&
-      requestedCounter.status === 'active' &&
-      requestedCounter.counterType === 'road_booking' &&
-      (!companyId || !requestedCounter.companyId || requestedCounter.companyId === companyId)
-    ) {
-      effectiveCounterId = requestedCounter.id;
-    } else {
-      effectiveCounterId = req.user.counterId;
+
+  if (actorRole === 'booking_point') {
+    if (!req.user?.counterId) {
+      return res.status(403).json({ error: 'কাউন্টার মাস্টারের জন্য নির্ধারিত কাউন্টার পাওয়া যায়নি।' });
     }
+    const ownCounter = companyCounters.find((c) => c.id === req.user!.counterId);
+    const requestedCounter = counterId ? companyCounters.find((c) => c.id === counterId) : undefined;
+    if (
+      (requestedCounter && requestedCounter.counterType === 'road_booking') ||
+      (counterId && counterId !== req.user.counterId)
+    ) {
+      return res.status(403).json({
+        error: 'কাউন্টার মাস্টার রোড বুকিং এন্ট্রি দিতে পারবেন না। শুধুমাত্র নিজস্ব কাউন্টার থেকে টিকিট বুক করুন।',
+      });
+    }
+    if (!ownCounter || ownCounter.counterType === 'road_booking') {
+      return res.status(403).json({ error: 'কাউন্টার মাস্টার শুধুমাত্র কাউন্টার বুকিং এন্ট্রি দিতে পারবেন।' });
+    }
+    effectiveCounterId = req.user.counterId;
+  } else if (actorRole === 'supervisor' || actorRole === 'checker' || actorRole === 'advisor') {
+    const requestedCounter = counterId ? companyCounters.find((c) => c.id === counterId) : undefined;
+    if (
+      !requestedCounter ||
+      requestedCounter.status !== 'active' ||
+      requestedCounter.counterType !== 'road_booking'
+    ) {
+      return res.status(403).json({
+        error: 'আপনার রোল থেকে শুধুমাত্র রোড বুকিং কাউন্টারে এন্ট্রি দেওয়া যাবে।',
+      });
+    }
+    effectiveCounterId = requestedCounter.id;
   }
 
   if (!effectiveCounterId) {
@@ -3466,15 +3680,42 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
 
 // Edit / Update Existing Booking
 apiRouter.put('/bookings/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (
-    req.user?.role === 'fuel_manager' ||
-    req.user?.role === 'checker' ||
-    req.user?.role === 'advisor'
-  ) {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'fuel_manager' || actorRole === 'driver') {
     return res.status(403).json({ error: 'আপনার রোল থেকে বুকিং এডিট করার অনুমতি নেই।' });
   }
 
   const companyId = getRequestCompanyId(req);
+  const companyCounters = db.getCounters(companyId);
+  const existingBooking = db.getBookings(companyId).find((b) => b.id === req.params.id);
+  if (!existingBooking) {
+    return res.status(404).json({ error: 'বুকিং খুঁজে পাওয়া যায়নি।' });
+  }
+  const existingCounter = companyCounters.find((c) => c.id === existingBooking.counterId);
+
+  if (actorRole === 'booking_point') {
+    if (
+      existingCounter?.counterType === 'road_booking' ||
+      !req.user?.counterId ||
+      existingBooking.counterId !== req.user.counterId
+    ) {
+      return res.status(403).json({ error: 'কাউন্টার মাস্টার রোড বুকিং বা অন্য কাউন্টারের বুকিং এডিট করতে পারবেন না।' });
+    }
+    if (req.body?.counterId && req.body.counterId !== existingBooking.counterId) {
+      return res.status(403).json({ error: 'কাউন্টার পরিবর্তন করার অনুমতি নেই।' });
+    }
+  } else if (actorRole === 'supervisor' || actorRole === 'checker' || actorRole === 'advisor') {
+    if (!existingCounter || existingCounter.counterType !== 'road_booking') {
+      return res.status(403).json({ error: 'আপনার রোল থেকে শুধুমাত্র রোড বুকিং এডিট করা যাবে।' });
+    }
+    if (req.body?.counterId) {
+      const targetCounter = companyCounters.find((c) => c.id === req.body.counterId);
+      if (!targetCounter || targetCounter.status !== 'active' || targetCounter.counterType !== 'road_booking') {
+        return res.status(403).json({ error: 'শুধুমাত্র সক্রিয় রোড বুকিং কাউন্টার নির্বাচন করা যাবে।' });
+      }
+    }
+  }
+
   const {
     counterId,
     passengerName,
@@ -3528,7 +3769,7 @@ apiRouter.put('/bookings/:id', authMiddleware, requireCompanyScope, (req: Authen
       companyId,
       updatedByUserId: req.user!.id,
       updatedByUserName: req.user!.name,
-      updatedByRole: req.user!.role,
+      updatedByRole: actorRole,
       updatedByCounterId: req.user!.counterId,
       counterId,
       passengerName: String(passengerName || 'যাত্রী'),
@@ -3552,7 +3793,7 @@ apiRouter.put('/bookings/:id', authMiddleware, requireCompanyScope, (req: Authen
   } catch (err: any) {
     const msg = err?.message || 'বুকিং আপডেট করা সম্ভব হয়নি।';
     const statusCode =
-      msg.includes('অনুমতি নেই') || msg.includes('অন্য কোম্পানি')
+      msg.includes('অনুমতি নেই') || msg.includes('অন্য কোম্পানি') || msg.includes('পারবেন না') || msg.includes('রোড বুকিং')
         ? 403
         : msg.includes('ইতিমধ্যেই')
         ? 409
@@ -3567,18 +3808,35 @@ apiRouter.post(
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
-    if (
-      req.user?.role === 'fuel_manager' ||
-      req.user?.role === 'checker' ||
-      req.user?.role === 'advisor'
-    ) {
+    const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+    if (actorRole === 'fuel_manager' || actorRole === 'driver') {
       return res.status(403).json({ error: 'আপনার রোল থেকে বুকিং বাতিল করার অনুমতি নেই।' });
     }
+    const companyId = getRequestCompanyId(req);
+    const existingBooking = db.getBookings(companyId).find((b) => b.id === req.params.id);
+    if (!existingBooking) {
+      return res.status(404).json({ error: 'বুকিং খুঁজে পাওয়া যায়নি।' });
+    }
+    const existingCounter = db.getCounters(companyId).find((c) => c.id === existingBooking.counterId);
+    if (actorRole === 'booking_point') {
+      if (
+        existingCounter?.counterType === 'road_booking' ||
+        !req.user?.counterId ||
+        existingBooking.counterId !== req.user.counterId
+      ) {
+        return res.status(403).json({ error: 'কাউন্টার মাস্টার রোড বুকিং বা অন্য কাউন্টারের বুকিং বাতিল করতে পারবেন না।' });
+      }
+    } else if (actorRole === 'supervisor' || actorRole === 'checker' || actorRole === 'advisor') {
+      if (!existingCounter || existingCounter.counterType !== 'road_booking') {
+        return res.status(403).json({ error: 'আপনার রোল থেকে শুধুমাত্র রোড বুকিং বাতিল করা যাবে।' });
+      }
+    }
+
     try {
       const cancelled = db.cancelBooking(req.params.id, {
         id: req.user!.id,
         name: req.user!.name,
-        role: req.user!.role,
+        role: actorRole,
       });
       res.json({ success: true, message: 'বুকিং বাতিল করা হয়েছে।', booking: cancelled });
     } catch (err: any) {
@@ -3589,8 +3847,9 @@ apiRouter.post(
 
 // Thermal Print Tracking
 apiRouter.post('/bookings/:id/print', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (req.user?.role === 'advisor') {
-    return res.status(403).json({ error: 'এ্যাডভাইজার রোলে কাউন্টার টিকিট প্রিন্ট রেকর্ড পরিবর্তন করা যাবে না।' });
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'advisor' || actorRole === 'driver') {
+    return res.status(403).json({ error: 'আপনার রোল থেকে কাউন্টার টিকিট প্রিন্ট রেকর্ড পরিবর্তন করা যাবে না।' });
   }
   try {
     const booking = db.incrementPrintCount(req.params.id);
@@ -4070,6 +4329,23 @@ apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: Aut
     recons = recons.filter((r) => r.operationalDate === date);
   }
   recons.sort((a, b) => b.reconciledAt.localeCompare(a.reconciledAt));
+  if (req.user?.role === 'driver') {
+    recons = recons.map((r) => ({
+      ...r,
+      upSeatCollection: 0,
+      upCargoCollection: 0,
+      upCollection: 0,
+      downSeatCollection: 0,
+      downCargoCollection: 0,
+      downCollection: 0,
+      totalSeatCollection: 0,
+      totalCargoCollection: 0,
+      combinedCollection: 0,
+      upVehicleRent: 0,
+      downVehicleRent: 0,
+      totalVehicleRent: 0,
+    }));
+  }
   res.json({ reconciliations: recons });
 });
 
@@ -4078,6 +4354,9 @@ apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: Aut
 // ==========================================
 
 apiRouter.get('/trip-expenses', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (req.user?.role === 'driver') {
+    return res.json({ success: true, expenses: [] });
+  }
   const companyId = getRequestCompanyId(req)!;
   const { date, startDate, endDate } = req.query;
   let expenses = [...db.getTripExpenses(companyId)];
@@ -5046,11 +5325,33 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
       tripDirection: cnt.tripDirection || 'UP',
       seatColor: cnt.seatColor,
       seatsSold: cntSeats,
+      bookingsCount: cntBookings.length,
       seatRevenue,
       cargoRevenue,
       totalRevenue: seatRevenue + cargoRevenue,
     };
   });
+
+  const isDriverActor = normalizedRole === 'driver';
+  const safeVehicleCollections = isDriverActor
+    ? vehicleWiseCollections.map((v) => ({
+        ...v,
+        vehicleRent: 0,
+        upCollection: 0,
+        downCollection: 0,
+        seatCollection: 0,
+        cargoCollection: 0,
+        total: 0,
+      }))
+    : vehicleWiseCollections;
+  const safeCounterSales = isDriverActor
+    ? counterWiseSales.map((c) => ({
+        ...c,
+        seatRevenue: 0,
+        cargoRevenue: 0,
+        totalRevenue: 0,
+      }))
+    : counterWiseSales;
 
   res.json({
     date: effectiveDate,
@@ -5061,19 +5362,19 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
     seatsSold,
     ticketSales,
     activeTrips,
-    totalSeatCollections,
-    totalCargoCollections,
-    totalCollections,
-    totalVehicleRent,
-    upVehicleRent,
-    downVehicleRent,
+    totalSeatCollections: isDriverActor ? 0 : totalSeatCollections,
+    totalCargoCollections: isDriverActor ? 0 : totalCargoCollections,
+    totalCollections: isDriverActor ? 0 : totalCollections,
+    totalVehicleRent: isDriverActor ? 0 : totalVehicleRent,
+    upVehicleRent: isDriverActor ? 0 : upVehicleRent,
+    downVehicleRent: isDriverActor ? 0 : downVehicleRent,
     totalVehicles,
     nightHoldTrips,
     availableVehicles,
     nightHoldVehicleIds,
     unreconciledTrips,
-    vehicleWiseCollections,
-    counterWiseSales,
+    vehicleWiseCollections: safeVehicleCollections,
+    counterWiseSales: safeCounterSales,
   });
 });
 
@@ -5178,18 +5479,28 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (
   const fuelToSalesRatio =
     totalTicketSales > 0 ? Math.round((totalFuelExpense / totalTicketSales) * 1000) / 10 : 0;
 
+  const isDriverActor = normalizedRole === 'driver';
+  const safeDays = isDriverActor
+    ? days.map((d) => ({
+        ...d,
+        ticketSalesAmount: 0,
+        fuelExpenseAmount: 0,
+        netBalance: 0,
+      }))
+    : days;
+
   res.json({
     startDate: resolvedStart,
     endDate: dateList[dateList.length - 1] || resolvedEnd,
-    days,
+    days: safeDays,
     totals: {
-      totalTicketSales,
-      totalFuelExpense,
-      totalNetBalance,
+      totalTicketSales: isDriverActor ? 0 : totalTicketSales,
+      totalFuelExpense: isDriverActor ? 0 : totalFuelExpense,
+      totalNetBalance: isDriverActor ? 0 : totalNetBalance,
       totalTicketsCount,
       totalSeatsSold,
       totalFuelLiters,
-      fuelToSalesRatio,
+      fuelToSalesRatio: isDriverActor ? 0 : fuelToSalesRatio,
     },
   });
 });
@@ -5715,7 +6026,10 @@ apiRouter.post(
 apiRouter.get('/fuel/settings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const settings = db.getFuelSettings(companyId);
-  res.json({ success: true, settings });
+  res.json({
+    success: true,
+    settings: req.user?.role === 'driver' ? { ...settings, fuelPricePerLiter: 0 } : settings,
+  });
 });
 
 apiRouter.post(
@@ -5762,6 +6076,16 @@ apiRouter.get('/fuel/entries', authMiddleware, requireCompanyScope, (req: Authen
         e.supervisor.toLowerCase().includes(q) ||
         e.route.toLowerCase().includes(q)
     );
+  }
+
+  if (req.user?.role === 'driver') {
+    entries = entries.map((e) => ({
+      ...e,
+      fuelRatePerLiter: 0,
+      totalCost: 0,
+      expectedFuelCost: 0,
+      fuelCostDifference: 0,
+    }));
   }
 
   res.json({ success: true, entries });
@@ -5913,201 +6237,183 @@ apiRouter.delete(
 );
 
 // ==========================================
-// 12B. ADMIN NOTEPAD & TO-DO LIST (Strictly Master Admin / Manager-1 ONLY)
+// 12B. ADMIN & DEVELOPER NOTEPAD + PUBLIC PINNED TO-DO NOTICE BOARD
 // ==========================================
 
 const VALID_NOTE_CATEGORIES = new Set<AdminNoteCategory>(['general', 'urgent', 'vehicle', 'staff', 'finance']);
 const VALID_TODO_PRIORITIES = new Set<AdminTodoPriority>(['high', 'medium', 'low']);
 
-apiRouter.get(
-  '/admin-notes',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) এই নোটপ্যাড দেখতে পারবেন।' });
-    }
-    const notes = db.getAdminNotes(companyId);
-    res.json({ success: true, notes });
+function resolveNotesAndTodosScope(
+  req: AuthenticatedRequest
+): { scopeId: string; isDev: boolean; canManage: boolean } | null {
+  if (isSystemDeveloperRole(req.user)) {
+    return { scopeId: DEV_NOTES_SCOPE, isDev: true, canManage: true };
   }
-);
+  const companyId = getRequestCompanyId(req);
+  if (!companyId) return null;
+  return {
+    scopeId: companyId,
+    isDev: false,
+    canManage: isWaybillMasterAdmin(req.user),
+  };
+}
 
-apiRouter.post(
-  '/admin-notes',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) নোট তৈরি করতে পারবেন।' });
-    }
-    const title = String(req.body?.title || '').trim();
-    const content = String(req.body?.content || '').trim();
-    const rawCat = String(req.body?.category || 'general') as AdminNoteCategory;
-    const category: AdminNoteCategory = VALID_NOTE_CATEGORIES.has(rawCat) ? rawCat : 'general';
-    const isPinned = Boolean(req.body?.isPinned);
-
-    if (!title && !content) {
-      return res.status(400).json({ error: 'নোটের শিরোনাম অথবা বিবরণ লিখুন।' });
-    }
-
-    const note = db.createAdminNote(companyId, {
-      title: title || 'শিরোনামহীন নোট',
-      content,
-      category,
-      isPinned,
-      createdByUserId: req.user!.id,
-      createdByName: req.user!.name,
-    });
-    res.json({ success: true, note });
+apiRouter.get('/admin-notes', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) এবং সিস্টেম ডেভেলপার এই নোটপ্যাড দেখতে পারবেন।' });
   }
-);
+  const notes = db.getAdminNotes(scope.scopeId);
+  res.json({ success: true, notes });
+});
 
-apiRouter.put(
-  '/admin-notes/:id',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'অনুমতি নেই।' });
-    }
-    const updates: any = {};
-    if (req.body?.title !== undefined) updates.title = String(req.body.title).trim() || 'শিরোনামহীন নোট';
-    if (req.body?.content !== undefined) updates.content = String(req.body.content);
-    if (req.body?.category !== undefined) {
-      const rawCat = String(req.body.category) as AdminNoteCategory;
-      updates.category = VALID_NOTE_CATEGORIES.has(rawCat) ? rawCat : 'general';
-    }
-    if (req.body?.isPinned !== undefined) updates.isPinned = Boolean(req.body.isPinned);
+apiRouter.post('/admin-notes', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'নোট তৈরি করার অনুমতি নেই।' });
+  }
+  const title = String(req.body?.title || '').trim();
+  const content = String(req.body?.content || '').trim();
+  const rawCat = String(req.body?.category || 'general') as AdminNoteCategory;
+  const category: AdminNoteCategory = VALID_NOTE_CATEGORIES.has(rawCat) ? rawCat : 'general';
+  const isPinned = Boolean(req.body?.isPinned);
+  const isLocked = Boolean(req.body?.isLocked);
 
-    const updated = db.updateAdminNote(companyId, req.params.id, updates);
+  if (!title && !content) {
+    return res.status(400).json({ error: 'নোটের শিরোনাম অথবা বিবরণ লিখুন।' });
+  }
+
+  const note = db.createAdminNote(scope.scopeId, {
+    title: title || 'শিরোনামহীন নোট',
+    content,
+    category,
+    isPinned,
+    isLocked,
+    createdByUserId: req.user!.id,
+    createdByName: req.user!.name,
+  });
+  res.json({ success: true, note });
+});
+
+apiRouter.put('/admin-notes/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'অনুমতি নেই।' });
+  }
+  const updates: any = {};
+  if (req.body?.title !== undefined) updates.title = String(req.body.title).trim() || 'শিরোনামহীন নোট';
+  if (req.body?.content !== undefined) updates.content = String(req.body.content);
+  if (req.body?.category !== undefined) {
+    const rawCat = String(req.body.category) as AdminNoteCategory;
+    updates.category = VALID_NOTE_CATEGORIES.has(rawCat) ? rawCat : 'general';
+  }
+  if (req.body?.isPinned !== undefined) updates.isPinned = Boolean(req.body.isPinned);
+  if (req.body?.isLocked !== undefined) updates.isLocked = Boolean(req.body.isLocked);
+
+  try {
+    const updated = db.updateAdminNote(scope.scopeId, req.params.id, updates);
     if (!updated) {
       return res.status(404).json({ error: 'নোটটি খুঁজে পাওয়া যায়নি।' });
     }
     res.json({ success: true, note: updated });
+  } catch (err: any) {
+    return res.status(403).json({ error: err?.message || 'লক করা নোট পরিবর্তন করা যাবে না।' });
   }
-);
+});
 
-apiRouter.delete(
-  '/admin-notes/:id',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'অনুমতি নেই।' });
-    }
-    const ok = db.deleteAdminNote(companyId, req.params.id);
+apiRouter.delete('/admin-notes/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'অনুমতি নেই।' });
+  }
+  try {
+    const ok = db.deleteAdminNote(scope.scopeId, req.params.id);
     if (!ok) {
       return res.status(404).json({ error: 'নোটটি খুঁজে পাওয়া যায়নি।' });
     }
     res.json({ success: true });
+  } catch (err: any) {
+    return res.status(403).json({ error: err?.message || 'লক করা নোট মুছে ফেলা যাবে না।' });
   }
-);
+});
 
-apiRouter.get(
-  '/admin-todos',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) টু-ডু লিস্ট দেখতে পারবেন।' });
-    }
-    const todos = db.getAdminTodos(companyId);
-    res.json({ success: true, todos });
+// Readable by ALL authenticated company users (including driver, supervisor, booking_point) + system_developer
+apiRouter.get('/admin-todos', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope) {
+    return res.status(403).json({ error: 'কোম্পানি বা ডেভেলপার অ্যাক্সেস পাওয়া যায়নি।' });
   }
-);
+  const todos = db.getAdminTodos(scope.scopeId);
+  res.json({ success: true, todos });
+});
 
-apiRouter.post(
-  '/admin-todos',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) কাজ যোগ করতে পারবেন।' });
-    }
-    const title = String(req.body?.title || '').trim();
-    const notes = req.body?.notes !== undefined ? String(req.body.notes).trim() : '';
-    const dueDate = req.body?.dueDate !== undefined ? String(req.body.dueDate).trim() : '';
-    const rawPriority = String(req.body?.priority || 'medium') as AdminTodoPriority;
-    const priority: AdminTodoPriority = VALID_TODO_PRIORITIES.has(rawPriority) ? rawPriority : 'medium';
-
-    if (!title) {
-      return res.status(400).json({ error: 'কাজের শিরোনাম লিখুন।' });
-    }
-
-    const todo = db.createAdminTodo(companyId, {
-      title,
-      notes,
-      priority,
-      dueDate,
-      createdByUserId: req.user!.id,
-    });
-    res.json({ success: true, todo });
+apiRouter.post('/admin-todos', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'কাজ যোগ করার অনুমতি নেই।' });
   }
-);
+  const title = String(req.body?.title || '').trim();
+  const notes = req.body?.notes !== undefined ? String(req.body.notes).trim() : '';
+  const dueDate = req.body?.dueDate !== undefined ? String(req.body.dueDate).trim() : '';
+  const rawPriority = String(req.body?.priority || 'medium') as AdminTodoPriority;
+  const priority: AdminTodoPriority = VALID_TODO_PRIORITIES.has(rawPriority) ? rawPriority : 'medium';
+  const isPinned = Boolean(req.body?.isPinned);
 
-apiRouter.put(
-  '/admin-todos/:id',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'অনুমতি নেই।' });
-    }
-    const updates: any = {};
-    if (req.body?.title !== undefined) {
-      const trimmedTitle = String(req.body.title).trim();
-      if (!trimmedTitle) {
-        return res.status(400).json({ error: 'কাজের শিরোনাম খালি রাখা যাবে না।' });
-      }
-      updates.title = trimmedTitle;
-    }
-    if (req.body?.notes !== undefined) updates.notes = String(req.body.notes);
-    if (req.body?.dueDate !== undefined) updates.dueDate = String(req.body.dueDate);
-    if (req.body?.priority !== undefined) {
-      const rawPriority = String(req.body.priority) as AdminTodoPriority;
-      updates.priority = VALID_TODO_PRIORITIES.has(rawPriority) ? rawPriority : 'medium';
-    }
-    if (req.body?.isCompleted !== undefined) updates.isCompleted = Boolean(req.body.isCompleted);
-
-    const updated = db.updateAdminTodo(companyId, req.params.id, updates);
-    if (!updated) {
-      return res.status(404).json({ error: 'কাজটি খুঁজে পাওয়া যায়নি।' });
-    }
-    res.json({ success: true, todo: updated });
+  if (!title) {
+    return res.status(400).json({ error: 'কাজের শিরোনাম লিখুন।' });
   }
-);
 
-apiRouter.delete(
-  '/admin-todos/:id',
-  authMiddleware,
-  requireCompanyScope,
-  requireRole(['manager_1']),
-  (req: AuthenticatedRequest, res) => {
-    const companyId = getRequestCompanyId(req);
-    if (!companyId || !isWaybillMasterAdmin(req.user)) {
-      return res.status(403).json({ error: 'অনুমতি নেই।' });
-    }
-    const ok = db.deleteAdminTodo(companyId, req.params.id);
-    if (!ok) {
-      return res.status(404).json({ error: 'কাজটি খুঁজে পাওয়া যায়নি।' });
-    }
-    res.json({ success: true });
+  const todo = db.createAdminTodo(scope.scopeId, {
+    title,
+    notes,
+    priority,
+    dueDate,
+    isPinned,
+    createdByUserId: req.user!.id,
+  });
+  res.json({ success: true, todo });
+});
+
+apiRouter.put('/admin-todos/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'অনুমতি নেই।' });
   }
-);
+  const updates: any = {};
+  if (req.body?.title !== undefined) {
+    const trimmedTitle = String(req.body.title).trim();
+    if (!trimmedTitle) {
+      return res.status(400).json({ error: 'কাজের শিরোনাম খালি রাখা যাবে না।' });
+    }
+    updates.title = trimmedTitle;
+  }
+  if (req.body?.notes !== undefined) updates.notes = String(req.body.notes);
+  if (req.body?.dueDate !== undefined) updates.dueDate = String(req.body.dueDate);
+  if (req.body?.priority !== undefined) {
+    const rawPriority = String(req.body.priority) as AdminTodoPriority;
+    updates.priority = VALID_TODO_PRIORITIES.has(rawPriority) ? rawPriority : 'medium';
+  }
+  if (req.body?.isCompleted !== undefined) updates.isCompleted = Boolean(req.body.isCompleted);
+  if (req.body?.isPinned !== undefined) updates.isPinned = Boolean(req.body.isPinned);
+
+  const updated = db.updateAdminTodo(scope.scopeId, req.params.id, updates);
+  if (!updated) {
+    return res.status(404).json({ error: 'কাজটি খুঁজে পাওয়া যায়নি।' });
+  }
+  res.json({ success: true, todo: updated });
+});
+
+apiRouter.delete('/admin-todos/:id', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const scope = resolveNotesAndTodosScope(req);
+  if (!scope || (!scope.isDev && !scope.canManage)) {
+    return res.status(403).json({ error: 'অনুমতি নেই।' });
+  }
+  const ok = db.deleteAdminTodo(scope.scopeId, req.params.id);
+  if (!ok) {
+    return res.status(404).json({ error: 'কাজটি খুঁজে পাওয়া যায়নি।' });
+  }
+  res.json({ success: true });
+});
 
 // ==========================================
 // 13. VAULT SYNC & AUTO-REHYDRATION
@@ -6209,3 +6515,555 @@ apiRouter.post(
     }
   }
 );
+
+// ==========================================
+// 14. ROUTE & BUS TIME MANAGEMENT + GROUP MESSAGING
+// ==========================================
+
+apiRouter.get('/time-schedules', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const schedules = db.getRouteTimeSchedules(companyId);
+  res.json({ success: true, schedules });
+});
+
+apiRouter.post('/time-schedules', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক সময়সূচি তৈরি ও সম্পাদনা করতে পারবেন।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const routeId = String(req.body?.routeId || 'custom').trim();
+  const matchedRoute = db.getRoutes(companyId).find((r) => r.id === routeId);
+  const routeName = String(req.body?.routeName || matchedRoute?.name || '').trim();
+  const departureTime = String(req.body?.departureTime || '').trim();
+  const direction = req.body?.direction === 'DOWN' ? 'DOWN' : 'UP';
+
+  if (!routeName || !departureTime) {
+    return res.status(400).json({ error: 'রুট এবং গাড়ি ছাড়ার সময় নির্ধারণ করুন।' });
+  }
+
+  const rawStatus = String(req.body?.status || 'on_time') as RouteTimeStatus;
+  const status: RouteTimeStatus =
+    rawStatus === 'cancelled' || rawStatus === 'delayed' ? rawStatus : 'on_time';
+
+  const schedule = db.createRouteTimeSchedule(companyId, {
+    routeId,
+    routeName,
+    direction,
+    departureTime,
+    coachLabel: req.body?.coachLabel,
+    vehicleRegNo: req.body?.vehicleRegNo,
+    totalDurationMinutes: req.body?.totalDurationMinutes,
+    delayMinutes: req.body?.delayMinutes,
+    status,
+    delayReason: req.body?.delayReason,
+    stoppages: Array.isArray(req.body?.stoppages) ? req.body.stoppages : [],
+    isActive: req.body?.isActive !== false,
+    updatedBy: req.user!.name,
+  });
+
+  broadcastCompanyEvent(companyId, {
+    type: 'time:schedule:updated',
+    companyId,
+    action: 'created',
+    scheduleId: schedule.id,
+  });
+
+  res.json({ success: true, schedule });
+});
+
+apiRouter.put('/time-schedules/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক সময়সূচি পরিবর্তন করতে পারবেন।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const updates: any = { updatedBy: req.user!.name };
+  if (req.body?.routeId !== undefined) updates.routeId = String(req.body.routeId);
+  if (req.body?.routeName !== undefined) updates.routeName = String(req.body.routeName);
+  if (req.body?.direction === 'UP' || req.body?.direction === 'DOWN') updates.direction = req.body.direction;
+  if (req.body?.departureTime !== undefined) updates.departureTime = String(req.body.departureTime);
+  if (req.body?.coachLabel !== undefined) updates.coachLabel = String(req.body.coachLabel);
+  if (req.body?.vehicleRegNo !== undefined) updates.vehicleRegNo = String(req.body.vehicleRegNo);
+  if (req.body?.totalDurationMinutes !== undefined) updates.totalDurationMinutes = Number(req.body.totalDurationMinutes);
+  if (req.body?.delayMinutes !== undefined) updates.delayMinutes = Number(req.body.delayMinutes);
+  if (req.body?.status !== undefined) {
+    const rawStatus = String(req.body.status) as RouteTimeStatus;
+    updates.status = rawStatus === 'cancelled' || rawStatus === 'delayed' ? rawStatus : 'on_time';
+  }
+  if (req.body?.delayReason !== undefined) updates.delayReason = String(req.body.delayReason);
+  if (Array.isArray(req.body?.stoppages)) updates.stoppages = req.body.stoppages;
+  if (req.body?.isActive !== undefined) updates.isActive = Boolean(req.body.isActive);
+
+  const updated = db.updateRouteTimeSchedule(companyId, req.params.id, updates);
+  if (!updated) {
+    return res.status(404).json({ error: 'সময়সূচিটি খুঁজে পাওয়া যায়নি।' });
+  }
+
+  broadcastCompanyEvent(companyId, {
+    type: 'time:schedule:updated',
+    companyId,
+    action: 'updated',
+    scheduleId: updated.id,
+  });
+
+  res.json({ success: true, schedule: updated });
+});
+
+apiRouter.delete('/time-schedules/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'সময়সূচি মুছে ফেলার অনুমতি নেই।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const ok = db.deleteRouteTimeSchedule(companyId, req.params.id);
+  if (!ok) {
+    return res.status(404).json({ error: 'সময়সূচিটি খুঁজে পাওয়া যায়নি।' });
+  }
+
+  broadcastCompanyEvent(companyId, {
+    type: 'time:schedule:updated',
+    companyId,
+    action: 'deleted',
+    scheduleId: req.params.id,
+  });
+
+  res.json({ success: true });
+});
+
+apiRouter.post('/time-schedules/seed-from-routes', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক রুট থেকে সময়সূচি তৈরি করতে পারবেন।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const result = db.seedRouteTimeSchedulesFromRoutes(companyId, req.user!.name);
+
+  if (result.createdCount > 0) {
+    broadcastCompanyEvent(companyId, {
+      type: 'time:schedule:updated',
+      companyId,
+      action: 'seeded',
+    });
+  }
+
+  res.json({ success: true, ...result });
+});
+
+// ==========================================
+// 15. COUNTER DEPARTURE NOW-TIME DATABASE
+// ==========================================
+
+apiRouter.get('/counter-departures', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const date = typeof req.query?.date === 'string' ? req.query.date.trim() : undefined;
+  const vehicleRegNo = typeof req.query?.vehicleRegNo === 'string' ? req.query.vehicleRegNo.trim() : undefined;
+  const scheduleId = typeof req.query?.scheduleId === 'string' ? req.query.scheduleId.trim() : undefined;
+  const rawDir = typeof req.query?.direction === 'string' ? req.query.direction.trim().toUpperCase() : '';
+  const direction = rawDir === 'UP' || rawDir === 'DOWN' ? rawDir : undefined;
+
+  const logs = db.getCounterDepartureLogs(companyId, {
+    date,
+    vehicleRegNo,
+    scheduleId,
+    direction,
+  });
+
+  let bookingStats: Record<string, any> | undefined;
+  if (scheduleId) {
+    const schedule = db.getSchedules(companyId).find((s) => s.id === scheduleId);
+    if (schedule) {
+      const counters = db
+        .getCounters(companyId)
+        .filter((c) => c.status === 'active' && c.tripDirection === schedule.direction);
+      const bookings = db.getBookings(companyId).filter((b) => b.scheduleId === schedule.id);
+      bookingStats = computeCounterBookingTimingStats(schedule, counters, bookings, logs);
+    }
+  }
+
+  res.json({ success: true, logs, bookingStats });
+});
+
+apiRouter.post('/counter-departures', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const scheduleId = String(req.body?.scheduleId || '').trim();
+  const counterId = String(req.body?.counterId || '').trim();
+
+  if (!scheduleId || !counterId) {
+    return res.status(400).json({ error: 'ট্রিপ ও কাউন্টার নির্বাচন করুন।' });
+  }
+
+  if (!canRecordCounterDeparture(req.user, counterId)) {
+    return res.status(403).json({
+      error: 'কাউন্টার ছাড়ার সময় শুধুমাত্র নির্ধারিত কাউন্টার, সুপারভাইজার, সমন্বয়ক এবং ম্যানেজার রেকর্ড করতে পারবেন।',
+    });
+  }
+
+  const schedule = db.getSchedules(companyId).find((s) => s.id === scheduleId);
+  if (!schedule) {
+    return res.status(404).json({ error: 'ট্রিপ শিডিউল পাওয়া যায়নি।' });
+  }
+
+  const counter = db.getCounters(companyId).find((c) => c.id === counterId);
+  if (!counter) {
+    return res.status(404).json({ error: 'কাউন্টার পাওয়া যায়নি।' });
+  }
+
+  const dateStr = String(req.body?.date || schedule.date || getTodayDhakaDateKey()).trim();
+  const actualDepartureTime = String(req.body?.actualDepartureTime || '').trim() || getNowDhakaTime12H();
+  const actualMins = parseClock12HToMinutes(actualDepartureTime);
+  if (actualMins === null) {
+    return res.status(400).json({ error: 'সঠিক ১২-ঘণ্টার সময় ফরম্যাট দিন (যেমন: 07:35 AM)।' });
+  }
+
+  const estimatedMinutesFromOrigin = Math.max(0, Number(counter.estimatedMinutesFromOrigin || 0));
+  const estimatedCounterTime = addMinutesToClock12H(schedule.departureTime, estimatedMinutesFromOrigin);
+  const estMins = parseClock12HToMinutes(estimatedCounterTime);
+
+  let delayMinutes = 0;
+  if (estMins !== null) {
+    let diff = actualMins - estMins;
+    if (diff < -720) diff += 1440;
+    delayMinutes = diff;
+  }
+
+  const rawStatus = String(req.body?.status || '').trim();
+  const status: CounterDepartureStatus =
+    rawStatus === 'delayed' || delayMinutes > 10 ? 'delayed' : 'departed';
+  const actualDepartureIso = toDhakaIsoFromDateAndClock(dateStr, actualDepartureTime);
+  const note = req.body?.note ? String(req.body.note).trim().slice(0, 200) : undefined;
+  const canonicalRole = normalizeUserRole(req.user!.role, req.user!.companyId, req.user!.loginId);
+
+  const { log, isUpdate } = db.upsertCounterDepartureLog(companyId, {
+    date: dateStr,
+    scheduleId: schedule.id,
+    tripNo: schedule.tripNo,
+    vehicleRegNo: schedule.vehicleRegNo || 'অনির্ধারিত',
+    routeId: schedule.routeId,
+    routeName: schedule.routeName,
+    direction: schedule.direction === 'DOWN' ? 'DOWN' : 'UP',
+    counterId: counter.id,
+    counterName: counter.name,
+    counterCode: counter.code,
+    scheduledDepartureTime: schedule.departureTime,
+    estimatedMinutesFromOrigin,
+    estimatedCounterTime,
+    actualDepartureTime,
+    actualDepartureIso,
+    delayMinutes,
+    status,
+    note,
+    recordedById: req.user!.id,
+    recordedByName: req.user!.name,
+    recordedByRole: canonicalRole,
+  });
+
+  broadcastCompanyEvent(companyId, {
+    type: 'departure:log:updated',
+    companyId,
+    date: log.date,
+    scheduleId: log.scheduleId,
+    counterId: log.counterId,
+    log,
+  });
+
+  if (req.body?.broadcastToChat === true) {
+    const dirLabel = schedule.direction === 'DOWN' ? 'ডাউন' : 'আপ';
+    const delayLabel =
+      delayMinutes > 10
+        ? ` (+${toBnDigits(delayMinutes)} মি. বিলম্ব)`
+        : delayMinutes < -5
+        ? ` (${toBnDigits(Math.abs(delayMinutes))} মি. আগে)`
+        : ' (সময়মত)';
+    const chatText = `🚌 [${dirLabel}] ${schedule.vehicleRegNo} (${schedule.tripNo}) — "${counter.name}" কাউন্টার থেকে ${actualDepartureTime} টায় ছেড়েছে${delayLabel}।${note ? ` নোট: ${note}` : ''}`;
+
+    const { message, created } = db.createTeamMessage(companyId, {
+      senderId: req.user!.id,
+      senderName: req.user!.name,
+      senderRole: canonicalRole,
+      senderRoleLabel: getBengaliRoleLabel(canonicalRole),
+      text: chatText,
+      priority: status === 'delayed' ? 'urgent' : 'normal',
+      routeId: schedule.routeId,
+      routeName: schedule.routeName,
+      tripTime: actualDepartureTime,
+    });
+    if (created) {
+      broadcastCompanyEvent(companyId, {
+        type: 'chat:message:created',
+        companyId,
+        message,
+      });
+    }
+  }
+
+  res.json({ success: true, log, isUpdate });
+});
+
+apiRouter.delete('/counter-departures/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ছাড়ার সময় লগ মুছতে পারবেন।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const deletedLog = db.deleteCounterDepartureLog(companyId, req.params.id);
+  if (!deletedLog) {
+    return res.status(404).json({ error: 'ছাড়ার সময় লগ পাওয়া যায়নি।' });
+  }
+  broadcastCompanyEvent(companyId, {
+    type: 'departure:log:updated',
+    companyId,
+    date: deletedLog.date,
+    scheduleId: deletedLog.scheduleId,
+    counterId: deletedLog.counterId,
+  });
+  res.json({ success: true });
+});
+
+// ==========================================
+// 16. UNIFIED GROUP MESSAGING + 5MB MEDIA + PURGE
+// ==========================================
+
+const CHAT_MAX_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_CHAT_MIME_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
+};
+
+apiRouter.post('/team-messages/upload', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const rawName = String(req.body?.fileName || 'attachment').trim();
+  const mimeType = String(req.body?.mimeType || '').trim().toLowerCase();
+  const rawData = String(req.body?.dataBase64 || '').trim();
+  const chartDate = req.body?.chartDate ? String(req.body.chartDate).trim() : undefined;
+
+  const ext = ALLOWED_CHAT_MIME_TYPES[mimeType];
+  if (!ext) {
+    return res.status(400).json({ error: 'শুধুমাত্র JPG, PNG অথবা PDF ফাইল আপলোড করা যাবে।' });
+  }
+  if (!rawData) {
+    return res.status(400).json({ error: 'ফাইলের ডাটা পাওয়া যায়নি।' });
+  }
+
+  const base64Clean = rawData.includes(',') ? rawData.split(',')[1] : rawData;
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(base64Clean, 'base64');
+  } catch {
+    return res.status(400).json({ error: 'ফাইল ফরম্যাট সঠিক নয়।' });
+  }
+
+  if (!buffer || buffer.length === 0) {
+    return res.status(400).json({ error: 'খালি ফাইল আপলোড করা যাবে না।' });
+  }
+  if (buffer.length > CHAT_MAX_FILE_BYTES) {
+    return res.status(413).json({ error: 'ফাইলের সাইজ সর্বোচ্চ ৫ MB এর মধ্যে হতে হবে।' });
+  }
+
+  const safeCompany = path.basename(companyId);
+  const uploadDir = path.resolve(process.cwd(), 'data', 'chat-uploads', safeCompany);
+  fs.mkdirSync(uploadDir, { recursive: true });
+
+  const storedFileName = `att-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}.${ext}`;
+  const fullPath = path.join(uploadDir, storedFileName);
+  fs.writeFileSync(fullPath, buffer);
+
+  const requestedKind = String(req.body?.kind || '').trim();
+  const kind: TeamMessageAttachmentKind =
+    requestedKind === 'trip_chart_image' && ext !== 'pdf'
+      ? 'trip_chart_image'
+      : ext === 'pdf'
+      ? 'pdf'
+      : 'image';
+
+  const safeDisplayName =
+    path.basename(rawName).replace(/[^a-zA-Z0-9._\-\u0980-\u09FF ]/g, '_').slice(0, 120) ||
+    `file.${ext}`;
+
+  const attachment: TeamMessageAttachment = {
+    id: storedFileName,
+    kind,
+    fileName: safeDisplayName,
+    mimeType: mimeType as 'image/jpeg' | 'image/png' | 'application/pdf',
+    sizeBytes: buffer.length,
+    url: `/api/chat-files/${safeCompany}/${storedFileName}`,
+    ...(chartDate ? { chartDate } : {}),
+  };
+
+  res.json({ success: true, attachment });
+});
+
+apiRouter.get('/chat-files/:companyId/:fileName', (req, res) => {
+  const authHeader = req.headers.authorization;
+  const headerToken =
+    authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const queryToken = typeof req.query?.token === 'string' ? req.query.token.trim() : '';
+  const token = headerToken || queryToken;
+
+  const user = getSessionUser(token);
+  if (!user) {
+    return res.status(401).json({ error: 'ফাইল দেখতে লগইন করুন।' });
+  }
+  if (isSystemDeveloperRole(user)) {
+    return res.status(403).json({ error: 'কোম্পানির ফাইল দেখার অনুমতি নেই।' });
+  }
+
+  const reqCompany = path.basename(String(req.params.companyId || ''));
+  const safeFile = path.basename(String(req.params.fileName || ''));
+  if (!reqCompany || !safeFile || user.companyId !== reqCompany) {
+    return res.status(403).json({ error: 'এই কোম্পানির ফাইল দেখার অনুমতি নেই।' });
+  }
+
+  const fullPath = path.resolve(process.cwd(), 'data', 'chat-uploads', reqCompany, safeFile);
+  if (!fs.existsSync(fullPath)) {
+    return res.status(404).json({ error: 'ফাইলটি পাওয়া যায়নি বা মুছে ফেলা হয়েছে।' });
+  }
+
+  const lower = safeFile.toLowerCase();
+  const contentType = lower.endsWith('.png')
+    ? 'image/png'
+    : lower.endsWith('.pdf')
+    ? 'application/pdf'
+    : 'image/jpeg';
+
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.sendFile(fullPath);
+});
+
+apiRouter.get('/team-messages', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const since = typeof req.query?.since === 'string' ? req.query.since.trim() : undefined;
+  const messages = db.getTeamMessages(companyId, since);
+  const onlineUsers = getOnlineCompanyUsers(companyId);
+  res.json({ success: true, messages, onlineUsers });
+});
+
+apiRouter.post('/team-messages', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const text = String(req.body?.text || '').trim();
+
+  let attachment: TeamMessageAttachment | undefined;
+  if (req.body?.attachment && typeof req.body.attachment === 'object') {
+    const rawAtt = req.body.attachment as TeamMessageAttachment;
+    const expectedPrefix = `/api/chat-files/${path.basename(companyId)}/`;
+    if (
+      typeof rawAtt.url !== 'string' ||
+      !rawAtt.url.startsWith(expectedPrefix) ||
+      !ALLOWED_CHAT_MIME_TYPES[String(rawAtt.mimeType || '').toLowerCase()] ||
+      Number(rawAtt.sizeBytes || 0) <= 0 ||
+      Number(rawAtt.sizeBytes || 0) > CHAT_MAX_FILE_BYTES
+    ) {
+      return res.status(400).json({ error: 'সংযুক্ত ফাইলটি বৈধ নয় বা ৫ MB এর বেশি।' });
+    }
+    attachment = {
+      id: String(rawAtt.id || path.basename(rawAtt.url) || `att-${Date.now()}`).slice(0, 120),
+      kind:
+        rawAtt.kind === 'trip_chart_image' || rawAtt.kind === 'pdf'
+          ? rawAtt.kind
+          : 'image',
+      fileName: String(rawAtt.fileName || 'attachment').slice(0, 120),
+      mimeType: rawAtt.mimeType,
+      sizeBytes: Number(rawAtt.sizeBytes),
+      url: rawAtt.url,
+      ...(rawAtt.chartDate ? { chartDate: String(rawAtt.chartDate).slice(0, 20) } : {}),
+    };
+  }
+
+  if (!text && !attachment) {
+    return res.status(400).json({ error: 'মেসেজ বা ফাইল যুক্ত করুন।' });
+  }
+
+  const canonicalRole = normalizeUserRole(req.user!.role, req.user!.companyId, req.user!.loginId);
+  const rawPriority = String(req.body?.priority || 'normal') as TeamMessagePriority;
+  const priority: TeamMessagePriority = rawPriority === 'urgent' ? 'urgent' : 'normal';
+  const isPinned = canManageSchedules(req.user) ? Boolean(req.body?.isPinned) : false;
+
+  const { message, created } = db.createTeamMessage(companyId, {
+    id: typeof req.body?.id === 'string' ? req.body.id.trim() : undefined,
+    senderId: req.user!.id,
+    senderName: req.user!.name,
+    senderRole: canonicalRole,
+    senderRoleLabel: getBengaliRoleLabel(canonicalRole),
+    text,
+    priority,
+    isPinned,
+    routeId: req.body?.routeId ? String(req.body.routeId) : undefined,
+    routeName: req.body?.routeName ? String(req.body.routeName) : undefined,
+    tripTime: req.body?.tripTime ? String(req.body.tripTime) : undefined,
+    attachment,
+  });
+
+  if (created) {
+    broadcastCompanyEvent(companyId, {
+      type: 'chat:message:created',
+      companyId,
+      message,
+    });
+  }
+
+  res.json({ success: true, message });
+});
+
+apiRouter.patch('/team-messages/:id/pin', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক সতর্কবার্তা পিন করতে পারবেন।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const isPinned = req.body?.isPinned !== undefined ? Boolean(req.body.isPinned) : undefined;
+  const updated = db.togglePinTeamMessage(companyId, req.params.id, isPinned);
+  if (!updated) {
+    return res.status(404).json({ error: 'মেসেজটি খুঁজে পাওয়া যায়নি।' });
+  }
+
+  broadcastCompanyEvent(companyId, {
+    type: 'chat:message:updated',
+    companyId,
+    message: updated,
+  });
+
+  res.json({ success: true, message: updated });
+});
+
+// IMPORTANT: Registered BEFORE DELETE /team-messages/:id so Express matches literal path cleanly
+apiRouter.delete('/team-messages/previous-dates', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  if (!canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক আগের তারিখের চ্যাট মুছে ফেলতে পারবেন।' });
+  }
+  const companyId = getRequestCompanyId(req)!;
+  const cutoffDate = getTodayDhakaDateKey();
+  const result = db.pruneTeamMessagesBeforeDate(companyId, cutoffDate);
+
+  broadcastCompanyEvent(companyId, {
+    type: 'chat:messages:pruned',
+    companyId,
+    cutoffDate,
+    deletedCount: result.deletedCount,
+  });
+
+  res.json({
+    success: true,
+    cutoffDate,
+    deletedCount: result.deletedCount,
+    remainingCount: result.remainingCount,
+  });
+});
+
+apiRouter.delete('/team-messages/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const companyId = getRequestCompanyId(req)!;
+  const list = db.getTeamMessages(companyId);
+  const target = list.find((m) => m.id === req.params.id);
+  if (!target) {
+    return res.status(404).json({ error: 'মেসেজটি খুঁজে পাওয়া যায়নি।' });
+  }
+  if (target.senderId !== req.user!.id && !canManageSchedules(req.user)) {
+    return res.status(403).json({ error: 'অন্যের মেসেজ মুছে ফেলার অনুমতি নেই।' });
+  }
+
+  db.deleteTeamMessage(companyId, req.params.id);
+
+  broadcastCompanyEvent(companyId, {
+    type: 'chat:message:deleted',
+    companyId,
+    messageId: req.params.id,
+  });
+
+  res.json({ success: true });
+});
+

@@ -23,6 +23,8 @@ import {
   Navigation,
   NotebookPen,
   BookOpen,
+  Clock,
+  MessageSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import type { NavTab } from '../components/Sidebar.tsx';
@@ -34,6 +36,7 @@ interface SwitchboardPageProps {
   onOpenBookingDirection?: (direction: 'UP' | 'DOWN') => void;
   onOpenVehiclesSubTab?: (subTab: VehiclesSubTab) => void;
   onOpenDailySchedulesSubTab?: (subTab: DailySchedulesSubTab) => void;
+  unreadMessagesCount?: number;
 }
 
 interface SwitchItem {
@@ -43,6 +46,7 @@ interface SwitchItem {
   icon: React.ElementType;
   iconBg: string;
   iconColor: string;
+  badge?: string;
   onClick: () => void;
 }
 
@@ -51,6 +55,7 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
   onOpenBookingDirection,
   onOpenVehiclesSubTab,
   onOpenDailySchedulesSubTab,
+  unreadMessagesCount = 0,
 }) => {
   const {
     isSystemDeveloper,
@@ -60,13 +65,111 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
     isAdvisor,
     isFuelManager,
     isChecker,
+    isSupervisor,
+    isDriver,
+    canAccessRoadBooking,
     canManageTrips,
     canManageFuel,
   } = useAuth();
 
   const sections: Array<{ title: string; switches: SwitchItem[] }> = [];
 
-  if (isSystemDeveloper) {
+  if (isDriver) {
+    sections.push({
+      title: 'ড্রাইভার ড্যাশবোর্ড সুইচ',
+      switches: [
+        {
+          id: 'dashboard',
+          label: 'ড্যাশবোর্ড (নোটিশ ও ট্রিপ চার্ট)',
+          subtitle: 'নোটিশ বোর্ড ও ডিজিটাল ট্রিপ চার্ট দেখুন',
+          icon: BarChart3,
+          iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+          iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
+          onClick: () => onNavigateTo('dashboard'),
+        },
+        {
+          id: 'time_management',
+          label: 'টাইম ম্যানেজমেন্ট ডাটাবেইজ',
+          subtitle: 'রুট ও বাস ছাড়ার সময়সূচি ও স্টপেজ টাইমলাইন',
+          icon: Clock,
+          iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+          iconColor: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+          onClick: () => onNavigateTo('time_management'),
+        },
+        {
+          id: 'team_messaging',
+          label: 'গ্রুপ মেসেজিং ও সতর্কবার্তা',
+          subtitle: 'অফিস, কাউন্টার ও সুপারভাইজারের সাথে লাইভ চ্যাট',
+          icon: MessageSquare,
+          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+          iconColor: 'text-rose-600 dark:text-[#ff4d6d]',
+          badge: unreadMessagesCount > 0 ? `${unreadMessagesCount}` : undefined,
+          onClick: () => onNavigateTo('team_messaging'),
+        },
+        {
+          id: 'database',
+          label: 'ডাটাবেইজ (ট্রিপ লগ ও ফুয়েল)',
+          subtitle: 'তারিখ ভিত্তিক ট্রিপ, সময়, দূরত্ব ও ফুয়েল (লিটার)',
+          icon: Database,
+          iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
+          iconColor: 'text-violet-600 dark:text-[#c084fc]',
+          onClick: () => onNavigateTo('database'),
+        },
+      ],
+    });
+  } else if (isSupervisor) {
+    sections.push({
+      title: 'সুপারভাইজার সুইচ',
+      switches: [
+        {
+          id: 'dashboard',
+          label: 'ড্যাশবোর্ড',
+          subtitle: 'নোটিশ বোর্ড ও ডিজিটাল ট্রিপ চার্ট',
+          icon: BarChart3,
+          iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+          iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
+          onClick: () => onNavigateTo('dashboard'),
+        },
+        {
+          id: 'road_booking',
+          label: 'রোড বুকিং',
+          subtitle: 'সুপারভাইজার ও পথিমধ্যে যাত্রী বুকিং',
+          icon: Navigation,
+          iconBg: 'bg-emerald-50 dark:bg-[#22ff66]/12 border-emerald-200 dark:border-[#22ff66]/40',
+          iconColor: 'text-[#15803d] dark:text-[#22ff66]',
+          onClick: () => onNavigateTo('road_booking'),
+        },
+        {
+          id: 'time_management',
+          label: 'টাইম ম্যানেজমেন্ট ডাটাবেইজ',
+          subtitle: 'রুট ও বাস ছাড়ার সময়সূচি ও স্টপেজ টাইমলাইন',
+          icon: Clock,
+          iconBg: 'bg-indigo-50 dark:bg-[#38bdf8]/12 border-indigo-200 dark:border-[#38bdf8]/40',
+          iconColor: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+          onClick: () => onNavigateTo('time_management'),
+        },
+        {
+          id: 'team_messaging',
+          label: 'গ্রুপ মেসেজিং ও সতর্কবার্তা',
+          subtitle: 'লাইভ চ্যাট ও জরুরি সতর্কবার্তা',
+          icon: MessageSquare,
+          iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+          iconColor: 'text-rose-600 dark:text-[#ff4d6d]',
+          badge: unreadMessagesCount > 0 ? `${unreadMessagesCount}` : undefined,
+          onClick: () => onNavigateTo('team_messaging'),
+        },
+        {
+          id: 'app_guide',
+          label: 'গাইডলাইন ও ব্যবহারবিধি',
+          subtitle: 'কাজের ধাপ, রোল ও বাটন নির্দেশিকা',
+          icon: BookOpen,
+          iconBg: 'bg-amber-50 dark:bg-[#ff9f1c]/12 border-amber-200 dark:border-[#ff9f1c]/40',
+          iconColor: 'text-amber-600 dark:text-[#ff9f1c]',
+          onClick: () => onNavigateTo('app_guide'),
+        },
+      ],
+    });
+  } else if (isSystemDeveloper) {
     sections.push({
       title: 'সিস্টেম ডেভেলপার সুইচ',
       switches: [
@@ -89,6 +192,15 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           onClick: () => onNavigateTo('company_admin'),
         },
         {
+          id: 'admin_notes',
+          label: 'ডেভেলপার নোটপ্যাড ও টু-ডু',
+          subtitle: 'ডেভেলপার ব্যক্তিগত তথ্য, লক নোট ও করণীয় তালিকা',
+          icon: NotebookPen,
+          iconBg: 'bg-violet-50 dark:bg-[#c084fc]/12 border-violet-200 dark:border-[#c084fc]/40',
+          iconColor: 'text-violet-600 dark:text-[#c084fc]',
+          onClick: () => onNavigateTo('admin_notes'),
+        },
+        {
           id: 'settings',
           label: 'সিস্টেম সেটিংস',
           subtitle: 'সিস্টেম কনফিগারেশন',
@@ -103,7 +215,7 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           subtitle: 'সম্পূর্ণ কাজের ধাপ, রোল ও বাটন নির্দেশিকা',
           icon: BookOpen,
           iconBg: 'bg-sky-50 dark:bg-[#00e5ff]/12 border-sky-200 dark:border-[#00e5ff]/40',
-          iconColor: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+          iconColor: 'text-[#0284c7] dark:text-[#5ceeff]',
           onClick: () => onNavigateTo('app_guide'),
         },
       ],
@@ -113,7 +225,7 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
       {
         id: 'dashboard',
         label: 'ড্যাশবোর্ড',
-        subtitle: 'দৈনিক ও মাসিক হিসাব-নিকাশ',
+        subtitle: 'দৈনিক ট্রিপ চার্ট ও নোটিশ বোর্ড',
         icon: BarChart3,
         iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
         iconColor: 'text-[#0284c7] dark:text-[#00f0ff]',
@@ -157,19 +269,30 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           onClick: () => onNavigateTo('ticket_print'),
         }
       );
-
-      if (!isChecker) {
-        opsSwitches.push({
-          id: 'road_booking',
-          label: 'রোড বুকিং',
-          subtitle: 'সুপারভাইজার ও পথিমধ্যে যাত্রী বুকিং',
-          icon: Navigation,
-          iconBg: 'bg-emerald-50 dark:bg-[#22ff66]/12 border-emerald-200 dark:border-[#22ff66]/40',
-          iconColor: 'text-[#15803d] dark:text-[#22ff66]',
-          onClick: () => onNavigateTo('road_booking'),
-        });
-      }
     }
+
+    if (canAccessRoadBooking) {
+      opsSwitches.push({
+        id: 'road_booking',
+        label: 'রোড বুকিং',
+        subtitle: 'সুপারভাইজার ও পথিমধ্যে যাত্রী বুকিং',
+        icon: Navigation,
+        iconBg: 'bg-emerald-50 dark:bg-[#22ff66]/12 border-emerald-200 dark:border-[#22ff66]/40',
+        iconColor: 'text-[#15803d] dark:text-[#22ff66]',
+        onClick: () => onNavigateTo('road_booking'),
+      });
+    }
+
+    opsSwitches.push({
+      id: 'team_messaging',
+      label: 'গ্রুপ মেসেজিং ও সতর্কবার্তা',
+      subtitle: 'সবাই এক গ্রুপে লাইভ চ্যাট ও জরুরি বার্তা',
+      icon: MessageSquare,
+      iconBg: 'bg-rose-50 dark:bg-[#ff3b5c]/12 border-rose-200 dark:border-[#ff3b5c]/40',
+      iconColor: 'text-rose-600 dark:text-[#ff4d6d]',
+      badge: unreadMessagesCount > 0 ? `${unreadMessagesCount}` : undefined,
+      onClick: () => onNavigateTo('team_messaging'),
+    });
 
     sections.push({
       title: 'অপারেশন ও টিকেটিং সুইচ',
@@ -236,6 +359,15 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           onOpenDailySchedulesSubTab?.('down');
           onNavigateTo('daily_schedules');
         },
+      },
+      {
+        id: 'time_management',
+        label: 'টাইম ম্যানেজমেন্ট ডাটাবেইজ',
+        subtitle: 'রুট ও বাস ছাড়ার সময়সূচি ও স্টপেজ টাইমলাইন',
+        icon: Clock,
+        iconBg: 'bg-sky-50 dark:bg-[#00f0ff]/12 border-sky-200 dark:border-[#00f0ff]/40',
+        iconColor: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+        onClick: () => onNavigateTo('time_management'),
       }
     );
 
@@ -452,7 +584,14 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
                       </div>
                     </div>
                   </div>
-                  <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 text-slate-400 dark:text-white/75 group-hover:text-[#16a34a] dark:group-hover:text-[#5ceeff] group-hover:translate-x-0.5 transition-all" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {item.badge && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-mono tabular-nums font-extrabold">
+                        {item.badge}
+                      </span>
+                    )}
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 dark:text-white/75 group-hover:text-[#16a34a] dark:group-hover:text-[#5ceeff] group-hover:translate-x-0.5 transition-all" />
+                  </div>
                 </button>
               );
             })}

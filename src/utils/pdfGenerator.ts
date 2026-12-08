@@ -733,21 +733,12 @@ function getIsolatedDocumentStyles(
   return { pageCss, containerWidth, cssText };
 }
 
-/**
- * Downloads ONLY a specific DOM element as a crisp PDF inside a clean isolated iframe
- * (100% immune to Tailwind v4 oklch crashes & never falls back to full-page screen capture!)
- */
-export async function downloadElementAsPDF(
-  elementId: string,
-  fileName: string,
+async function renderHtmlToCanvasCore(
+  htmlContent: string,
   orientation: 'portrait' | 'landscape' = 'portrait',
-  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
-) {
-  const element = document.getElementById(elementId);
-  if (!element) {
-    throw new Error(`Element #${elementId} not found for PDF export.`);
-  }
-
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4',
+  scale: number = 2.2
+): Promise<HTMLCanvasElement> {
   const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = Array.isArray(paperFormat)
     ? '80mm'
     : paperFormat === 'legal' && orientation === 'landscape'
@@ -783,7 +774,7 @@ export async function downloadElementAsPDF(
   try {
     const iframeDoc = iframe.contentWindow?.document;
     if (!iframeDoc) {
-      throw new Error('Could not initialize PDF rendering frame.');
+      throw new Error('Could not initialize rendering frame.');
     }
 
     iframeDoc.open();
@@ -797,7 +788,7 @@ export async function downloadElementAsPDF(
         </head>
         <body style="margin:0;padding:0;background:#ffffff;width:${targetWidth}px;">
           <div id="isolated-pdf-root" class="print-wrapper" style="width:${targetWidth}px;max-width:${targetWidth}px;padding:10px 14px;background:#ffffff;">
-            ${element.innerHTML}
+            ${htmlContent}
           </div>
         </body>
       </html>
@@ -814,8 +805,8 @@ export async function downloadElementAsPDF(
     const captureWidth = Math.max(targetWidth, rootEl.scrollWidth || targetWidth);
     const captureHeight = Math.max(100, rootEl.scrollHeight || rootEl.offsetHeight);
 
-    const canvas = await html2canvas(rootEl, {
-      scale: 2.2,
+    return await html2canvas(rootEl, {
+      scale,
       useCORS: true,
       logging: false,
       backgroundColor: '#ffffff',
@@ -824,54 +815,138 @@ export async function downloadElementAsPDF(
       windowWidth: captureWidth,
       windowHeight: captureHeight,
     });
-
-    const imgData = canvas.toDataURL('image/jpeg', 0.96);
-
-    const doc = new jsPDF({
-      orientation,
-      unit: 'mm',
-      format: paperFormat,
-    });
-
-    const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const margin = Array.isArray(paperFormat) ? 2 : paperFormat === 'legal' ? 2.5 : 4;
-    const printableWidth = pageWidth - margin * 2;
-    const printableHeight = pageHeight - margin * 2;
-
-    const imgWidth = printableWidth;
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-    if (imgHeight <= printableHeight) {
-      doc.addImage(imgData, 'JPEG', margin, margin, imgWidth, imgHeight);
-    } else if (
-      paperFormat === 'legal' &&
-      orientation === 'portrait' &&
-      imgHeight <= printableHeight * 1.28
-    ) {
-      // Auto-fit slightly tall Legal Portrait sheets onto 1 crisp single page
-      const scale = printableHeight / imgHeight;
-      const scaledWidth = imgWidth * scale;
-      const offsetX = margin + (printableWidth - scaledWidth) / 2;
-      doc.addImage(imgData, 'JPEG', offsetX, margin, scaledWidth, printableHeight);
-    } else {
-      let heightLeft = imgHeight;
-      let position = margin;
-      doc.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-      heightLeft -= printableHeight;
-
-      while (heightLeft > 1) {
-        position -= printableHeight;
-        doc.addPage();
-        doc.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-        heightLeft -= printableHeight;
-      }
-    }
-
-    doc.save(fileName);
   } finally {
     iframe.remove();
   }
+}
+
+async function renderElementToIsolatedCanvas(
+  elementId: string,
+  orientation: 'portrait' | 'landscape' = 'portrait',
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
+): Promise<HTMLCanvasElement> {
+  const element = document.getElementById(elementId);
+  if (!element) {
+    throw new Error(`Element #${elementId} not found for export.`);
+  }
+  return renderHtmlToCanvasCore(element.innerHTML, orientation, paperFormat, 2.2);
+}
+
+export async function renderHtmlStringToImageData(
+  htmlContent: string,
+  format: 'jpeg' | 'png' = 'png',
+  orientation: 'portrait' | 'landscape' = 'portrait',
+  maxBytes: number = 5 * 1024 * 1024
+): Promise<{
+  base64Data: string;
+  mimeType: 'image/jpeg' | 'image/png';
+  sizeBytes: number;
+  dataUrl: string;
+}> {
+  const mimeType: 'image/jpeg' | 'image/png' = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  const scales = [2.0, 1.5, 1.15];
+
+  for (const sc of scales) {
+    const canvas = await renderHtmlToCanvasCore(htmlContent, orientation, 'a4', sc);
+    const qualities = mimeType === 'image/jpeg' ? [0.92, 0.82, 0.72] : [1.0];
+    for (const q of qualities) {
+      const dataUrl =
+        mimeType === 'image/jpeg'
+          ? canvas.toDataURL('image/jpeg', q)
+          : canvas.toDataURL('image/png');
+      const base64Data = dataUrl.split(',')[1] || '';
+      const approxBytes = Math.ceil((base64Data.length * 3) / 4);
+      if (approxBytes <= maxBytes || sc === scales[scales.length - 1]) {
+        return { base64Data, mimeType, sizeBytes: approxBytes, dataUrl };
+      }
+    }
+  }
+
+  const fallbackCanvas = await renderHtmlToCanvasCore(htmlContent, orientation, 'a4', 1.15);
+  const dataUrl = fallbackCanvas.toDataURL('image/jpeg', 0.78);
+  const base64Data = dataUrl.split(',')[1] || '';
+  return {
+    base64Data,
+    mimeType: 'image/jpeg',
+    sizeBytes: Math.ceil((base64Data.length * 3) / 4),
+    dataUrl,
+  };
+}
+
+/**
+ * Downloads ONLY a specific DOM element as a crisp PDF inside a clean isolated iframe
+ * (100% immune to Tailwind v4 oklch crashes & never falls back to full-page screen capture!)
+ */
+export async function downloadElementAsPDF(
+  elementId: string,
+  fileName: string,
+  orientation: 'portrait' | 'landscape' = 'portrait',
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
+) {
+  const canvas = await renderElementToIsolatedCanvas(elementId, orientation, paperFormat);
+  const imgData = canvas.toDataURL('image/jpeg', 0.96);
+
+  const doc = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: paperFormat,
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = Array.isArray(paperFormat) ? 2 : paperFormat === 'legal' ? 2.5 : 4;
+  const printableWidth = pageWidth - margin * 2;
+  const printableHeight = pageHeight - margin * 2;
+
+  const imgWidth = printableWidth;
+  const imgHeight = (canvas.height * imgWidth) / canvas.width;
+
+  if (imgHeight <= printableHeight) {
+    doc.addImage(imgData, 'JPEG', margin, margin, imgWidth, imgHeight);
+  } else if (
+    paperFormat === 'legal' &&
+    orientation === 'portrait' &&
+    imgHeight <= printableHeight * 1.28
+  ) {
+    // Auto-fit slightly tall Legal Portrait sheets onto 1 crisp single page
+    const scale = printableHeight / imgHeight;
+    const scaledWidth = imgWidth * scale;
+    const offsetX = margin + (printableWidth - scaledWidth) / 2;
+    doc.addImage(imgData, 'JPEG', offsetX, margin, scaledWidth, printableHeight);
+  } else {
+    let heightLeft = imgHeight;
+    let position = margin;
+    doc.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+    heightLeft -= printableHeight;
+
+    while (heightLeft > 1) {
+      position -= printableHeight;
+      doc.addPage();
+      doc.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
+      heightLeft -= printableHeight;
+    }
+  }
+
+  doc.save(fileName);
+}
+
+/**
+ * Downloads ONLY a specific DOM element as a crisp PNG image using the isolated iframe renderer
+ */
+export async function downloadElementAsPNG(
+  elementId: string,
+  fileName: string,
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4',
+  orientation: 'portrait' | 'landscape' = 'portrait'
+) {
+  const canvas = await renderElementToIsolatedCanvas(elementId, orientation, paperFormat);
+  const imgUrl = canvas.toDataURL('image/png');
+  const link = document.createElement('a');
+  link.href = imgUrl;
+  link.download = fileName.toLowerCase().endsWith('.png') ? fileName : `${fileName}.png`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 /**

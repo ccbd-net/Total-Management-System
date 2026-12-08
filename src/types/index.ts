@@ -34,6 +34,8 @@ export type UserRole =
   | 'down_counter_head'
   | 'fuel_manager'
   | 'checker'
+  | 'supervisor'
+  | 'driver'
   | 'master_admin'
   | 'moderator'
   | 'super_admin'
@@ -122,6 +124,7 @@ export interface Counter {
   companyId?: string;
   name: string;
   code: string;
+  serialNumber?: number; // কাউন্টার সিরিয়াল নম্বর (0, 1, 2, 3 ... 10)
   counterType: CounterType; // 'master_booking' or 'road_booking'
   tripDirection: CounterDirection; // 'UP' (আপ ট্রিপ) or 'DOWN' (ডাউন ট্রিপ)
   address: string;
@@ -130,7 +133,20 @@ export interface Counter {
   passengerFare?: number; // কাউন্টার অনুযায়ী যাত্রী ভাড়া (প্রতি সিট)
   commissionPercent?: number; // কাউন্টার কমিশন (%)
   status: 'active' | 'inactive';
+  isSystemFixed?: boolean; // সিস্টেম নির্ধারিত স্থায়ী রোড বুকিং কাউন্টার (মুছা বা নাম পরিবর্তন নিষিদ্ধ)
+  lat?: number; // Google Maps Latitude
+  lng?: number; // Google Maps Longitude
+  estimatedMinutesFromOrigin?: number; // Google Maps Route Directions ETA (minutes from origin)
+  estimatedDistanceKm?: number; // Google Maps Route Directions cumulative distance (km)
   createdAt: string;
+}
+
+export interface CounterGeoPoint {
+  lat?: number;
+  lng?: number;
+  estimatedMinutesFromOrigin?: number;
+  estimatedDistanceKm?: number;
+  updatedAt?: string;
 }
 
 export type SeatCapacity = 40 | 42 | 44 | 45 | 46;
@@ -371,6 +387,7 @@ export interface AnalyticsCounterRow {
   tripDirection?: 'UP' | 'DOWN';
   seatColor: string;
   seatsSold: number;
+  bookingsCount?: number;
   seatRevenue?: number;
   cargoRevenue?: number;
   totalRevenue: number;
@@ -659,6 +676,7 @@ export interface AdminNote {
   content: string;
   category: AdminNoteCategory;
   isPinned: boolean;
+  isLocked?: boolean;
   createdByUserId: string;
   createdByName: string;
   createdAt: string;
@@ -674,6 +692,7 @@ export interface AdminTodo {
   notes?: string;
   priority: AdminTodoPriority;
   dueDate?: string;
+  isPinned?: boolean;
   isCompleted: boolean;
   completedAt?: string;
   createdByUserId: string;
@@ -681,3 +700,142 @@ export interface AdminTodo {
   updatedAt: string;
 }
 
+// ==========================================
+// Route & Bus Time Management + Real-Time Group Messaging
+// ==========================================
+
+export type RouteTimeStatus = 'on_time' | 'delayed' | 'cancelled';
+
+export interface RouteStoppageTime {
+  id: string;
+  stopName: string;
+  orderIndex: number;
+  offsetMinutes: number;
+  haltMinutes: number;
+  notes?: string;
+}
+
+export interface RouteTimeSchedule {
+  id: string;
+  companyId: string;
+  routeId: string;
+  routeName: string;
+  direction: TripDirection;
+  departureTime: string;
+  coachLabel?: string;
+  vehicleRegNo?: string;
+  totalDurationMinutes: number;
+  delayMinutes: number;
+  status: RouteTimeStatus;
+  delayReason?: string;
+  stoppages: RouteStoppageTime[];
+  isActive: boolean;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CounterDepartureStatus = 'pending' | 'departed' | 'delayed';
+
+export interface CounterDepartureLog {
+  id: string;
+  companyId: string;
+  date: string; // YYYY-MM-DD
+  scheduleId: string;
+  tripNo: string;
+  vehicleRegNo: string;
+  routeId: string;
+  routeName: string;
+  direction: TripDirection;
+  counterId: string;
+  counterName: string;
+  counterCode: string;
+  scheduledDepartureTime: string;
+  estimatedMinutesFromOrigin: number;
+  estimatedCounterTime: string;
+  actualDepartureTime: string;
+  actualDepartureIso: string;
+  delayMinutes: number;
+  status: CounterDepartureStatus;
+  note?: string;
+  recordedById: string;
+  recordedByName: string;
+  recordedByRole: UserRole;
+  updatedAt: string;
+}
+
+export interface CounterBookingTimingStat {
+  counterId: string;
+  preDepartureTickets: number;
+  preDepartureSeats: number;
+  postDepartureTickets: number;
+  postDepartureSeats: number;
+  referenceSource: 'actual_now_time' | 'estimated_eta';
+  referenceTimeText: string;
+}
+
+export type TeamMessagePriority = 'normal' | 'urgent';
+
+export type TeamMessageAttachmentKind = 'image' | 'pdf' | 'trip_chart_image';
+
+export interface TeamMessageAttachment {
+  id: string;
+  fileName: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'application/pdf';
+  sizeBytes: number;
+  kind: TeamMessageAttachmentKind;
+  url: string;
+  chartDate?: string;
+}
+
+export interface TeamMessage {
+  id: string;
+  companyId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  senderRoleLabel?: string;
+  text: string;
+  priority: TeamMessagePriority;
+  isPinned?: boolean;
+  routeId?: string;
+  routeName?: string;
+  tripTime?: string;
+  attachment?: TeamMessageAttachment;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface RealtimePresenceUser {
+  userId: string;
+  name: string;
+  role: UserRole;
+  roleLabel: string;
+  connectedAt: string;
+}
+
+export type RealtimeEvent =
+  | { type: 'presence:update'; companyId: string; onlineUsers: RealtimePresenceUser[] }
+  | { type: 'chat:message:created'; companyId: string; message: TeamMessage }
+  | { type: 'chat:message:updated'; companyId: string; message: TeamMessage }
+  | { type: 'chat:message:deleted'; companyId: string; messageId: string }
+  | {
+      type: 'chat:messages:pruned';
+      companyId: string;
+      cutoffDate: string;
+      deletedCount: number;
+    }
+  | {
+      type: 'time:schedule:updated';
+      companyId: string;
+      action: 'created' | 'updated' | 'deleted' | 'seeded';
+      scheduleId?: string;
+    }
+  | {
+      type: 'departure:log:updated';
+      companyId: string;
+      date: string;
+      scheduleId: string;
+      counterId: string;
+      log?: CounterDepartureLog;
+    };

@@ -337,87 +337,74 @@ export interface RouteShadeStyle {
 export const CHART_THREE_COLORS = ['#8cc63f', '#109b82', '#e09f2d'] as const;
 
 /**
- * Four-route beveled palette (Red, Blue, Green, Yellow):
- * 1. Route 1 — লাল (Red)
- * 2. Route 2 — নীল (Blue)
- * 3. Route 3 — সবুজ (Green)
- * 4. Route 4 — হলুদ (Yellow)
+ * Seat-Plan beveled palette for route headers & badges (Light mode slate/silver bevel; Dark mode handled cleanly):
  */
+const SEATPLAN_ROUTE_STYLE: RouteShadeStyle = {
+  background: 'linear-gradient(180deg, #eef2f7 0%, #dbe3ee 100%)',
+  borderColor: '#b6c5d8',
+  textColor: '#0f172a',
+  badgeBackground: 'linear-gradient(180deg, #f8fafc 0%, #dce5f2 100%)',
+  badgeTextColor: '#0f172a',
+  rowTint: '#f8fafc',
+  solidHex: '#4163a1',
+  bevelShadow:
+    'inset 0 1.5px 0 rgba(255, 255, 255, 0.95), inset 0 -1.5px 0 rgba(148, 163, 184, 0.25), 0 2px 5px rgba(15, 23, 42, 0.08)',
+  badgeShadow:
+    'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1.5px 0 rgba(148, 163, 184, 0.30), 0 1px 3px rgba(15, 23, 42, 0.10)',
+};
+
 const LIGHT_TWO_TONE_ROUTE_PALETTE: RouteShadeStyle[] = [
-  // 1. Step 1 — লাল (Red)
-  {
-    background: 'linear-gradient(180deg, #ffe4e6 0%, #fecaca 52%, #fca5a5 100%)',
-    borderColor: '#dc2626',
-    textColor: '#7f1d1d',
-    badgeBackground: 'linear-gradient(180deg, #ef4444 0%, #b91c1c 100%)',
-    badgeTextColor: '#ffffff',
-    rowTint: '#fff5f5',
-    solidHex: '#dc2626',
-    bevelShadow:
-      'inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -3px 0 rgba(185, 28, 28, 0.36), 0 3px 6px rgba(15, 23, 42, 0.16)',
-    badgeShadow:
-      'inset 0 1.5px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(127, 29, 29, 0.48), 0 2px 4px rgba(15, 23, 42, 0.18)',
-  },
-  // 2. Step 2 — নীল (Blue)
-  {
-    background: 'linear-gradient(180deg, #e0f2fe 0%, #bfdbfe 52%, #93c5fd 100%)',
-    borderColor: '#2563eb',
-    textColor: '#1e3a8a',
-    badgeBackground: 'linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)',
-    badgeTextColor: '#ffffff',
-    rowTint: '#f0f7ff',
-    solidHex: '#2563eb',
-    bevelShadow:
-      'inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -3px 0 rgba(29, 78, 216, 0.36), 0 3px 6px rgba(15, 23, 42, 0.16)',
-    badgeShadow:
-      'inset 0 1.5px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(30, 58, 138, 0.48), 0 2px 4px rgba(15, 23, 42, 0.18)',
-  },
-  // 3. Step 3 — সবুজ (Green)
-  {
-    background: 'linear-gradient(180deg, #dcfce7 0%, #bbf7d0 52%, #86efac 100%)',
-    borderColor: '#16a34a',
-    textColor: '#14532d',
-    badgeBackground: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
-    badgeTextColor: '#ffffff',
-    rowTint: '#f2fdf5',
-    solidHex: '#16a34a',
-    bevelShadow:
-      'inset 0 2px 0 rgba(255, 255, 255, 0.92), inset 0 -3px 0 rgba(21, 128, 61, 0.36), 0 3px 6px rgba(15, 23, 42, 0.16)',
-    badgeShadow:
-      'inset 0 1.5px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(20, 83, 45, 0.48), 0 2px 4px rgba(15, 23, 42, 0.18)',
-  },
-  // 4. Step 4 — হলুদ (Yellow)
-  {
-    background: 'linear-gradient(180deg, #fef9c3 0%, #fef08a 52%, #fde047 100%)',
+  SEATPLAN_ROUTE_STYLE,
+  SEATPLAN_ROUTE_STYLE,
+  SEATPLAN_ROUTE_STYLE,
+  SEATPLAN_ROUTE_STYLE,
+];
+
+const PROXIMITY_PALETTE: Record<1 | 2 | 3, RouteShadeStyle> = {
+  1: {
+    background: 'linear-gradient(180deg, #fef9c3 0%, #fef08a 100%)',
     borderColor: '#ca8a04',
     textColor: '#713f12',
     badgeBackground: 'linear-gradient(180deg, #facc15 0%, #eab308 100%)',
     badgeTextColor: '#422006',
     rowTint: '#fefce8',
     solidHex: '#eab308',
-    bevelShadow:
-      'inset 0 2px 0 rgba(255, 255, 255, 0.94), inset 0 -3px 0 rgba(161, 98, 7, 0.38), 0 3px 6px rgba(15, 23, 42, 0.16)',
-    badgeShadow:
-      'inset 0 1.5px 0 rgba(255, 255, 255, 0.50), inset 0 -2px 0 rgba(133, 77, 14, 0.42), 0 2px 4px rgba(15, 23, 42, 0.16)',
+    bevelShadow: 'inset 0 1.5px 0 rgba(255,255,255,0.9)',
+    badgeShadow: 'inset 0 1px 0 rgba(255,255,255,0.5)',
   },
-];
+  2: {
+    background: 'linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%)',
+    borderColor: '#0284c7',
+    textColor: '#0c4a6e',
+    badgeBackground: 'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)',
+    badgeTextColor: '#ffffff',
+    rowTint: '#f0f9ff',
+    solidHex: '#0284c7',
+    bevelShadow: 'inset 0 1.5px 0 rgba(255,255,255,0.9)',
+    badgeShadow: 'inset 0 1px 0 rgba(255,255,255,0.35)',
+  },
+  3: {
+    background: 'linear-gradient(180deg, #dcfce7 0%, #bbf7d0 100%)',
+    borderColor: '#16a34a',
+    textColor: '#14532d',
+    badgeBackground: 'linear-gradient(180deg, #22c55e 0%, #15803d 100%)',
+    badgeTextColor: '#ffffff',
+    rowTint: '#f0fdf4',
+    solidHex: '#16a34a',
+    bevelShadow: 'inset 0 1.5px 0 rgba(255,255,255,0.9)',
+    badgeShadow: 'inset 0 1px 0 rgba(255,255,255,0.35)',
+  },
+};
 
 /**
- * Returns one of the 4 beveled route colors (Red, Blue, Green, Yellow) by route number.
+ * Returns Seat-Plan beveled style for route headers/badges.
  */
-export function getRouteShadeStyle(routeNumber?: number, routeName?: string): RouteShadeStyle {
-  const num = resolveRouteNumber(routeNumber, routeName);
-  const idx =
-    num !== Number.MAX_SAFE_INTEGER && num > 0
-      ? (num - 1) % LIGHT_TWO_TONE_ROUTE_PALETTE.length
-      : 0;
-  return LIGHT_TWO_TONE_ROUTE_PALETTE[idx];
+export function getRouteShadeStyle(_routeNumber?: number, _routeName?: string): RouteShadeStyle {
+  return LIGHT_TWO_TONE_ROUTE_PALETTE[0];
 }
 
 export function getProximityMarkingStyle(rank: 1 | 2 | 3): RouteShadeStyle {
-  if (rank === 1) return LIGHT_TWO_TONE_ROUTE_PALETTE[3]; // Yellow (1st upcoming)
-  if (rank === 2) return LIGHT_TWO_TONE_ROUTE_PALETTE[1]; // Blue (2nd upcoming)
-  return LIGHT_TWO_TONE_ROUTE_PALETTE[2]; // Green (3rd upcoming)
+  return PROXIMITY_PALETTE[rank];
 }
 
 /**

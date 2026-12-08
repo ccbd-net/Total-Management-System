@@ -25,6 +25,10 @@ import { DatabasePage } from './pages/DatabasePage.tsx';
 import { FuelManagementPage } from './pages/FuelManagementPage.tsx';
 import { AdminNotesPage } from './pages/AdminNotesPage.tsx';
 import { AppGuidePage } from './pages/AppGuidePage.tsx';
+import { TimeManagementPage } from './pages/TimeManagementPage.tsx';
+import { TeamMessagingPage } from './pages/TeamMessagingPage.tsx';
+import { RealtimeProvider, useRealtime } from './context/RealtimeContext.tsx';
+import { AlertTriangle, X } from 'lucide-react';
 import { PWAInstallBanner } from './components/PWAInstallBanner.tsx';
 import { useBrandLogoUrl, setCompanyPortalBrand } from './utils/brandAssets.ts';
 
@@ -36,6 +40,8 @@ const TAB_TITLES: Record<NavTab, string> = {
   road_booking: 'রোড বুকিং (সুপারভাইজার ও পথিমধ্যে যাত্রী)',
   ticket_print: 'টিকিট প্রিন্ট',
   daily_schedules: 'দৈনিক ট্রিপ শিডিউল ও ফিরতি লগ',
+  time_management: 'টাইম ম্যানেজমেন্ট ডাটাবেইজ',
+  team_messaging: 'টিম গ্রুপ মেসেজিং ও জরুরি সতর্কবার্তা',
   trip_chart: 'ডিজিটাল আপ ট্রিপ চার্ট',
   schedule_maker: 'শিডিউল মেকার',
   reconciliation: 'ট্রিপ হিসাব সমন্বয়',
@@ -62,13 +68,21 @@ function MainLayout() {
     isFuelManager,
     isChecker,
     isAdvisor,
+    isSupervisor,
+    isDriver,
     isManager1Only,
     isSystemDeveloper,
     isMasterAdmin,
     isModerator,
+    canAccessRoadBooking,
     canManageTrips,
     canManageFuel,
   } = useAuth();
+  const {
+    unreadCount,
+    latestUrgentBanner,
+    dismissUrgentBanner,
+  } = useRealtime();
   const [currentTab, setCurrentTabState] = useState<NavTab>(() => {
     try {
       const saved = localStorage.getItem('zb_active_tab') as NavTab | null;
@@ -84,6 +98,14 @@ function MainLayout() {
     } catch {}
     return 'UP';
   });
+  const [roadBookingDirection, setRoadBookingDirectionState] = useState<'UP' | 'DOWN'>(() => {
+    try {
+      const saved = localStorage.getItem('zb_road_booking_direction');
+      if (saved === 'DOWN') return 'DOWN';
+    } catch {}
+    return 'UP';
+  });
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
   const [pendingBookingTripId, setPendingBookingTripId] = useState<string>('');
   const [waybillTarget, setWaybillTarget] = useState<{ date?: string; vehicleRegNo?: string }>({});
   const [usersSubTab, setUsersSubTab] = useState<UsersSubTab>('users');
@@ -110,6 +132,19 @@ function MainLayout() {
     setBookingDirectionState(dir);
   };
 
+  const setRoadBookingDirection = (dir: 'UP' | 'DOWN') => {
+    try {
+      localStorage.setItem('zb_road_booking_direction', dir);
+    } catch {}
+    setRoadBookingDirectionState(dir);
+  };
+
+  React.useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   React.useEffect(() => {
     if (loading) return;
     if (user && !isSystemDeveloper && user.company) {
@@ -132,15 +167,15 @@ function MainLayout() {
   if (loading) {
     return (
       <div className="min-h-[100dvh] bg-[#f8fafc] dark:bg-[#060d1b] flex flex-col items-center justify-center text-slate-900 dark:text-slate-100 p-4">
-        <div className="w-full max-w-xs bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] rounded-2xl overflow-hidden shadow-lg text-center">
-          <div className="h-1.5 w-full bg-[#1d4ed8]" />
+        <div className="w-full max-w-xs vms-bevel-card rounded-2xl overflow-hidden shadow-lg text-center">
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#dc2626] via-[#15803d] to-[#3b82f6]" />
           <div className="p-6">
             <img
               src={brandLogoUrl}
               alt="Vehicles Management System"
-              className="w-16 h-16 rounded-2xl object-cover shadow-sm border border-[#1e3a8a] bg-[#1e40af] mx-auto mb-3"
+              className="w-16 h-16 rounded-2xl object-cover shadow-sm border border-[#b6c5d8] dark:border-[#4163a1] bg-[#eef2f7] dark:bg-[#152647] mx-auto mb-3"
             />
-            <div className="w-6 h-6 border-2 border-[#1d4ed8] dark:border-[#38bdf8] border-t-transparent rounded-full animate-spin mx-auto mb-2.5" />
+            <div className="w-6 h-6 border-2 border-[#3b82f6] dark:border-[#38bdf8] border-t-transparent rounded-full animate-spin mx-auto mb-2.5" />
             <div className="text-xs font-bold text-slate-900 dark:text-slate-100 tracking-wide">
               Vehicles Management System লোড হচ্ছে...
             </div>
@@ -155,9 +190,27 @@ function MainLayout() {
   }
 
   const isTabAllowed = (tab: NavTab): boolean => {
+    if (isDriver) {
+      return (
+        tab === 'dashboard' ||
+        tab === 'switchboard' ||
+        tab === 'time_management' ||
+        tab === 'team_messaging' ||
+        tab === 'database'
+      );
+    }
     if (tab === 'switchboard' || tab === 'app_guide') return true;
     if (isSystemDeveloper) {
-      return tab === 'dashboard' || tab === 'company_admin' || tab === 'settings';
+      return tab === 'dashboard' || tab === 'company_admin' || tab === 'admin_notes' || tab === 'settings';
+    }
+    if (tab === 'time_management' || tab === 'team_messaging') {
+      return true;
+    }
+    if (isSupervisor) {
+      return tab === 'dashboard' || tab === 'road_booking';
+    }
+    if (tab === 'road_booking') {
+      return canAccessRoadBooking;
     }
     if (isAdvisor) {
       return (
@@ -181,7 +234,8 @@ function MainLayout() {
     }
     if (tab === 'company_admin') return isSystemDeveloper;
     if (tab === 'settings') return isMasterAdmin;
-    if (tab === 'users' || tab === 'admin_notes') return isManager1Only;
+    if (tab === 'users') return isManager1Only;
+    if (tab === 'admin_notes') return isManager1Only || isSystemDeveloper;
     if (tab === 'schedule_maker' || tab === 'trip_chart') return canManageTrips;
     if (tab === 'fuel_management') return canManageFuel;
     if (tab === 'routes' || tab === 'reconciliation' || tab === 'trip_expenses' || tab === 'waybill_report' || tab === 'counters' || tab === 'vehicles') return isModerator;
@@ -216,8 +270,13 @@ function MainLayout() {
             onOpenDailySchedulesSubTab={(sub) => {
               setDailySchedulesSubTab(sub);
             }}
+            unreadMessagesCount={unreadCount}
           />
         );
+      case 'time_management':
+        return <TimeManagementPage onNavigateTo={navigateTo} />;
+      case 'team_messaging':
+        return <TeamMessagingPage onNavigateTo={navigateTo} />;
       case 'company_admin':
         return <CompanyAdminPage onOpenSettings={() => navigateTo('settings')} />;
       case 'seat_booking':
@@ -234,6 +293,8 @@ function MainLayout() {
         return (
           <BookingPage
             key="booking-road"
+            forcedDirection={roadBookingDirection}
+            onDirectionChange={setRoadBookingDirection}
             bookingMode="road_only"
           />
         );
@@ -335,6 +396,10 @@ function MainLayout() {
         : dailySchedulesSubTab === 'down'
         ? 'ডাউন ট্রিপ শিডিউল ও ফিরতি লগ'
         : 'দৈনিক ট্রিপ শিডিউল ও ফিরতি লগ (একত্রে)'
+      : effectiveTab === 'admin_notes'
+      ? isSystemDeveloper
+        ? 'ডেভেলপার নোটপ্যাড ও টু-ডু লিস্ট'
+        : 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট (ম্যানেজার-০১)'
       : TAB_TITLES[effectiveTab] || 'Vehicles Management System';
 
   return (
@@ -348,12 +413,15 @@ function MainLayout() {
           setPendingBookingTripId('');
           setBookingDirection(dir);
         }}
+        roadBookingDirection={roadBookingDirection}
+        onSelectRoadBookingDirection={setRoadBookingDirection}
         usersSubTab={usersSubTab}
         onSelectUsersSubTab={setUsersSubTab}
         vehiclesSubTab={vehiclesSubTab}
         onSelectVehiclesSubTab={setVehiclesSubTab}
         dailySchedulesSubTab={dailySchedulesSubTab}
         onSelectDailySchedulesSubTab={setDailySchedulesSubTab}
+        unreadMessagesCount={unreadCount}
         isOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -362,18 +430,78 @@ function MainLayout() {
       <div className="flex-1 flex flex-col min-w-0 w-full max-w-full h-full overflow-hidden">
         <div className="shrink-0 z-30">
           <PWAInstallBanner />
+          {gmpQuotaExceeded && (
+            <div className="sticky top-0 z-50 bg-amber-100 border-b border-amber-400 text-amber-950 px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold shadow-sm">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+                <span>
+                  Google Maps demo key quota limits reached. To use higher request limits, switch to a Google Cloud project with billing enabled.{' '}
+                  <a
+                    href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-extrabold text-amber-900"
+                  >
+                    Learn more
+                  </a>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGmpQuotaExceeded(false)}
+                className="p-1 rounded hover:bg-amber-200 cursor-pointer shrink-0"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           <Header
             pageTitle={resolvedPageTitle}
             onToggleMobileMenu={() => setMobileMenuOpen(!mobileMenuOpen)}
             onOpenSettings={() => setCurrentTab('settings')}
           />
+          {latestUrgentBanner && effectiveTab !== 'team_messaging' && (
+            <div className="bg-rose-600 text-white px-3 py-1.5 flex items-center justify-between gap-2 shadow-md">
+              <div className="flex items-center gap-2 min-w-0 text-xs font-extrabold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  [জরুরি বার্তা — {latestUrgentBanner.senderName}]: {latestUrgentBanner.text}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissUrgentBanner();
+                    setCurrentTab('team_messaging');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white text-rose-700 text-[11px] font-extrabold whitespace-nowrap cursor-pointer"
+                >
+                  মেসেজ দেখুন
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissUrgentBanner}
+                  className="p-1 rounded-lg hover:bg-white/20 cursor-pointer"
+                  aria-label="বন্ধ করুন"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <main className="vms-excel-shell flex-1 overflow-y-auto overflow-x-clip p-2 sm:p-3.5 lg:p-4 max-w-7xl mx-auto w-full min-w-0">
           {renderCurrentPage()}
         </main>
 
-        <MobileBottomNav currentTab={effectiveTab} onSelectTab={setCurrentTab} />
+        <MobileBottomNav
+          currentTab={effectiveTab}
+          onSelectTab={setCurrentTab}
+          unreadMessagesCount={unreadCount}
+        />
       </div>
     </div>
   );
@@ -383,7 +511,9 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <MainLayout />
+        <RealtimeProvider>
+          <MainLayout />
+        </RealtimeProvider>
       </AuthProvider>
     </ThemeProvider>
   );

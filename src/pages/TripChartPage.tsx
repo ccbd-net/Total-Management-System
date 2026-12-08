@@ -14,9 +14,11 @@ import type {
 } from '../types/index.ts';
 import type { NavTab } from '../components/Sidebar.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useRealtime } from '../context/RealtimeContext.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 import { printElementById, downloadElementAsPDF } from '../utils/pdfGenerator.ts';
+import { renderSavedTripChartToImageFile } from '../utils/tripChartImageExport.ts';
 import {
   getTodayDhakaDate,
   getTomorrowDhakaDate,
@@ -62,6 +64,7 @@ import {
   FolderOpen,
   ChevronDown,
   ChevronUp,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface RowDraft extends SavedTripChartDraft {
@@ -127,6 +130,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   onNavigateTo,
 }) => {
   const { user } = useAuth();
+  const { sendMessage } = useRealtime();
   const brandLogoUrl = useBrandLogoUrl();
   const companyName = user?.company?.name || 'Vehicles Management System';
   const companyLogo = user?.company?.logoUrl || brandLogoUrl;
@@ -138,6 +142,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   const [targetDate, setTargetDate] = useState<string>(tomorrowDate);
   const [shareBanner, setShareBanner] = useState<{ msg: string; waUrl: string } | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [groupShareModalOpen, setGroupShareModalOpen] = useState<boolean>(false);
+  const [groupShareFormat, setGroupShareFormat] = useState<'png' | 'jpeg'>('png');
+  const [groupShareNote, setGroupShareNote] = useState<string>('');
+  const [sharingToGroup, setSharingToGroup] = useState<boolean>(false);
+  const [groupShareSuccess, setGroupShareSuccess] = useState<string>('');
 
   // Master data
   const [masterTemplateSections, setMasterTemplateSections] = useState<TripChartSection[]>([]);
@@ -1383,6 +1392,70 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     }
   };
 
+  const handleShareChartToGroup = async () => {
+    if (sections.length === 0) {
+      setErrorMsg('গ্রুপ চ্যাটে পাঠানোর মতো কোনো ট্রিপ চার্ট ডাটা নেই।');
+      return;
+    }
+    setSharingToGroup(true);
+    setErrorMsg('');
+    setGroupShareSuccess('');
+    try {
+      const draftsSnapshot = buildCombinedDraftSnapshot();
+      const chartSnapshot: SavedTripChart = {
+        id: activeSavedChart?.id || `live-${targetDate}`,
+        companyId: user?.companyId || '',
+        date: targetDate,
+        title: chartTitle.trim(),
+        sections,
+        drafts: draftsSnapshot,
+        createdCount: existingSchedules.length,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user?.name || '',
+      };
+
+      const rendered = await renderSavedTripChartToImageFile({
+        date: targetDate,
+        sections,
+        savedChart: chartSnapshot,
+        routes,
+        vehicles,
+        schedulesForDate: existingSchedules,
+        companyName,
+        companyLogo,
+        format: groupShareFormat,
+      });
+
+      const uploadRes = await api.uploadTeamChatFile({
+        fileName: rendered.fileName,
+        mimeType: rendered.mimeType,
+        base64Data: rendered.base64Data,
+        kind: 'trip_chart_image',
+        chartDate: targetDate,
+      });
+
+      const messageText =
+        groupShareNote.trim() ||
+        `ডিজিটাল আপ ট্রিপ চার্ট (${formatBengaliDate(targetDate)}) — ${groupShareFormat === 'jpeg' ? 'JPG' : 'PNG'} ইমেজ`;
+
+      await sendMessage({
+        text: messageText,
+        priority: 'normal',
+        attachment: uploadRes.attachment,
+      });
+
+      setGroupShareSuccess(
+        `${formatBengaliDate(targetDate)} তারিখের ট্রিপ চার্ট (${groupShareFormat === 'jpeg' ? 'JPG' : 'PNG'}) সফলভাবে গ্রুপ চ্যাটে পাঠানো হয়েছে!`
+      );
+      setGroupShareNote('');
+      setGroupShareModalOpen(false);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'গ্রুপ চ্যাটে ট্রিপ চার্টের ছবি পাঠানো যায়নি।');
+    } finally {
+      setSharingToGroup(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="space-y-3">
@@ -1401,18 +1474,18 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
 
   return (
     <div className="space-y-3">
-      {/* Top Cobalt Banner + Primary Date & Bulk Submit Control Strip */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-        <div className="bg-[#1d4ed8] px-3.5 py-2.5 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+      {/* Top Light Bevel Header + Primary Date & Bulk Submit Control Strip */}
+      <div className="vms-bevel-card rounded-xl overflow-hidden">
+        <div className="vms-bevel-header px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-              <TableProperties className="w-4 h-4 text-white" />
+            <div className="w-8 h-8 rounded-lg bg-white dark:bg-white/10 border border-[#b6c5d8] dark:border-white/20 shadow-2xs flex items-center justify-center shrink-0">
+              <TableProperties className="w-4 h-4 text-[#0284c7] dark:text-[#5ceeff]" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate">
+              <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
                 ডিজিটাল আপ ট্রিপ চার্ট — মাস্টার সময়সূচি ও বাল্ক ট্রিপ তৈরি
               </h2>
-              <p className="text-[11px] text-[#dbeafe] leading-tight truncate">
+              <p className="text-[11px] text-slate-600 dark:text-[#dbeafe] leading-tight truncate">
                 শুধু আপ ট্রিপ (UP) · গাড়ি ছাড়াও শুধু সুপারভাইজার দিয়ে ট্রিপ প্রস্তুত ও PDF/প্রিন্ট · ফাঁকা সারি অটো-স্কিপ
               </p>
             </div>
@@ -1467,6 +1540,20 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>শেয়ার</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setGroupShareSuccess('');
+                setGroupShareModalOpen(true);
+              }}
+              className="min-h-[36px] px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              title="সরাসরি গ্রুপ চ্যাটে ট্রিপ চার্টের JPG বা PNG ছবি পাঠান (PDF নয়)"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>গ্রুপে ছবি পাঠান</span>
             </button>
 
             {onNavigateTo && (
@@ -1857,6 +1944,34 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       </div>
 
       {/* Feedback Alerts */}
+      {groupShareSuccess && (
+        <div className="p-3 bg-teal-50 dark:bg-teal-950/35 text-teal-900 dark:text-teal-200 rounded-xl text-xs font-bold border border-teal-200 dark:border-teal-700/50 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <ImageIcon className="w-4 h-4 shrink-0 text-teal-600 dark:text-[#00ff88]" />
+            <span>{groupShareSuccess}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {onNavigateTo && (
+              <button
+                type="button"
+                onClick={() => onNavigateTo('team_messaging')}
+                className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>গ্রুপ মেসেজে দেখুন</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGroupShareSuccess('')}
+              className="p-1 text-slate-500 hover:text-slate-800 dark:text-slate-300 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {shareBanner && (
         <div className="p-3 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200 rounded-xl text-xs font-bold border border-emerald-200 dark:border-emerald-700/50 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2">
@@ -2783,6 +2898,100 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                   className="min-h-[38px] px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-60"
                 >
                   {deletingCreatedRow ? 'ডিলিট হচ্ছে...' : 'ডিলিট করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Group Messaging Trip Chart Image Share Modal (Strictly JPG/PNG <= 5MB) */}
+      {groupShareModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 max-w-md w-full overflow-hidden">
+            <div className="vms-bevel-header px-4 py-3 flex items-center justify-between border-b border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="w-4 h-4 text-teal-600 dark:text-[#5ceeff]" />
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  গ্রুপ চ্যাটে ট্রিপ চার্টের ছবি পাঠান
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !sharingToGroup && setGroupShareModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/60 text-teal-900 dark:text-teal-200 font-semibold leading-relaxed">
+                তারিখ: <span className="font-extrabold">{formatBengaliDate(targetDate)}</span>
+                <br />
+                গ্রুপ মেসেজিংয়ে সরাসরি ইমেজ হিসেবে শেয়ার হবে (শুধুমাত্র PNG বা JPG ফরম্যাট, সর্বোচ্চ ৫ MB · PDF নয়)।
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                  ইমেজ ফরম্যাট নির্বাচন করুন
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setGroupShareFormat('png')}
+                    className={`min-h-[38px] rounded-lg border text-xs font-extrabold cursor-pointer transition-colors ${
+                      groupShareFormat === 'png'
+                        ? 'bg-teal-600 text-white border-teal-600'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    PNG ছবি (পরিষ্কার)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGroupShareFormat('jpeg')}
+                    className={`min-h-[38px] rounded-lg border text-xs font-extrabold cursor-pointer transition-colors ${
+                      groupShareFormat === 'jpeg'
+                        ? 'bg-teal-600 text-white border-teal-600'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    JPG ছবি (হালকা সাইজ)
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  ছবির সাথে বার্তা (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={groupShareNote}
+                  onChange={(e) => setGroupShareNote(e.target.value)}
+                  placeholder={`যেমন: ${formatBengaliDate(targetDate)} এর চূড়ান্ত আপ ট্রিপ চার্ট`}
+                  className="w-full min-h-[38px] px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  disabled={sharingToGroup}
+                  onClick={() => setGroupShareModalOpen(false)}
+                  className="min-h-[38px] px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingToGroup}
+                  onClick={handleShareChartToGroup}
+                  className="min-h-[38px] px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sharingToGroup ? 'তৈরি ও পাঠানো হচ্ছে...' : 'গ্রুপ চ্যাটে পাঠান'}</span>
                 </button>
               </div>
             </div>

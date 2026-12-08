@@ -46,6 +46,8 @@ import {
   Navigation,
   NotebookPen,
   BookOpen,
+  Clock,
+  MessageSquare,
 } from 'lucide-react';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 
@@ -62,6 +64,8 @@ export type NavTab =
   | 'schedule_maker'
   | 'trip_chart'
   | 'daily_schedules'
+  | 'time_management'
+  | 'team_messaging'
   | 'seat_booking'
   | 'road_booking'
   | 'ticket_print'
@@ -77,12 +81,15 @@ interface SidebarProps {
   onSelectTab: (tab: NavTab) => void;
   bookingDirection?: 'UP' | 'DOWN';
   onSelectBookingDirection?: (direction: 'UP' | 'DOWN') => void;
+  roadBookingDirection?: 'UP' | 'DOWN';
+  onSelectRoadBookingDirection?: (direction: 'UP' | 'DOWN') => void;
   usersSubTab?: UsersSubTab;
   onSelectUsersSubTab?: (subTab: UsersSubTab) => void;
   vehiclesSubTab?: VehiclesSubTab;
   onSelectVehiclesSubTab?: (subTab: VehiclesSubTab) => void;
   dailySchedulesSubTab?: DailySchedulesSubTab;
   onSelectDailySchedulesSubTab?: (subTab: DailySchedulesSubTab) => void;
+  unreadMessagesCount?: number;
   isOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -92,18 +99,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   bookingDirection = 'UP',
   onSelectBookingDirection,
+  roadBookingDirection = 'UP',
+  onSelectRoadBookingDirection,
   usersSubTab = 'users',
   onSelectUsersSubTab,
   vehiclesSubTab = 'fleet',
   onSelectVehiclesSubTab,
   dailySchedulesSubTab = 'all',
   onSelectDailySchedulesSubTab,
+  unreadMessagesCount = 0,
   isOpen,
   onCloseMobile,
 }) => {
   const [usersTreeOpen, setUsersTreeOpen] = useState<boolean>(currentTab === 'users');
   const [vehiclesTreeOpen, setVehiclesTreeOpen] = useState<boolean>(currentTab === 'vehicles');
   const [bookingTreeOpen, setBookingTreeOpen] = useState<boolean>(currentTab === 'seat_booking');
+  const [roadBookingTreeOpen, setRoadBookingTreeOpen] = useState<boolean>(
+    currentTab === 'road_booking'
+  );
   const [dailySchedulesTreeOpen, setDailySchedulesTreeOpen] = useState<boolean>(
     currentTab === 'daily_schedules'
   );
@@ -112,6 +125,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (currentTab === 'users') setUsersTreeOpen(true);
     if (currentTab === 'vehicles') setVehiclesTreeOpen(true);
     if (currentTab === 'seat_booking') setBookingTreeOpen(true);
+    if (currentTab === 'road_booking') setRoadBookingTreeOpen(true);
     if (currentTab === 'daily_schedules') setDailySchedulesTreeOpen(true);
   }, [currentTab]);
 
@@ -125,8 +139,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     isManager1Only,
     isAdvisor,
     isCoordinator,
+    isSupervisor,
+    isDriver,
     isFuelManager,
     isChecker,
+    canAccessRoadBooking,
     canManageFuel,
     canManageTrips,
     logout,
@@ -274,9 +291,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     adminOnly?: boolean;
     developerOnly?: boolean;
     manager1Only?: boolean;
+    manager1OrDev?: boolean;
     modOrAdvisor?: boolean;
     fuelOrAdvisor?: boolean;
     tripManagerOnly?: boolean;
+    roadBookingAccess?: boolean;
     hideForFuelManager?: boolean;
     hideForAdvisor?: boolean;
     hideForChecker?: boolean;
@@ -288,7 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     // Group 1: Operations & Ticketing
     {
       id: 'dashboard',
-      label: 'ড্যাশবোর্ড',
+      label: isDriver ? 'ড্যাশবোর্ড (ট্রিপ চার্ট ও নোটিশ)' : 'ড্যাশবোর্ড',
       icon: BarChart3,
       iconColorClass: 'text-[#0284c7] dark:text-[#00f0ff]',
       group: 'operations',
@@ -299,6 +318,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: LayoutGrid,
       iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
       group: 'operations',
+    },
+    {
+      id: 'team_messaging',
+      label: 'গ্রুপ মেসেজিং',
+      icon: MessageSquare,
+      iconColorClass: 'text-rose-600 dark:text-[#ff4d6d]',
+      group: 'operations',
+      badge: unreadMessagesCount > 0 ? String(unreadMessagesCount) : 'লাইভ',
+      companyScoped: true,
     },
     {
       id: 'company_admin',
@@ -326,10 +354,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: Navigation,
       iconColorClass: 'text-[#15803d] dark:text-[#22ff66]',
       group: 'operations',
-      badge: 'সুপারভাইজার',
-      hideForFuelManager: true,
-      hideForAdvisor: true,
-      hideForChecker: true,
+      badge: 'রোড',
+      roadBookingAccess: true,
       companyScoped: true,
     },
     {
@@ -369,6 +395,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       iconColorClass: 'text-[#0284c7] dark:text-[#00f0ff]',
       group: 'trips',
       badge: 'একত্রে',
+      companyScoped: true,
+    },
+    {
+      id: 'time_management',
+      label: 'টাইম ম্যানেজমেন্ট',
+      icon: Clock,
+      iconColorClass: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+      group: 'trips',
+      badge: 'সময়সূচি',
       companyScoped: true,
     },
     {
@@ -459,13 +494,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'admin_notes',
-      label: 'এডমিন নোটপ্যাড',
+      label: isSystemDeveloper ? 'ডেভেলপার নোটপ্যাড' : 'এডমিন নোটপ্যাড',
       icon: NotebookPen,
-      iconColorClass: 'text-[#1d4ed8] dark:text-[#00e5ff]',
+      iconColorClass: 'text-[#0284c7] dark:text-[#00e5ff]',
       group: 'management',
-      badge: 'ম্যান-০১',
-      manager1Only: true,
-      companyScoped: true,
+      badge: isSystemDeveloper ? 'ডেভ' : 'ম্যান-০১',
+      manager1OrDev: true,
     },
     {
       id: 'app_guide',
@@ -488,11 +522,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isDeveloperOverview = isSystemDeveloper;
 
   const filteredNavItems = navItems.filter((item) => {
+    if (isDriver) {
+      return (
+        item.id === 'dashboard' ||
+        item.id === 'switchboard' ||
+        item.id === 'time_management' ||
+        item.id === 'team_messaging' ||
+        item.id === 'database'
+      );
+    }
+    if (isSupervisor) {
+      return (
+        item.id === 'dashboard' ||
+        item.id === 'switchboard' ||
+        item.id === 'road_booking' ||
+        item.id === 'time_management' ||
+        item.id === 'team_messaging' ||
+        item.id === 'app_guide'
+      );
+    }
     if (isDeveloperOverview && item.companyScoped) return false;
     if (item.developerOnly && !isSystemDeveloper) return false;
     if (item.adminOnly && !isMasterAdmin) return false;
     if (item.manager1Only && !isManager1Only) return false;
+    if (item.manager1OrDev && !isManager1Only && !isSystemDeveloper) return false;
     if (item.tripManagerOnly && !canManageTrips) return false;
+    if (item.roadBookingAccess && !canAccessRoadBooking) return false;
     if (item.fuelOrAdvisor && !canManageFuel && !isAdvisor) return false;
     if (item.modOrAdvisor && !isModerator && !isAdvisor) return false;
     if (item.hideForFuelManager && isFuelManager) return false;
@@ -528,6 +583,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ? 'এ্যাডভাইজার (শেয়ারহোল্ডার)'
     : isCoordinator
     ? 'সমন্বয়ক'
+    : isSupervisor
+    ? 'সুপারভাইজার'
+    : isDriver
+    ? 'ড্রাইভার'
     : isFuelManager
     ? 'ফুয়েল ম্যানেজার'
     : isChecker
@@ -556,7 +615,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <img
               src={companyLogo || brandLogoUrl}
               alt={displayName}
-              className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-[#38bdf8]/35 shrink-0 bg-[#1d4ed8]"
+              className="w-9 h-9 rounded-lg object-cover border border-[#b6c5d8] dark:border-[#4163a1] shrink-0 bg-[#eef2f7] dark:bg-[#152647]"
             />
             <div className="min-w-0 flex-1">
               <div className="font-extrabold text-slate-950 dark:text-white text-xs leading-tight truncate">
@@ -683,6 +742,103 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     <SubIcon
                                       className={`w-3.5 h-3.5 shrink-0 ${
                                         isSubActive ? 'text-[#16a34a] dark:text-[#00e5ff]' : 'text-[#1d4ed8] dark:text-[#5ceeff]'
+                                      }`}
+                                    />
+                                    <span className="truncate">{sub.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    if (item.id === 'road_booking') {
+                      const roadSubItems: Array<{
+                        key: 'UP' | 'DOWN' | 'TIME';
+                        label: string;
+                        icon: React.ElementType;
+                      }> = [
+                        { key: 'UP', label: 'আপ রোড ও কাউন্টার সময়', icon: ArrowUpCircle },
+                        { key: 'DOWN', label: 'ডাউন রোড ও কাউন্টার সময়', icon: ArrowDownCircle },
+                        { key: 'TIME', label: 'লাইভ ছাড়ার লগ', icon: Clock },
+                      ];
+                      return (
+                        <div key={item.id} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRoadBookingTreeOpen((prev) => !prev);
+                              if (currentTab !== 'road_booking') {
+                                setRoadBookingTreeOpen(true);
+                                onSelectTab('road_booking');
+                              }
+                            }}
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border text-[11.5px] transition-all cursor-pointer ${baseBtnClass}`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Icon
+                                className={`w-4 h-4 shrink-0 ${
+                                  isActive
+                                    ? 'text-[#16a34a] dark:text-[#00e5ff]'
+                                    : item.iconColorClass
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {item.badge && (
+                                <span
+                                  className={`text-[9px] px-1.5 py-0.5 rounded-md border font-bold ${
+                                    isActive
+                                      ? 'bg-[#00d95f]/15 border-[#00d95f]/45 text-[#15803d] dark:bg-[#00e5ff]/15 dark:border-[#00e5ff]/45 dark:text-[#5ceeff]'
+                                      : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                              )}
+                              {roadBookingTreeOpen ? (
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300" />
+                              )}
+                            </div>
+                          </button>
+
+                          {roadBookingTreeOpen && (
+                            <div className="ml-3.5 pl-2.5 border-l-2 border-slate-200 dark:border-[#1e3358] space-y-1 py-0.5">
+                              {roadSubItems.map((sub) => {
+                                const SubIcon = sub.icon;
+                                const isSubActive =
+                                  sub.key === 'TIME'
+                                    ? currentTab === 'time_management'
+                                    : currentTab === 'road_booking' && roadBookingDirection === sub.key;
+                                return (
+                                  <button
+                                    key={sub.key}
+                                    type="button"
+                                    onClick={() => {
+                                      if (sub.key === 'TIME') {
+                                        onSelectTab('time_management');
+                                      } else {
+                                        onSelectRoadBookingDirection?.(sub.key);
+                                        onSelectTab('road_booking');
+                                      }
+                                      onCloseMobile();
+                                    }}
+                                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
+                                      isSubActive
+                                        ? 'vms-bevel-btn-active text-[#15803d] dark:text-white font-extrabold'
+                                        : 'vms-bevel-btn text-slate-700 dark:text-slate-300 font-medium'
+                                    }`}
+                                  >
+                                    <SubIcon
+                                      className={`w-3.5 h-3.5 shrink-0 ${
+                                        isSubActive
+                                          ? 'text-[#16a34a] dark:text-[#00e5ff]'
+                                          : 'text-[#15803d] dark:text-[#22ff66]'
                                       }`}
                                     />
                                     <span className="truncate">{sub.label}</span>
@@ -981,7 +1137,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {item.badge && (
                           <span
                             className={`text-[9px] px-1.5 py-0.5 rounded-md border font-bold shrink-0 ${
-                              isActive
+                              item.id === 'team_messaging' && unreadMessagesCount > 0
+                                ? 'bg-rose-600 border-rose-500 text-white font-mono tabular-nums'
+                                : isActive
                                 ? 'bg-[#00d95f]/15 border-[#00d95f]/45 text-[#15803d] dark:bg-[#00e5ff]/15 dark:border-[#00e5ff]/45 dark:text-[#5ceeff]'
                                 : 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-600 dark:text-slate-300'
                             }`}
@@ -1051,24 +1209,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-modal="true"
           aria-labelledby="self-credentials-title"
         >
-          <div className="bg-white dark:bg-[#0f1d36] w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-[#1e3358] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
-            <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between border-b border-[#1e40af]">
+          <div className="bg-white dark:bg-[#0f1d36] w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl border border-[#b6c5d8] dark:border-[#4163a1] flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
+            <div className="shrink-0 px-4 py-3 vms-seatplan-route-header flex items-center justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-white/15 text-white flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[#e8eff7] dark:bg-white/10 text-[#0284c7] dark:text-[#5ceeff] border border-[#b6c5d8] dark:border-transparent flex items-center justify-center shrink-0">
                   <Lock className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 id="self-credentials-title" className="font-bold text-sm truncate">
+                  <h3 id="self-credentials-title" className="font-bold text-sm truncate text-slate-900 dark:text-white">
                     লগইন আইডি, ইমেইল ও পাসওয়ার্ড পরিবর্তন
                   </h3>
-                  <div className="text-[11px] text-[#bfdbfe] truncate">{user?.name}</div>
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">{user?.name}</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => !credSubmitting && setIsCredModalOpen(false)}
                 disabled={credSubmitting}
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[#dbeafe] hover:text-white rounded-lg hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1248,7 +1406,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="submit"
                   disabled={credSubmitting}
-                  className="min-h-[44px] px-4 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
+                  className="min-h-[44px] px-4 py-2 vms-seatplan-btn rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>{credSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'নিরাপত্তা তথ্য সংরক্ষণ করুন'}</span>

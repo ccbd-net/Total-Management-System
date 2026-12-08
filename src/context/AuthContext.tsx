@@ -39,8 +39,11 @@ interface AuthContextType {
   isBookingPoint: boolean;
   isMasterBookingCounter: boolean;
   isCoordinator: boolean;
+  isSupervisor: boolean;
+  isDriver: boolean;
   isFuelManager: boolean;
   isChecker: boolean;
+  canAccessRoadBooking: boolean;
   canManageFuel: boolean;
   canManageTrips: boolean;
   refreshUser: () => Promise<void>;
@@ -193,8 +196,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isBookingPoint = user?.role === 'booking_point';
   const isMasterBookingCounter = user?.role === 'booking_point' && user?.counterType === 'master_booking';
   const isCoordinator = user?.role === 'coordinator' || user?.role === 'down_counter_head';
+  const isSupervisor = user?.role === 'supervisor';
+  const isDriver = user?.role === 'driver';
   const isFuelManager = user?.role === 'fuel_manager';
   const isChecker = user?.role === 'checker';
+  const canAccessRoadBooking = Boolean(
+    !isSystemDeveloper &&
+      (isCompanyManager || isCoordinator || isChecker || isAdvisor || isSupervisor)
+  );
   const canManageFuel = isModerator || isFuelManager;
   const canManageTrips = isMasterAdmin || isCoordinator;
 
@@ -219,8 +228,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isBookingPoint,
         isMasterBookingCounter: Boolean(isMasterBookingCounter),
         isCoordinator,
+        isSupervisor,
+        isDriver,
         isFuelManager,
         isChecker,
+        canAccessRoadBooking,
         canManageFuel,
         canManageTrips,
         refreshUser,

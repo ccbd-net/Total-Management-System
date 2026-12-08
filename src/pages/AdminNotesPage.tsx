@@ -10,11 +10,13 @@ import {
   Check,
   Search,
   Lock,
+  Unlock,
   Calendar,
   AlertTriangle,
   CheckCircle2,
   Circle,
   X,
+  Megaphone,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
@@ -61,7 +63,8 @@ const PRIORITY_META: Record<
 };
 
 export const AdminNotesPage: React.FC = () => {
-  const { isManager1Only } = useAuth();
+  const { isManager1Only, isSystemDeveloper } = useAuth();
+  const canAccessNotepad = isManager1Only || isSystemDeveloper;
 
   const [notes, setNotes] = useState<AdminNote[]>([]);
   const [todos, setTodos] = useState<AdminTodo[]>([]);
@@ -81,6 +84,7 @@ export const AdminNotesPage: React.FC = () => {
   const [noteContent, setNoteContent] = useState<string>('');
   const [noteCategory, setNoteCategory] = useState<AdminNoteCategory>('general');
   const [notePinned, setNotePinned] = useState<boolean>(false);
+  const [noteLocked, setNoteLocked] = useState<boolean>(false);
   const [savingNote, setSavingNote] = useState<boolean>(false);
   const [confirmDeleteNoteId, setConfirmDeleteNoteId] = useState<string | null>(null);
   const noteTitleInputRef = useRef<HTMLInputElement | null>(null);
@@ -91,12 +95,13 @@ export const AdminNotesPage: React.FC = () => {
   const [todoNotes, setTodoNotes] = useState<string>('');
   const [todoPriority, setTodoPriority] = useState<AdminTodoPriority>('medium');
   const [todoDueDate, setTodoDueDate] = useState<string>('');
+  const [todoPinned, setTodoPinned] = useState<boolean>(true);
   const [savingTodo, setSavingTodo] = useState<boolean>(false);
   const [confirmDeleteTodoId, setConfirmDeleteTodoId] = useState<string | null>(null);
   const todoTitleInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!isManager1Only) {
+    if (!canAccessNotepad) {
       setLoading(false);
       return;
     }
@@ -114,7 +119,7 @@ export const AdminNotesPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [isManager1Only]);
+  }, [canAccessNotepad]);
 
   useEffect(() => {
     loadData();
@@ -127,15 +132,15 @@ export const AdminNotesPage: React.FC = () => {
     }, 3000);
   };
 
-  if (!isManager1Only) {
+  if (!canAccessNotepad) {
     return (
       <div className="vms-bevel-card rounded-2xl p-6 text-center max-w-lg mx-auto mt-6 space-y-2">
         <Lock className="w-8 h-8 text-[#dc2626] dark:text-[#ff4d6d] mx-auto" />
         <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-          প্রবেশাধিকার সংরক্ষিত (মাস্টার এডমিন)
+          প্রবেশাধিকার সংরক্ষিত
         </h2>
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          এডমিন নোটপ্যাড ও টু-ডু লিস্ট শুধুমাত্র কোম্পানির মাস্টার এডমিন (ম্যানেজার-০১) ব্যবহার করতে পারবেন।
+          নোটপ্যাড শুধুমাত্র কোম্পানির মাস্টার এডমিন (ম্যানেজার-০১) অথবা সিস্টেম ডেভেলপার ব্যবহার করতে পারবেন।
         </p>
       </div>
     );
@@ -147,6 +152,7 @@ export const AdminNotesPage: React.FC = () => {
     setNoteContent('');
     setNoteCategory('general');
     setNotePinned(false);
+    setNoteLocked(false);
     setNoteFormOpen(false);
   };
 
@@ -156,16 +162,22 @@ export const AdminNotesPage: React.FC = () => {
     setNoteContent('');
     setNoteCategory('general');
     setNotePinned(false);
+    setNoteLocked(false);
     setNoteFormOpen(true);
     window.setTimeout(() => noteTitleInputRef.current?.focus(), 60);
   };
 
   const handleEditNote = (note: AdminNote) => {
+    if (note.isLocked) {
+      setErrorMsg('নোটটি লক করা আছে। এডিট করতে আগে আনলক করুন।');
+      return;
+    }
     setEditingNoteId(note.id);
     setNoteTitle(note.title);
     setNoteContent(note.content);
     setNoteCategory(note.category);
     setNotePinned(Boolean(note.isPinned));
+    setNoteLocked(Boolean(note.isLocked));
     setNoteFormOpen(true);
     window.setTimeout(() => noteTitleInputRef.current?.focus(), 60);
   };
@@ -185,6 +197,7 @@ export const AdminNotesPage: React.FC = () => {
           content: noteContent.trim(),
           category: noteCategory,
           isPinned: notePinned,
+          isLocked: noteLocked,
         });
         setNotes((prev) =>
           prev
@@ -198,6 +211,7 @@ export const AdminNotesPage: React.FC = () => {
           content: noteContent.trim(),
           category: noteCategory,
           isPinned: notePinned,
+          isLocked: noteLocked,
         });
         setNotes((prev) =>
           [res.note, ...prev].sort((a, b) =>
@@ -215,6 +229,10 @@ export const AdminNotesPage: React.FC = () => {
   };
 
   const handleTogglePinNote = async (note: AdminNote) => {
+    if (note.isLocked) {
+      setErrorMsg('লক করা নোটের পিন পরিবর্তন করতে আগে আনলক করুন।');
+      return;
+    }
     try {
       const res = await api.updateAdminNote(note.id, { isPinned: !note.isPinned });
       setNotes((prev) =>
@@ -224,6 +242,20 @@ export const AdminNotesPage: React.FC = () => {
       );
     } catch (err: any) {
       setErrorMsg(err?.message || 'পিন পরিবর্তন করা যায়নি।');
+    }
+  };
+
+  const handleToggleLockNote = async (note: AdminNote) => {
+    try {
+      const nextLocked = !Boolean(note.isLocked);
+      const res = await api.updateAdminNote(note.id, { isLocked: nextLocked });
+      setNotes((prev) => prev.map((n) => (n.id === note.id ? res.note : n)));
+      if (nextLocked && editingNoteId === note.id) {
+        resetNoteForm();
+      }
+      flashStatus(nextLocked ? 'নোটটি লক করা হয়েছে।' : 'নোটটি আনলক করা হয়েছে।');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'নোটের লক অবস্থা পরিবর্তন করা যায়নি।');
     }
   };
 
@@ -245,6 +277,7 @@ export const AdminNotesPage: React.FC = () => {
     setTodoNotes('');
     setTodoPriority('medium');
     setTodoDueDate('');
+    setTodoPinned(true);
   };
 
   const handleEditTodo = (todo: AdminTodo) => {
@@ -253,6 +286,7 @@ export const AdminNotesPage: React.FC = () => {
     setTodoNotes(todo.notes || '');
     setTodoPriority(todo.priority);
     setTodoDueDate(todo.dueDate || '');
+    setTodoPinned(Boolean(todo.isPinned));
     window.setTimeout(() => todoTitleInputRef.current?.focus(), 60);
   };
 
@@ -271,8 +305,13 @@ export const AdminNotesPage: React.FC = () => {
           notes: todoNotes.trim(),
           priority: todoPriority,
           dueDate: todoDueDate.trim(),
+          isPinned: todoPinned,
         });
-        setTodos((prev) => prev.map((t) => (t.id === editingTodoId ? res.todo : t)));
+        setTodos((prev) =>
+          prev
+            .map((t) => (t.id === editingTodoId ? res.todo : t))
+            .sort((a, b) => (Boolean(a.isPinned) !== Boolean(b.isPinned) ? (a.isPinned ? -1 : 1) : b.updatedAt.localeCompare(a.updatedAt)))
+        );
         flashStatus('কাজের তথ্য আপডেট করা হয়েছে।');
       } else {
         const res = await api.createAdminTodo({
@@ -280,8 +319,13 @@ export const AdminNotesPage: React.FC = () => {
           notes: todoNotes.trim(),
           priority: todoPriority,
           dueDate: todoDueDate.trim(),
+          isPinned: todoPinned,
         });
-        setTodos((prev) => [res.todo, ...prev]);
+        setTodos((prev) =>
+          [res.todo, ...prev].sort((a, b) =>
+            Boolean(a.isPinned) !== Boolean(b.isPinned) ? (a.isPinned ? -1 : 1) : b.updatedAt.localeCompare(a.updatedAt)
+          )
+        );
         flashStatus('নতুন কাজ তালিকায় যুক্ত হয়েছে।');
       }
       resetTodoForm();
@@ -289,6 +333,21 @@ export const AdminNotesPage: React.FC = () => {
       setErrorMsg(err?.message || 'কাজ সংরক্ষণ ব্যর্থ হয়েছে।');
     } finally {
       setSavingTodo(false);
+    }
+  };
+
+  const handleToggleTodoPin = async (todo: AdminTodo) => {
+    try {
+      const nextPinned = !Boolean(todo.isPinned);
+      const res = await api.updateAdminTodo(todo.id, { isPinned: nextPinned });
+      setTodos((prev) =>
+        prev
+          .map((t) => (t.id === todo.id ? res.todo : t))
+          .sort((a, b) => (Boolean(a.isPinned) !== Boolean(b.isPinned) ? (a.isPinned ? -1 : 1) : b.updatedAt.localeCompare(a.updatedAt)))
+      );
+      flashStatus(nextPinned ? 'নোটিশ বোর্ডে পিন করা হয়েছে।' : 'নোটিশ বোর্ড থেকে সরানো হয়েছে।');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'নোটিশ পিন পরিবর্তন করা যায়নি।');
     }
   };
 
@@ -343,14 +402,18 @@ export const AdminNotesPage: React.FC = () => {
       <div className="vms-bevel-card rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <NotebookPen className="w-5 h-5 text-[#1d4ed8] dark:text-[#00e5ff]" />
+            <NotebookPen className="w-5 h-5 text-[#0284c7] dark:text-[#00e5ff]" />
             <h2 className="text-sm sm:text-base font-extrabold text-slate-950 dark:text-white">
-              এডমিন নোটপ্যাড ও টু-ডু লিস্ট (মাস্টার এডমিন — ম্যানেজার-০১)
+              {isSystemDeveloper
+                ? 'ডেভেলপার নোটপ্যাড ও টু-ডু লিস্ট (System Developer)'
+                : 'এডমিন নোটপ্যাড ও নোটিশ টু-ডু লিস্ট (মাস্টার এডমিন — ম্যানেজার-০১)'}
             </h2>
           </div>
           <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5 text-[#15803d] dark:text-[#22ff66] shrink-0" />
-            <span>আপনার কোম্পানির ব্যক্তিগত তথ্য, নোট এবং করণীয় কাজ সার্ভারে নিরাপদে সংরক্ষিত থাকে।</span>
+            <span>
+              নোটপ্যাডে জরুরি তথ্য লক করে নিরাপদে রাখুন, এবং টু-ডু লিস্ট পিন করে ড্যাশবোর্ড নোটিশ বোর্ডে সকল স্টাফকে জানান।
+            </span>
           </p>
         </div>
 
@@ -424,7 +487,7 @@ export const AdminNotesPage: React.FC = () => {
             <button
               type="button"
               onClick={noteFormOpen ? resetNoteForm : openNewNoteForm}
-              className="px-3 py-1.5 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1.5 rounded-xl vms-seatplan-btn text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               {noteFormOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
               <span>{noteFormOpen ? 'বন্ধ করুন' : 'নতুন নোট'}</span>
@@ -470,15 +533,27 @@ export const AdminNotesPage: React.FC = () => {
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={notePinned}
-                    onChange={(e) => setNotePinned(e.target.checked)}
-                    className="rounded border-slate-300 text-[#1d4ed8]"
-                  />
-                  <span>সবার উপরে পিন করে রাখুন</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={notePinned}
+                      onChange={(e) => setNotePinned(e.target.checked)}
+                      className="rounded border-slate-300 text-[#0284c7]"
+                    />
+                    <span>সবার উপরে পিন করে রাখুন</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-[#ffb020] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={noteLocked}
+                      onChange={(e) => setNoteLocked(e.target.checked)}
+                      className="rounded border-amber-400 text-amber-600"
+                    />
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>নোটটি লক করে রাখুন</span>
+                  </label>
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
@@ -508,7 +583,7 @@ export const AdminNotesPage: React.FC = () => {
               onClick={() => setCategoryFilter('all')}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                 categoryFilter === 'all'
-                  ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
+                  ? 'vms-tab-selected'
                   : 'bg-white dark:bg-[#071124] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#1e355e]'
               }`}
             >
@@ -521,7 +596,7 @@ export const AdminNotesPage: React.FC = () => {
                 onClick={() => setCategoryFilter(cat.key)}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                   categoryFilter === cat.key
-                    ? 'bg-[#1d4ed8] text-white border-[#1d4ed8]'
+                    ? 'vms-tab-selected'
                     : 'bg-white dark:bg-[#071124] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#1e355e]'
                 }`}
               >
@@ -542,17 +617,17 @@ export const AdminNotesPage: React.FC = () => {
               <NotebookPen className="w-7 h-7 text-slate-400 mx-auto" />
               <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
                 {notes.length === 0
-                  ? 'এখনো কোনো এডমিন নোট সংরক্ষণ করা হয়নি'
+                  ? 'এখনো কোনো নোট সংরক্ষণ করা হয়নি'
                   : 'এই ফিল্টারে কোনো নোট পাওয়া যায়নি'}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                গাড়ি, স্টাফ, মালিকানা বা দৈনিক হিসাবের গুরুত্বপূর্ণ নোট লিখে রাখুন।
+                গাড়ি, স্টাফ, পিন/পাসওয়ার্ড বা জরুরি তথ্য লিখে লক করে রাখুন।
               </p>
               {notes.length === 0 && !noteFormOpen && (
                 <button
                   type="button"
                   onClick={openNewNoteForm}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#1d4ed8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-xl vms-seatplan-btn text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>প্রথম নোট লিখুন</span>
@@ -583,6 +658,12 @@ export const AdminNotesPage: React.FC = () => {
                               পিন করা
                             </span>
                           )}
+                          {note.isLocked && (
+                            <span className="text-[10px] font-extrabold text-rose-600 dark:text-[#ff4d6d] inline-flex items-center gap-0.5">
+                              <Lock className="w-3 h-3" />
+                              লক করা
+                            </span>
+                          )}
                           <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
                             {formatBengaliDate(note.updatedAt.split('T')[0])}
                           </span>
@@ -595,17 +676,31 @@ export const AdminNotesPage: React.FC = () => {
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
+                          onClick={() => handleToggleLockNote(note)}
+                          title={note.isLocked ? 'নোট আনলক করুন' : 'নোট লক করুন'}
+                          className={`p-1.5 rounded-lg border cursor-pointer ${
+                            note.isLocked
+                              ? 'border-amber-300 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-[#1e355e] text-slate-600 dark:text-slate-300 hover:text-amber-600'
+                          }`}
+                        >
+                          {note.isLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleTogglePinNote(note)}
+                          disabled={Boolean(note.isLocked)}
                           title={note.isPinned ? 'পিন সরান' : 'উপরে পিন করুন'}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-[#ffb020] cursor-pointer"
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-[#ffb020] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           {note.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleEditNote(note)}
-                          title="এডিট করুন"
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-[#1d4ed8] dark:text-[#5ceeff] cursor-pointer"
+                          disabled={Boolean(note.isLocked)}
+                          title={note.isLocked ? 'লক করা নোট এডিট করতে আনলক করুন' : 'এডিট করুন'}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-[#0284c7] dark:text-[#5ceeff] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -629,9 +724,10 @@ export const AdminNotesPage: React.FC = () => {
                         ) : (
                           <button
                             type="button"
+                            disabled={Boolean(note.isLocked)}
                             onClick={() => setConfirmDeleteNoteId(note.id)}
-                            title="মুছে ফেলুন"
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-[#dc2626] dark:text-[#ff4d6d] cursor-pointer"
+                            title={note.isLocked ? 'লক করা নোট ডিলিট করতে আনলক করুন' : 'মুছে ফেলুন'}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-[#dc2626] dark:text-[#ff4d6d] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -639,10 +735,26 @@ export const AdminNotesPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {note.content && (
-                      <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed break-words">
-                        {note.content}
-                      </p>
+                    {note.isLocked ? (
+                      <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-[#0c1b36] border border-slate-200 dark:border-[#243d6b] text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5">
+                          <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>এই নোটের তথ্য লক করা আছে। দেখতে চাইলে আনলক করুন।</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleLockNote(note)}
+                          className="px-2 py-0.5 rounded bg-white dark:bg-[#152647] border border-[#b6c5d8] dark:border-[#4163a1] text-[10px] font-extrabold text-slate-900 dark:text-white cursor-pointer shrink-0"
+                        >
+                          আনলক
+                        </button>
+                      </div>
+                    ) : (
+                      note.content && (
+                        <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed break-words">
+                          {note.content}
+                        </p>
+                      )
                     )}
                   </div>
                 );
@@ -657,13 +769,20 @@ export const AdminNotesPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <ListTodo className="w-4 h-4 text-[#15803d] dark:text-[#22ff66]" />
               <h3 className="text-sm font-extrabold text-slate-950 dark:text-white">
-                করণীয় তালিকা (To-Do List)
+                করণীয় ও নোটিশ বোর্ড (To-Do List)
               </h3>
             </div>
             <span className="text-[11px] font-bold text-[#15803d] dark:text-[#22ff66] tabular-nums">
               {toBengaliDigits(activeTodosCount)} বাকি
             </span>
           </div>
+
+          {!isSystemDeveloper && (
+            <div className="px-2.5 py-1.5 rounded-xl bg-emerald-50/70 dark:bg-[#0d291c]/60 border border-emerald-200 dark:border-emerald-700/50 text-[11px] font-semibold text-[#15803d] dark:text-[#22ff66] flex items-center gap-1.5">
+              <Megaphone className="w-3.5 h-3.5 shrink-0" />
+              <span>পিন করা কাজগুলো ড্যাশবোর্ডের নোটিশ বোর্ডে ড্রাইভার, সুপারভাইজার ও সকল স্টাফ দেখতে পাবেন।</span>
+            </div>
+          )}
 
           {/* Add / Edit To-Do Form */}
           <form
@@ -675,7 +794,7 @@ export const AdminNotesPage: React.FC = () => {
               type="text"
               value={todoTitle}
               onChange={(e) => setTodoTitle(e.target.value)}
-              placeholder="নতুন কাজের নাম লিখুন (যেমন: রুট পারমিট নবায়ন)..."
+              placeholder="নতুন কাজের নাম বা নোটিশ লিখুন..."
               maxLength={200}
               className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 dark:border-[#1e355e] bg-white dark:bg-[#0b162c] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803d] dark:focus:ring-[#00e5ff]"
             />
@@ -716,24 +835,37 @@ export const AdminNotesPage: React.FC = () => {
               className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-[#1e355e] bg-white dark:bg-[#0b162c] text-slate-900 dark:text-white"
             />
 
-            <div className="flex items-center justify-end gap-2">
-              {editingTodoId && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={todoPinned}
+                  onChange={(e) => setTodoPinned(e.target.checked)}
+                  className="rounded border-slate-300 text-[#15803d]"
+                />
+                <Pin className="w-3.5 h-3.5 text-amber-600 dark:text-[#ffb020]" />
+                <span>নোটিশ বোর্ডে পিন করুন</span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                {editingTodoId && (
+                  <button
+                    type="button"
+                    onClick={resetTodoForm}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e355e] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    বাতিল
+                  </button>
+                )}
                 <button
-                  type="button"
-                  onClick={resetTodoForm}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-[#1e355e] text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  type="submit"
+                  disabled={savingTodo}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
-                  বাতিল
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{savingTodo ? 'সংরক্ষণ হচ্ছে...' : editingTodoId ? 'কাজ আপডেট করুন' : 'তালিকায় যোগ করুন'}</span>
                 </button>
-              )}
-              <button
-                type="submit"
-                disabled={savingTodo}
-                className="px-3.5 py-1.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{savingTodo ? 'সংরক্ষণ হচ্ছে...' : editingTodoId ? 'কাজ আপডেট করুন' : 'তালিকায় যোগ করুন'}</span>
-              </button>
+              </div>
             </div>
           </form>
 
@@ -818,9 +950,15 @@ export const AdminNotesPage: React.FC = () => {
                           <span className={`w-1.5 h-1.5 rounded-full ${pMeta.barClass}`} />
                           {pMeta.label}
                         </span>
+                        {todo.isPinned && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-600/50 text-[9.5px] font-extrabold text-amber-700 dark:text-[#ffb020]">
+                            <Pin className="w-2.5 h-2.5" />
+                            <span>নোটিশ বোর্ড</span>
+                          </span>
+                        )}
                         {todo.dueDate && (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
-                            <Calendar className="w-3 h-3 text-[#1d4ed8] dark:text-[#5ceeff]" />
+                            <Calendar className="w-3 h-3 text-[#0284c7] dark:text-[#5ceeff]" />
                             {formatBengaliDate(todo.dueDate)}
                           </span>
                         )}
@@ -846,9 +984,21 @@ export const AdminNotesPage: React.FC = () => {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
+                        onClick={() => handleToggleTodoPin(todo)}
+                        title={todo.isPinned ? 'নোটিশ বোর্ড থেকে সরান' : 'নোটিশ বোর্ডে পিন করুন'}
+                        className={`p-1.5 rounded-lg border cursor-pointer ${
+                          todo.isPinned
+                            ? 'border-amber-300 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-[#ffb020]'
+                            : 'border-slate-200 dark:border-[#1e355e] text-slate-500 dark:text-slate-300 hover:text-amber-600'
+                        }`}
+                      >
+                        {todo.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleEditTodo(todo)}
                         title="এডিট করুন"
-                        className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-[#1d4ed8] dark:text-[#5ceeff] cursor-pointer"
+                        className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e355e] text-[#0284c7] dark:text-[#5ceeff] cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>

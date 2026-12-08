@@ -67,7 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="px-2.5 py-0.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded text-[11px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="px-2.5 py-0.5 vms-seatplan-btn rounded text-[11px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               ইমেইল ও পাসওয়ার্ড সেট করুন
             </button>
@@ -91,7 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
               <img
                 src={user?.company?.logoUrl || brandLogoUrl}
                 alt={user?.company?.name || 'Vehicles Management System'}
-                className="w-7 h-7 rounded-lg object-cover border border-[#1e40af]/40 dark:border-[#00e5ff]/45 bg-[#1d4ed8] shadow-2xs shrink-0"
+                className="w-7 h-7 rounded-lg object-cover border border-[#b6c5d8] dark:border-[#496dad] bg-white dark:bg-[#152647] shadow-2xs shrink-0"
               />
               <div className="min-w-0">
                 <h1 className="text-xs sm:text-sm font-extrabold text-slate-950 dark:text-white leading-tight truncate">

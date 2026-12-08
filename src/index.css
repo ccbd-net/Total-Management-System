@@ -7,7 +7,7 @@
     max-width: 100%;
     overflow-x: clip;
     font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: #f8fafc;
+    background-color: #e9eef5;
     color: #0f172a;
     color-scheme: light;
   }
@@ -17,6 +17,17 @@
     background-color: #060d1b;
     color: #f1f5f9;
     color-scheme: dark;
+  }
+}
+
+@layer components {
+  .vms-seatplan-route-header {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.42rem 0.75rem;
   }
 }
 
@@ -77,7 +88,7 @@
   }
 
   /* Crisp 1px Excel Grid Tables across every page */
-  .vms-excel-shell table:not(.no-excel-table) {
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) {
     border-collapse: collapse;
     font-size: 11px;
     line-height: 1.35;
@@ -85,62 +96,65 @@
     color: #0f172a;
   }
 
-  /* Minimal Compact Table Column Headers */
-  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead tr {
-    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  /* Soft 3D Light Seat-Plan Table Column Headers (Light Mode) */
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) thead tr {
+    background: linear-gradient(180deg, #f8fbff 0%, #e4edf8 100%);
   }
 
-  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead th {
-    padding: 0.34rem 0.45rem !important;
-    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-    color: #ffffff !important;
-    border: 1px solid #1e40af !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-    font-weight: 700;
-    font-size: 10px !important;
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) thead th {
+    padding: 0.42rem 0.5rem;
+    background: linear-gradient(180deg, #f8fbff 0%, #e4edf8 100%);
+    color: #0f172a;
+    border: 1px solid #b6c5d8;
+    font-weight: 800;
+    font-size: 10.5px;
     line-height: 1.25;
     white-space: nowrap;
+    box-shadow:
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -1px 0 rgba(148, 163, 184, 0.22);
   }
 
-  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead th *:not(svg) {
-    color: #ffffff !important;
-  }
-
-  .vms-excel-shell table:not(.no-excel-table) tbody td {
-    padding: 0.4rem 0.55rem;
-    border: 1px solid #e2e8f0;
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) thead th *:not(svg) {
     color: #0f172a;
   }
 
-  .vms-excel-shell table:not(.no-excel-table) tbody tr:nth-child(odd) {
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody td {
+    padding: 0.4rem 0.55rem;
+    border: 1px solid #b6c5d8;
+    color: #0f172a;
+  }
+
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody tr:nth-child(odd) {
     background-color: #ffffff;
   }
 
-  .vms-excel-shell table:not(.no-excel-table) tbody tr:nth-child(even) {
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody tr:nth-child(even) {
     background-color: #f1f5f9;
   }
 
-  .vms-excel-shell table:not(.no-excel-table) tbody tr:hover {
-    background-color: #eff6ff;
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody tr:hover {
+    background-color: #e6effa;
   }
 
-  .vms-excel-shell table:not(.no-excel-table) tfoot td,
-  .vms-excel-shell table:not(.no-excel-table) tfoot th {
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tfoot td,
+  .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tfoot th {
     padding: 0.45rem 0.55rem;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #b6c5d8;
+    background-color: #e8eff8;
     font-weight: 800;
-    color: #1e3a8a;
+    color: #0f172a;
   }
 
   /* =========================================================================
      Data Code Account Pro — Soft 3D Bevel System (Day White-on-White & Night Navy)
      ========================================================================= */
   .vms-bevel-shell-bar {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-    border-color: #e2e8f0;
+    background: linear-gradient(180deg, #ffffff 0%, #eef3f9 100%);
+    border-color: #cbd5e1;
     box-shadow:
-      inset 0 1px 0 #ffffff,
-      0 2px 8px rgba(15, 23, 42, 0.045);
+      inset 0 1.5px 0 #ffffff,
+      0 3px 10px rgba(15, 23, 42, 0.06);
   }
   html.dark .vms-bevel-shell-bar {
     background: linear-gradient(180deg, #0e1c36 0%, #081224 100%);
@@ -151,13 +165,12 @@
   }
 
   .vms-bevel-card {
-    background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
-    border: 1.5px solid #cbd5e1;
+    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+    border: 1.5px solid #b6c5d8;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.98),
-      inset 0 -2px 0 rgba(148, 163, 184, 0.22),
-      0 3px 8px rgba(15, 23, 42, 0.075),
-      0 1px 2px rgba(15, 23, 42, 0.04);
+      inset 0 2px 0 #ffffff,
+      inset 0 -2px 0 rgba(148, 163, 184, 0.16),
+      0 4px 12px rgba(15, 23, 42, 0.06);
   }
   html.dark .vms-bevel-card {
     background: linear-gradient(180deg, #10203d 0%, #081226 100%);
@@ -169,29 +182,27 @@
   }
 
   /* =========================================================================
-     Thick Tactile 3D Bevel + Uniform Touch-Line Glow
-     Day Mode = Neon Green (#00d95f) | Night Mode = Data Code Cyan (#00e5ff)
+     Soft 3D Neumorphic Bevel + Green Glow (Day) | Tactile 3D Bevel + Cyan Glow (Night)
      ========================================================================= */
   .vms-bevel-btn {
-    background: linear-gradient(180deg, #ffffff 0%, #e5edf7 100%);
-    border: 1.5px solid #b6c5d8;
+    background: linear-gradient(180deg, #ffffff 0%, #eef3f9 100%);
+    border: 1.5px solid #cbd5e1;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 1),
-      inset 0 -3px 0 #c6d4e6,
-      0 3px 6px rgba(15, 23, 42, 0.10);
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -2px 0 rgba(148, 163, 184, 0.24),
+      0 2px 5px rgba(15, 23, 42, 0.07);
     transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, transform 90ms ease;
   }
   .vms-bevel-btn:hover {
-    background: linear-gradient(180deg, #ffffff 0%, #eaf9f0 100%);
-    border-color: #22c55e;
+    background: linear-gradient(180deg, #ffffff 0%, #e4edf8 100%);
+    border-color: #94a3b8;
   }
   .vms-bevel-btn:active,
   .vms-switch-btn:focus-visible {
     border: 2px solid #00d95f !important;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.95),
-      inset 0 -2px 0 rgba(0, 175, 78, 0.28),
-      0 0 5px rgba(0, 217, 95, 0.42) !important;
+      inset 0 1.5px 0 #ffffff,
+      0 0 0 2px rgba(0, 217, 95, 0.16) !important;
     transform: translateY(0.5px);
   }
   html.dark .vms-bevel-btn {
@@ -213,16 +224,17 @@
     box-shadow:
       inset 0 2px 0 rgba(255, 255, 255, 0.24),
       inset 0 -2px 0 rgba(2, 6, 23, 0.75),
-      0 0 6px rgba(0, 229, 255, 0.45) !important;
+      0 0 4px rgba(0, 229, 255, 0.36) !important;
   }
 
   .vms-bevel-btn-active {
-    background: linear-gradient(180deg, #ffffff 0%, #e6fff0 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%);
     border: 2px solid #00d95f !important;
+    color: #15803d;
     box-shadow:
-      inset 0 2px 0 #ffffff,
-      inset 0 -2px 0 rgba(0, 175, 78, 0.26),
-      0 0 5px rgba(0, 217, 95, 0.36);
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -2px 0 rgba(0, 217, 95, 0.12),
+      0 3px 8px rgba(0, 217, 95, 0.18);
   }
   html.dark .vms-bevel-btn-active {
     background: linear-gradient(180deg, #284478 0%, #172b52 100%) !important;
@@ -230,76 +242,78 @@
     box-shadow:
       inset 0 2px 0 rgba(255, 255, 255, 0.26),
       inset 0 -3px 0 rgba(2, 6, 23, 0.74),
-      0 0 6px rgba(0, 229, 255, 0.44),
+      0 0 4px rgba(0, 229, 255, 0.36),
       0 3px 8px rgba(2, 6, 23, 0.55) !important;
   }
 
   .vms-bevel-header {
-    background: linear-gradient(180deg, #ffffff 0%, #f4f7fb 100%);
-    border-bottom: 1.5px solid #cbd5e1;
+    background: linear-gradient(180deg, #f8fbff 0%, #e4edf8 100%);
+    border-bottom: 1.5px solid #b6c5d8;
     color: #0f172a;
     padding: 0.45rem 0.75rem;
-    box-shadow: inset 0 1px 0 #ffffff;
+    box-shadow:
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -1px 0 rgba(148, 163, 184, 0.22);
   }
   html.dark .vms-bevel-header {
-    background: linear-gradient(180deg, #10203d 0%, #09152b 100%);
-    border-bottom: 1.5px solid #1f3966;
+    background: linear-gradient(180deg, #213761 0%, #152647 100%);
+    border-bottom: 1.5px solid #4163a1;
     color: #f8fafc;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
 
   /* =========================================================================
-     Segmented Option Tab Groups — Thick Bevel + Uniform Touch Glow
+     Segmented Option Tab Groups — Seat-Plan Bevel + Subtle Touch Glow
      ========================================================================= */
   .vms-tab-group {
-    background: linear-gradient(180deg, #1e3a8a 0%, #152b69 100%) !important;
-    border: 1.5px solid #254b9e !important;
+    background: #e8eff7 !important;
+    border: 1.5px solid #cbd5e1 !important;
     box-shadow:
-      inset 0 2px 3px rgba(2, 6, 23, 0.42),
-      0 2px 4px rgba(15, 23, 42, 0.12);
+      inset 0 2px 4px rgba(148, 163, 184, 0.28),
+      0 1px 0 #ffffff;
   }
   html.dark .vms-tab-group {
-    background: linear-gradient(180deg, #10203d 0%, #081226 100%) !important;
-    border: 1.5px solid #274377 !important;
+    background: linear-gradient(180deg, #213761 0%, #152647 100%) !important;
+    border: 1.5px solid #4163a1 !important;
     box-shadow:
-      inset 0 2px 4px rgba(2, 6, 23, 0.78),
-      0 2px 6px rgba(2, 6, 23, 0.55);
+      inset 0 2px 4px rgba(2, 6, 23, 0.65),
+      0 2px 6px rgba(2, 6, 23, 0.45);
   }
 
   .vms-tab-selected {
-    background: linear-gradient(180deg, #16a34a 0%, #15803d 100%) !important;
-    color: #ffffff !important;
-    border: 2px solid #00e676 !important;
+    background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%) !important;
+    color: #15803d !important;
+    border: 1.5px solid #00d95f !important;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.32),
-      inset 0 -2px 0 rgba(5, 46, 22, 0.48),
-      0 0 5px rgba(0, 230, 118, 0.38) !important;
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -1.5px 0 rgba(0, 217, 95, 0.12),
+      0 2px 6px rgba(0, 217, 95, 0.18) !important;
   }
   html.dark .vms-tab-selected {
     background: linear-gradient(180deg, #2a467a 0%, #182c54 100%) !important;
     color: #ffffff !important;
-    border: 2px solid #00e5ff !important;
+    border: 1.5px solid #00e5ff !important;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.25),
-      inset 0 -3px 0 rgba(2, 6, 23, 0.75),
-      0 0 6px rgba(0, 229, 255, 0.44) !important;
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.25),
+      inset 0 -2px 0 rgba(2, 6, 23, 0.72),
+      0 0 4px rgba(0, 229, 255, 0.34) !important;
   }
 
   .vms-tab-idle {
-    background: rgba(255, 255, 255, 0.06) !important;
-    color: #e2e8f0 !important;
-    border: 1px solid rgba(255, 255, 255, 0.18) !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    background: linear-gradient(180deg, #ffffff 0%, #eef3f9 100%) !important;
+    color: #334155 !important;
+    border: 1px solid #d3deec !important;
+    box-shadow: inset 0 1px 0 #ffffff !important;
     transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
   }
   .vms-tab-idle:hover {
-    background: rgba(255, 255, 255, 0.14) !important;
-    color: #ffffff !important;
-    border-color: rgba(0, 230, 118, 0.65) !important;
+    background: linear-gradient(180deg, #ffffff 0%, #e4edf8 100%) !important;
+    color: #0f172a !important;
+    border-color: #94a3b8 !important;
   }
   .vms-tab-idle:active {
-    border-color: #00e676 !important;
-    box-shadow: 0 0 5px rgba(0, 230, 118, 0.42) !important;
+    border-color: #00d95f !important;
+    box-shadow: 0 0 0 2px rgba(0, 217, 95, 0.16) !important;
   }
   html.dark .vms-tab-idle {
     background: linear-gradient(180deg, #1b2f54 0%, #111f3b 100%) !important;
@@ -312,29 +326,26 @@
   html.dark .vms-tab-idle:hover {
     background: linear-gradient(180deg, #243d6b 0%, #172a4f 100%) !important;
     color: #ffffff !important;
-    border-color: rgba(0, 229, 255, 0.6) !important;
+    border-color: rgba(0, 229, 255, 0.55) !important;
   }
   html.dark .vms-tab-idle:active {
     border-color: #00e5ff !important;
-    box-shadow: 0 0 6px rgba(0, 229, 255, 0.45) !important;
+    box-shadow: 0 0 4px rgba(0, 229, 255, 0.36) !important;
   }
 
   /* =========================================================================
-     Global 3D Button Bevels (Thicker, Deeper & Uniform Touch Glow)
+     Button Depth (Crisp Day Mode | Deep 3D Bevel Night Mode)
      ========================================================================= */
   .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]) {
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.30),
-      inset 0 -3px 0 rgba(15, 23, 42, 0.26),
-      0 3px 5px rgba(15, 23, 42, 0.14);
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -2px 0 rgba(15, 23, 42, 0.12),
+      0 2px 5px rgba(15, 23, 42, 0.08);
     transition: box-shadow 120ms ease, border-color 120ms ease, transform 90ms ease;
   }
   .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]):active {
     transform: translateY(1px);
-    box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.24),
-      inset 0 -1px 0 rgba(15, 23, 42, 0.20),
-      0 0 5px rgba(0, 217, 95, 0.42);
+    box-shadow: 0 0 0 2px rgba(0, 217, 95, 0.20);
   }
   html.dark .vms-excel-shell button:not(.no-bevel):not(.vms-tab-idle):not([class*="bg-transparent"]):not([class*="inset-y-0"]) {
     box-shadow:
@@ -346,97 +357,26 @@
     box-shadow:
       inset 0 2px 0 rgba(255, 255, 255, 0.22),
       inset 0 -1px 0 rgba(2, 6, 23, 0.65),
-      0 0 6px rgba(0, 229, 255, 0.48);
+      0 0 4px rgba(0, 229, 255, 0.36);
   }
 
-  /* Apply soft bevel automatically to all displayed page cards (excluding modals & printable sheets) */
+  /* 3D Light Bevel cards (excluding modals & printable sheets) */
   .vms-excel-shell .bg-white.rounded-xl:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(.no-dark-surface),
   .vms-excel-shell .bg-white.rounded-2xl:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(.no-dark-surface),
   .vms-excel-shell .bg-white.rounded-3xl:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(.no-dark-surface) {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.98),
-      inset 0 -1px 0 rgba(148, 163, 184, 0.12),
-      0 2px 6px rgba(15, 23, 42, 0.05);
+      inset 0 2px 0 #ffffff,
+      inset 0 -2px 0 rgba(148, 163, 184, 0.14),
+      0 4px 12px rgba(15, 23, 42, 0.06);
   }
 
-  /* Minimal Clean Day Headers (excludes modals, print sheets, and .no-header-bevel popovers) */
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
-    color: #0f172a !important;
-    border-bottom: 1px solid #e2e8f0;
-    padding-top: 0.42rem !important;
-    padding-bottom: 0.42rem !important;
-    box-shadow: inset 0 1px 0 #ffffff;
-  }
-
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3,
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3,
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h1,
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h2,
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) h3 {
-    color: #0f172a !important;
-  }
-
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-white:not(button):not(button *):not(select):not(select *) {
-    color: #0f172a !important;
-  }
-
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#dbeafe\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#bfdbfe\]:not(button):not(button *),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) .text-\[\#93c5fd\]:not(button):not(button *) {
-    color: #1d4ed8 !important;
-  }
-
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) span[class*="bg-white/15"],
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) {
-    background: #eff6ff !important;
-    color: #1e3a8a !important;
-    border-color: #bfdbfe !important;
-  }
-
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) div[class*="bg-white/15"]:not(.vms-tab-group) *:not(svg) {
-    color: #1e3a8a !important;
-  }
-
-  /* Translucent action buttons inside converted headers retain crisp royal cobalt color + 3D bevel */
-  .vms-excel-shell div[class*="bg-[#1d4ed8]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle),
-  .vms-excel-shell div[class*="bg-[#1e3a8a]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle),
-  .vms-excel-shell div[class*="bg-[#1e40af]"]:not(.fixed *):not([id^="printable-"]):not([id^="printable-"] *):not(table *):not(.vms-tab-group):not(.no-header-bevel):not(.no-header-bevel *) button[class*="bg-white/15"]:not(.vms-tab-selected):not(.vms-tab-idle) {
-    background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-    color: #ffffff !important;
-    border-color: #1e40af !important;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.30),
-      inset 0 -1px 0 rgba(15, 23, 42, 0.25),
-      0 2px 5px rgba(15, 23, 42, 0.16) !important;
-  }
 
   /* =========================================================================
      Data Code Account Pro — Dark Mode Surface Overrides + Electric Icons
      Preserves accent colors and strictly leaves #printable-* pure white-paper
      ========================================================================= */
-  html.dark .vms-excel-shell .bg-white:not(.no-dark-surface):not([id^="printable-"]):not([id^="printable-"] *) {
+  html.dark .vms-excel-shell .bg-white:not(.no-dark-surface):not([id^="printable-"]):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet):not(#dashboard-trip-chart-sheet *) {
     background-color: #0f1d36;
   }
 
@@ -641,9 +581,12 @@
   html.dark .vms-excel-shell button.bg-\[\#1d4ed8\],
   html.dark .vms-excel-shell button.bg-\[\#1e3a8a\],
   html.dark .vms-excel-shell button.bg-\[\#1e40af\],
+  html.dark .vms-excel-shell button.bg-\[\#0284c7\],
+  html.dark .vms-excel-shell button.bg-\[\#be123c\],
   html.dark .vms-excel-shell button.bg-emerald-600,
   html.dark .vms-excel-shell button.bg-rose-600,
   html.dark .vms-excel-shell button.bg-teal-600,
+  html.dark .vms-excel-shell button.bg-amber-500,
   html.dark .vms-excel-shell button.bg-amber-600 {
     color: #ffffff !important;
   }
@@ -673,14 +616,88 @@
     color: #ffffff !important;
   }
 
-  /* Dark Mode Lighter Beveled Seat Plan Surface (Thicker Bevel) */
+  /* Route Card, Slim 1-Line Header & Primary Action Button (Day = 3D Light Seat-Plan Bevel | Night = Seat-Plan Dark) */
+  .vms-seatplan-route-card {
+    background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+    border: 1.5px solid #b6c5d8;
+    box-shadow:
+      inset 0 2px 0 #ffffff,
+      inset 0 -2px 0 rgba(148, 163, 184, 0.16),
+      0 4px 12px rgba(15, 23, 42, 0.06);
+  }
+  html.dark .vms-seatplan-route-card {
+    background: #132544;
+    border: 1.5px solid #4163a1;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 6px 16px rgba(2, 6, 23, 0.55);
+  }
+
+  .vms-seatplan-route-header {
+    background: linear-gradient(180deg, #f8fbff 0%, #e4edf8 100%);
+    border-bottom: 1.5px solid #b6c5d8;
+    color: #0f172a;
+    box-shadow:
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -1px 0 rgba(148, 163, 184, 0.22);
+  }
+  html.dark .vms-seatplan-route-header {
+    background: linear-gradient(180deg, #213761 0%, #152647 100%);
+    border-bottom: 1.5px solid #4163a1;
+    color: #f8fafc;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.20),
+      inset 0 -1.5px 0 rgba(2, 6, 23, 0.65);
+  }
+
+  .vms-seatplan-btn {
+    background: linear-gradient(180deg, #ffffff 0%, #e7eef7 100%);
+    border: 1.5px solid #b6c5d8;
+    color: #0f172a;
+    box-shadow:
+      inset 0 2px 0 #ffffff,
+      inset 0 -2.5px 0 rgba(148, 163, 184, 0.28),
+      0 2px 5px rgba(15, 23, 42, 0.08);
+    transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, transform 90ms ease;
+  }
+  .vms-seatplan-btn:hover {
+    background: linear-gradient(180deg, #ffffff 0%, #dce7f5 100%);
+    border-color: #94a3b8;
+  }
+  .vms-seatplan-btn:active {
+    border-color: #00d95f;
+    box-shadow:
+      inset 0 1.5px 0 #ffffff,
+      0 0 0 2px rgba(0, 217, 95, 0.20);
+  }
+  html.dark .vms-seatplan-btn {
+    background: linear-gradient(180deg, #2a4475 0%, #1b2f57 100%);
+    border: 1.5px solid #496dad;
+    color: #ffffff;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.22),
+      inset 0 -2px 0 rgba(2, 6, 23, 0.65),
+      0 2px 5px rgba(2, 6, 23, 0.45);
+  }
+  html.dark .vms-seatplan-btn:hover {
+    background: linear-gradient(180deg, #32508a 0%, #213761 100%);
+    border-color: #5f86cc;
+  }
+  html.dark .vms-seatplan-btn:active {
+    border-color: #00e5ff;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 255, 255, 0.24),
+      0 0 4px rgba(0, 229, 255, 0.36);
+  }
+
+  /* Soft 3D Beveled Seat Plan Surface (Thicker Bevel) */
   .vms-seatplan-shell {
-    background: linear-gradient(180deg, #eef2f7 0%, #dbe3ee 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #eef3f9 100%);
     border: 2px solid #b6c5d8;
     box-shadow:
-      inset 0 2px 3px rgba(255, 255, 255, 0.95),
-      inset 0 -3px 4px rgba(148, 163, 184, 0.32),
-      0 6px 16px rgba(15, 23, 42, 0.10);
+      inset 0 2px 0 #ffffff,
+      inset 0 -3px 5px rgba(148, 163, 184, 0.22),
+      0 8px 20px rgba(15, 23, 42, 0.08);
   }
   html.dark .vms-seatplan-shell {
     background: linear-gradient(180deg, #213761 0%, #152647 100%);
@@ -692,12 +709,13 @@
   }
 
   .vms-seatplan-block {
-    background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
-    border: 1.5px solid #cbd5e1;
+    background: linear-gradient(180deg, #ffffff 0%, #e9f0f9 100%);
+    border: 1.5px solid #b6c5d8;
+    color: #0f172a;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 0.95),
-      inset 0 -2px 0 rgba(148, 163, 184, 0.25),
-      0 2px 4px rgba(15, 23, 42, 0.08);
+      inset 0 1.5px 0 #ffffff,
+      inset 0 -1.5px 0 rgba(148, 163, 184, 0.20),
+      0 1px 3px rgba(15, 23, 42, 0.06);
   }
   html.dark .vms-seatplan-block {
     background: linear-gradient(180deg, #2a4475 0%, #1b2f57 100%);
@@ -709,16 +727,16 @@
   }
 
   .vms-seat-idle {
-    background: linear-gradient(180deg, #ffffff 0%, #e7eef7 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #eef3f9 100%);
     border-color: #b6c5d8;
     color: #334155;
     box-shadow:
-      inset 0 2px 0 rgba(255, 255, 255, 1),
-      inset 0 -3px 0 #c6d4e6,
-      0 2px 4px rgba(15, 23, 42, 0.10);
+      inset 0 2px 0 #ffffff,
+      inset 0 -2.5px 0 rgba(148, 163, 184, 0.25),
+      0 2px 4px rgba(15, 23, 42, 0.06);
   }
   .vms-seat-idle:hover {
-    background: linear-gradient(180deg, #ffffff 0%, #eaf9f0 100%);
+    background: linear-gradient(180deg, #ffffff 0%, #e4edf8 100%);
     border-color: #00d95f;
   }
   html.dark .vms-seat-idle {
@@ -769,48 +787,52 @@
     color: #64748b;
   }
 
-  /* Dark Mode Excel Tables (excluding printable report tables) */
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) {
+  /* Dark Mode Excel Tables — Seat-Plan Palette & Inner Grid Lines (excluding printable report tables) */
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) {
     color: #e2e8f0;
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead tr {
-    background: linear-gradient(180deg, #1b3668 0%, #0e2042 100%) !important;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) thead tr {
+    background: linear-gradient(180deg, #213761 0%, #152647 100%) !important;
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) thead th {
-    background: linear-gradient(180deg, #1b3668 0%, #0e2042 100%) !important;
-    border: 1px solid #2e5191 !important;
-    color: #ffffff !important;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) thead th {
+    background: linear-gradient(180deg, #213761 0%, #152647 100%) !important;
+    border: 1px solid #4163a1 !important;
+    color: #f8fafc !important;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.20),
-      inset 0 -1px 0 rgba(2, 6, 23, 0.72),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -1px 0 rgba(2, 6, 23, 0.68),
       0 1px 3px rgba(2, 6, 23, 0.45);
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tbody td {
-    border-color: #1e3358;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) thead th *:not(svg) {
+    color: #f8fafc !important;
+  }
+
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody td {
+    border-color: #4163a1 !important;
     color: #e2e8f0;
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tbody tr:nth-child(odd) {
-    background-color: #0f1d36;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody tr:nth-child(odd) {
+    background-color: #11213f;
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tbody tr:nth-child(even) {
-    background-color: #132342;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody tr:nth-child(even) {
+    background-color: #172c52;
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tbody tr:hover {
-    background-color: #1a2f56;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tbody tr:hover {
+    background-color: #213a69;
   }
 
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tfoot tr,
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tfoot td,
-  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *) tfoot th {
-    background-color: #0c1b36;
-    border-color: #1e3a8a;
-    color: #93c5fd;
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tfoot tr,
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tfoot td,
+  html.dark .vms-excel-shell table:not(.no-excel-table):not([id^="printable-"] *):not(#dashboard-trip-chart-sheet *) tfoot th {
+    background-color: #1b2f57;
+    border-color: #4163a1 !important;
+    color: #f8fafc;
   }
 
   /* Keep Printable White-Paper Reports Black-on-White Always */

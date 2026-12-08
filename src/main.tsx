@@ -31,6 +31,22 @@ if (typeof window !== 'undefined') {
         });
     });
   }
+
+  // Case A Google Maps Demo Key quota defense
+  (window as any).gm_authFailure = () => {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  };
+
+  const originalConsoleError = console.error.bind(console);
+  console.error = (...args: any[]) => {
+    try {
+      const msg = args.map((a) => String(a ?? '')).join(' ');
+      if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      }
+    } catch {}
+    originalConsoleError(...args);
+  };
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -84,6 +84,19 @@ export function formatBengaliDate(dateStr?: string): string {
   return formatDateDMY(dateStr, true);
 }
 
+export function getBengaliDayName(dateStr?: string): string {
+  if (!dateStr) return '';
+  const days = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+  try {
+    const [y, m, d] = dateStr.split('-').map((n) => parseInt(n, 10));
+    if (!y || !m || !d) return '';
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return days[dt.getUTCDay()] || '';
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Formats any time string ("19:14", "07:14 PM", "7:14 AM") or ISO timestamp into 12-hour format (hh:mm AM/PM)
  */
