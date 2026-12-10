@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useRealtime } from '../context/RealtimeContext.tsx';
 import { api } from '../services/api.ts';
-import type { Schedule, Booking, Counter, CounterDepartureLog } from '../types/index.ts';
+import type { Schedule, Booking, Counter, CounterDepartureLog, RouteItem } from '../types/index.ts';
 import { SeatMap } from '../components/SeatMap.tsx';
 import { TripAlertBanner } from '../components/TripAlertBanner.tsx';
 import { ThermalTicketModal } from '../components/ThermalTicketModal.tsx';
@@ -36,6 +36,7 @@ import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
 import {
   formatCounterSerial,
   getCounterSerialNumber,
+  getCountersForScheduleBooking,
   sortCountersBySerial,
 } from '../utils/counterSort.ts';
 import {
@@ -56,6 +57,7 @@ import {
   Lock,
   Clock,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Timer,
 } from 'lucide-react';
@@ -91,6 +93,7 @@ export const BookingPage: React.FC<{
     onDirectionChange?.(dir);
   };
   const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [routes, setRoutes] = useState<RouteItem[]>([]);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>(initialScheduleId || '');
   const [currentSchedule, setCurrentSchedule] = useState<Schedule | null>(null);
   const [bookedSeats, setBookedSeats] = useState<Booking[]>([]);
@@ -122,6 +125,7 @@ export const BookingPage: React.FC<{
   const [departureLogs, setDepartureLogs] = useState<CounterDepartureLog[]>([]);
   const [counterTreeOpen, setCounterTreeOpen] = useState<boolean>(() => isRoadMode);
   const [nowModalCounter, setNowModalCounter] = useState<Counter | null>(null);
+  const [expandedBookingRoutes, setExpandedBookingRoutes] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     editingBookingIdRef.current = editingBooking?.id || null;
@@ -146,7 +150,7 @@ export const BookingPage: React.FC<{
     return () => window.clearInterval(timer);
   }, []);
 
-  // Load active counters
+  // Load active counters & routes
   const fetchCounters = async () => {
     try {
       const res = await api.getCounters();
@@ -156,25 +160,82 @@ export const BookingPage: React.FC<{
     }
   };
 
-  const roadCounterIds = new Set(
-    counters.filter((c) => c.status === 'active' && c.counterType === 'road_booking').map((c) => c.id)
-  );
-  const directionCounters = sortCountersBySerial(
-    counters.filter(
-      (c) =>
-        c.status === 'active' &&
-        c.tripDirection === direction &&
-        (!isRoadMode || c.counterType === 'road_booking')
-    )
+  const fetchRoutes = async () => {
+    try {
+      const res = await api.getRoutes();
+      setRoutes(res.routes || []);
+    } catch (err) {
+      console.error('Failed to load routes:', err);
+    }
+  };
+
+  const roadCounterIds = useMemo(
+    () =>
+      new Set(
+        counters
+          .filter((c) => c.status === 'active' && c.counterType === 'road_booking')
+          .map((c) => c.id)
+      ),
+    [counters]
   );
 
+  const routeScopedCounterResult = useMemo(
+    () =>
+      getCountersForScheduleBooking({
+        schedule: currentSchedule,
+        direction,
+        counters,
+        routes,
+        isRoadMode,
+      }),
+    [currentSchedule, direction, counters, routes, isRoadMode]
+  );
+
+  const directionCounters = useMemo(() => {
+    const base = routeScopedCounterResult.counters;
+    if (
+      !isRoadMode &&
+      editingBooking &&
+      editingBooking.counterId &&
+      !base.some((c) => c.id === editingBooking.counterId)
+    ) {
+      const editCnt = counters.find(
+        (c) => c.id === editingBooking.counterId && c.tripDirection === direction
+      );
+      if (editCnt) {
+        return sortCountersBySerial([...base, editCnt]);
+      }
+    }
+    return base;
+  }, [routeScopedCounterResult.counters, isRoadMode, editingBooking, counters, direction]);
+
+  const formatBookingCounterOptionLabel = (c: Counter): string => {
+    const sn = getCounterSerialNumber(c);
+    const nameTrim = String(c.name || '').trim();
+    const alreadyHasPrefix = /^[0-9০-৯]+[\s.)\-:]/.test(nameTrim);
+    const serialPrefix = sn !== null && !alreadyHasPrefix ? `${sn}. ` : '';
+    const roadTag = c.counterType === 'road_booking' ? ' · রোড' : '';
+    return `${serialPrefix}${nameTrim} (${c.code})${roadTag}`;
+  };
+
   useEffect(() => {
+    if (!isRoadMode && user?.role === 'booking_point' && user?.counterId) {
+      if (selectedCounterId !== user.counterId) {
+        setSelectedCounterId(user.counterId);
+      }
+      return;
+    }
+
     if (directionCounters.length > 0) {
       if (isRoadMode) {
-        const fixedRoad =
-          directionCounters.find((c) => c.isSystemFixed) || directionCounters[0];
-        if (selectedCounterId !== fixedRoad.id) {
-          setSelectedCounterId(fixedRoad.id);
+        const routeSpecificRoad = directionCounters.find(
+          (c) => !c.isSystemFixed && c.counterType === 'road_booking'
+        );
+        const fixedRoad = directionCounters.find((c) => c.isSystemFixed);
+        const currentMatch = directionCounters.find((c) => c.id === selectedCounterId);
+        const preferredRoad = currentMatch || routeSpecificRoad || fixedRoad || directionCounters[0];
+        if (selectedCounterId !== preferredRoad.id) {
+          setSelectedCounterId(preferredRoad.id);
         }
       } else {
         const userCounterMatch =
@@ -187,7 +248,14 @@ export const BookingPage: React.FC<{
     } else {
       setSelectedCounterId('');
     }
-  }, [direction, counters, user?.counterId, isRoadMode, selectedCounterId]);
+  }, [
+    direction,
+    directionCounters,
+    user?.counterId,
+    user?.role,
+    isRoadMode,
+    selectedCounterId,
+  ]);
 
   useEffect(() => {
     if (initialScheduleId) {
@@ -311,6 +379,7 @@ export const BookingPage: React.FC<{
 
   useEffect(() => {
     fetchCounters();
+    fetchRoutes();
   }, []);
 
   useEffect(() => {
@@ -381,6 +450,8 @@ export const BookingPage: React.FC<{
   // Real-time synchronization across pages and tabs
   useDataSync(
     useCallback(() => {
+      fetchCounters();
+      fetchRoutes();
       fetchSchedules();
       if (selectedScheduleId) {
         fetchScheduleDetails(selectedScheduleId);
@@ -658,10 +729,10 @@ export const BookingPage: React.FC<{
     direction === 'DOWN' ? getDownTripProximityRankMap(schedules) : new Map<string, 1 | 2 | 3>();
 
   return (
-    <div className="space-y-3">
-      {/* Top Controls: Date, Direction & Schedule Selector */}
+    <div className="space-y-2">
+      {/* Top Controls: Date, Direction & Route Drawer Selector */}
       <div className="vms-bevel-card rounded-xl overflow-hidden">
-        <div className="vms-bevel-header px-3 py-2 flex flex-col md:flex-row md:items-center justify-between gap-2">
+        <div className="vms-bevel-header px-2.5 py-1.5 flex flex-col md:flex-row md:items-center justify-between gap-1.5">
           <div className="flex items-center gap-2 min-w-0">
             {isRoadMode ? (
               <Navigation className="w-4 h-4 shrink-0 text-emerald-700 dark:text-[#22ff66]" />
@@ -672,54 +743,51 @@ export const BookingPage: React.FC<{
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
                 {isRoadMode
                   ? direction === 'UP'
-                    ? 'রোড বুকিং — আপ ট্রিপ (সুপারভাইজার ও পথিমধ্যে যাত্রী)'
-                    : 'রোড বুকিং — ডাউন ট্রিপ (সুপারভাইজার ও পথিমধ্যে যাত্রী)'
+                    ? 'রোড বুকিং — আপ ট্রিপ'
+                    : 'রোড বুকিং — ডাউন ট্রিপ'
                   : direction === 'UP'
-                  ? 'আপ ট্রিপ সিট বুকিং ও টিকিটিং শীট (মাদারীপুর ➜ ঢাকা)'
-                  : 'ডাউন ট্রিপ সিট বুকিং ও টিকিটিং শীট (ঢাকা ➜ মাদারীপুর)'}
+                  ? 'আপ ট্রিপ সিট বুকিং (মাদারীপুর ➜ ঢাকা)'
+                  : 'ডাউন ট্রিপ সিট বুকিং (ঢাকা ➜ মাদারীপুর)'}
               </h2>
-              <p className="hidden sm:block text-[10px] text-slate-600 dark:text-[#93c5fd] leading-tight">
+              <p className="hidden lg:block text-[10px] text-slate-600 dark:text-[#93c5fd] leading-tight truncate">
                 {isRoadMode
-                  ? 'রোড বুকিং কাউন্টার লক করা — পথিমধ্যে যাত্রী ও মালের ভাড়া সরাসরি ওয়েবিলের "রোড" খাতে যোগ হবে'
-                  : direction === 'UP'
-                  ? 'শুধুমাত্র আপ ট্রিপ ও আপ কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'
-                  : 'শুধুমাত্র ডাউন ট্রিপ ও ডাউন কাউন্টার ভিত্তিক আসন বুকিং ও তাৎক্ষণিক প্রিন্ট'}
+                  ? 'পথিমধ্যে যাত্রী ও মালের ভাড়া সরাসরি ওয়েবিলের "রোড" খাতে যোগ হবে'
+                  : 'রুট ড্রয়ার খুলে ট্রিপ নির্বাচন করে দ্রুত আসন বুকিং ও প্রিন্ট করুন'}
               </p>
             </div>
           </div>
 
-          {/* Up / Down Tabs (only shown when not controlled by Sidebar tree) & Date */}
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {/* Single-Line Scrollable Controls */}
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 md:pb-0 shrink-0">
             {!forcedDirection && (
-              <div className="flex vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5">
+              <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setDirection('UP')}
-                  className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-2 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     direction === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
                   }`}
                 >
-                  আপ (মাদারীপুর ➜ ঢাকা)
+                  আপ ট্রিপ
                 </button>
                 <button
                   type="button"
                   onClick={() => setDirection('DOWN')}
-                  className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-2 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     direction === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
                   }`}
                 >
-                  ডাউন (ঢাকা ➜ মাদারীপুর)
+                  ডাউন ট্রিপ
                 </button>
               </div>
             )}
             {forcedDirection && (
-              <span className="px-2.5 py-1 rounded-lg vms-bevel-btn text-[11px] font-extrabold text-[#1e3a8a] dark:text-[#38bdf8] whitespace-nowrap">
+              <span className="px-2 py-1 rounded-lg vms-bevel-btn text-[11px] font-extrabold text-[#1e3a8a] dark:text-[#38bdf8] whitespace-nowrap shrink-0">
                 {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'}
               </span>
             )}
 
-            {/* Date Selector */}
-            <div className="flex items-center gap-1 vms-bevel-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-900 dark:text-white">
+            <div className="flex items-center gap-1 vms-bevel-btn px-2 py-1 rounded-lg text-[11px] font-bold text-slate-900 dark:text-white shrink-0">
               <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
               <DateInput
                 value={date}
@@ -744,7 +812,7 @@ export const BookingPage: React.FC<{
                 fetchSchedules();
                 if (selectedScheduleId) fetchScheduleDetails(selectedScheduleId);
               }}
-              className="p-1.5 vms-bevel-btn text-[#1d4ed8] dark:text-[#38bdf8] rounded-lg transition-all cursor-pointer"
+              className="p-1.5 vms-bevel-btn text-[#1d4ed8] dark:text-[#38bdf8] rounded-lg transition-all shrink-0 cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -752,185 +820,128 @@ export const BookingPage: React.FC<{
           </div>
         </div>
 
-        {/* Schedule List: UP grouped by Route, DOWN strictly chronological without route grouping */}
-        <div className="p-2.5 sm:p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <span>
-                নির্ধারিত ট্রিপ তালিকা ({formatBengaliDate(date)} ·{' '}
-                {toBengaliDigits(countTransportTrips(schedules).trips)} ট্রিপ /{' '}
-                {toBengaliDigits(schedules.length)} সিঙ্গেল)
+        {/* Route-Based Collapsible Drawer List (Both UP and DOWN) */}
+        <div className="p-2 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+              <span className="truncate">
+                রুট ড্রয়ার তালিকা ({formatBengaliDate(date)} ·{' '}
+                {toBengaliDigits(countTransportTrips(schedules).trips)} ট্রিপ)
               </span>
             </div>
-            <span className="text-[10px] text-slate-500">
-              {direction === 'DOWN'
-                ? 'ছাড়ার সময় অনুযায়ী ১, ২, ৩ ক্রমিক (আসন্ন ৩ ট্রিপ হাইলাইট) · বুকিং করতে সারিতে ক্লিক করুন'
-                : 'রুট নং ও ছাড়ার সময় অনুযায়ী সাজানো · বুকিং করতে সারিতে ক্লিক করুন'}
-            </span>
+            {routeGroups.length > 0 && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    routeGroups.forEach((g) => {
+                      next[`${direction}__${g.routeNumber}__${g.routeName}`] = true;
+                    });
+                    setExpandedBookingRoutes(next);
+                  }}
+                  className="px-2 py-0.5 vms-bevel-btn rounded text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#5ceeff] whitespace-nowrap cursor-pointer"
+                >
+                  সব খুলুন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: Record<string, boolean> = {};
+                    routeGroups.forEach((g) => {
+                      next[`${direction}__${g.routeNumber}__${g.routeName}`] = false;
+                    });
+                    setExpandedBookingRoutes(next);
+                  }}
+                  className="px-2 py-0.5 vms-bevel-btn rounded text-[10.5px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                >
+                  সব বন্ধ করুন
+                </button>
+              </div>
+            )}
           </div>
 
           {schedules.length === 0 ? (
-            <div className="p-4 bg-[#f8fafc] rounded-xl text-center text-xs text-slate-600 border border-slate-200">
+            <div className="p-3 bg-[#f8fafc] rounded-xl text-center text-xs text-slate-600 border border-slate-200">
               নির্বাচিত তারিখ ({formatBengaliDate(date)}) এ কোনো বুকিংযোগ্য{' '}
-              {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} পাওয়া যায়নি (সমন্বয়কৃত গাড়িগুলো এখান থেকে বাদ দেওয়া হয়েছে)।
-            </div>
-          ) : direction === 'DOWN' ? (
-            <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
-              <div className="vms-seatplan-route-header text-xs">
-                <div className="flex items-center gap-2 font-extrabold min-w-0 text-slate-900 dark:text-white">
-                  <span className="truncate">ডাউন ট্রিপ সময়ানুক্রমিক সিরিয়াল তালিকা</span>
-                </div>
-                <span className="px-2 py-0.5 rounded-md bg-white/95 dark:bg-[#0f1d36] text-[#1e3a8a] dark:text-white border border-[#b6c5d8] dark:border-[#4163a1] text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
-                  মোট {toBengaliDigits(countTransportTrips(schedules).trips)} ট্রিপ ({toBengaliDigits(schedules.length)} সিঙ্গেল)
-                </span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-[11px]">
-                  <thead>
-                    <tr className="font-bold text-[11px]">
-                      <th className="py-2 px-2.5 text-center w-12">ক্রম</th>
-                      <th className="py-2 px-2.5 whitespace-nowrap">তারিখ</th>
-                      <th className="py-2 px-2.5 whitespace-nowrap">রুট</th>
-                      <th className="py-2 px-2.5 whitespace-nowrap">ট্রিপ নং</th>
-                      <th className="py-2 px-2.5 whitespace-nowrap">ছাড়ার সময়</th>
-                      <th className="py-2 px-2.5 whitespace-nowrap">গাড়ি নম্বর</th>
-                      <th className="py-2 px-2.5 whitespace-nowrap">সুপারভাইজার</th>
-                      <th className="py-2 px-2.5 text-center whitespace-nowrap">খালি আসন</th>
-                      <th className="py-2 px-2.5 text-center whitespace-nowrap">বুকিং সিলেক্ট</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
-                    {schedules.map((sch, idx) => {
-                      const isSelected = sch.id === selectedScheduleId;
-                      const bookedCount = sch.totalBookedSeats || 0;
-                      const effectiveCapacity = getEffectiveSeatCapacity(
-                        sch.seatCapacity,
-                        sch.hasEngineCoverSeats
-                      );
-                      const availableCount = effectiveCapacity - bookedCount;
-                      const proximityRank = downProximityMap.get(sch.id);
-                      const proximityStyle = proximityRank
-                        ? getProximityMarkingStyle(proximityRank as 1 | 2 | 3)
-                        : null;
-                      const rowClass = isSelected
-                        ? 'font-bold ring-2 ring-inset ring-[#00d95f] dark:ring-[#00e5ff]'
-                        : '';
-
-                      return (
-                        <tr
-                          key={sch.id}
-                          onClick={() => setSelectedScheduleId(sch.id)}
-                          className={`cursor-pointer transition-colors ${rowClass}`}
-                        >
-                          <td className="py-2 px-2.5 text-center font-bold tabular-nums">
-                            {toBengaliDigits(idx + 1)}
-                          </td>
-                          <td className="py-2 px-2.5 whitespace-nowrap tabular-nums">
-                            {formatBengaliDate(sch.date)}
-                          </td>
-                          <td className="py-2 px-2.5 font-semibold whitespace-nowrap">
-                            <span className="inline-block px-2 py-0.5 rounded-md vms-seatplan-block text-slate-900 dark:text-slate-100 border border-[#b6c5d8] dark:border-[#496dad] font-bold text-[10.5px]">
-                              {formatCompactRouteDisplay(sch.routeNumber, sch.routeName)}
-                            </span>
-                          </td>
-                          <td className="py-2 px-2.5 font-mono font-bold whitespace-nowrap">
-                            <span>{sch.tripNo}</span>
-                            {sch.tripSequenceLabel && (
-                              <span className="ml-1.5 text-[10px] font-sans font-bold">
-                                ({sch.tripSequenceLabel})
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2 px-2.5 font-mono font-bold whitespace-nowrap tabular-nums">
-                            <span>{formatTime12Hour(sch.departureTime)}</span>
-                            {proximityRank && proximityStyle && (
-                              <span
-                                className="ml-1.5 inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-sans font-extrabold"
-                                style={{
-                                  background: proximityStyle.badgeBackground,
-                                  color: proximityStyle.badgeTextColor,
-                                  borderColor: proximityStyle.borderColor,
-                                }}
-                              >
-                                আসন্ন #{toBengaliDigits(proximityRank)}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2 px-2.5 font-bold whitespace-nowrap tabular-nums">
-                            {sch.vehicleRegNo}
-                          </td>
-                          <td className="py-2 px-2.5 whitespace-nowrap">
-                            {sch.supervisor || 'অনির্ধারিত'}
-                          </td>
-                          <td className="py-2 px-2.5 text-center whitespace-nowrap tabular-nums">
-                            <span className="font-bold">{toBengaliDigits(availableCount)}</span>
-                            <span className="opacity-70">/{toBengaliDigits(effectiveCapacity)}</span>
-                          </td>
-                          <td className="py-2 px-2.5 text-center whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedScheduleId(sch.id);
-                              }}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                isSelected
-                                  ? 'vms-seatplan-btn ring-1 ring-[#00d95f] dark:ring-[#00e5ff]'
-                                  : 'bg-[#f8fafc] dark:bg-[#152647] hover:bg-[#eef2f7] dark:hover:bg-[#1f355c] text-slate-900 dark:text-slate-100 border border-[#b6c5d8] dark:border-[#4163a1]'
-                              }`}
-                            >
-                              {isSelected ? 'নির্বাচিত' : 'নির্বাচন করুন'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              {direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'} পাওয়া যায়নি।
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {routeGroups.map((group) => {
+            <div className="space-y-1.5">
+              {routeGroups.map((group, gIdx) => {
                 const groupTripStats = countTransportTrips(group.trips);
+                const routeDrawerKey = `${direction}__${group.routeNumber}__${group.routeName}`;
+                const containsSelected = group.trips.some((s) => s.id === selectedScheduleId);
+                const isRouteOpen =
+                  expandedBookingRoutes[routeDrawerKey] ??
+                  (containsSelected || (!selectedScheduleId && gIdx === 0));
+
                 return (
                   <div
-                    key={`${direction}-${group.routeName}`}
+                    key={routeDrawerKey}
                     className="vms-seatplan-route-card rounded-xl overflow-hidden"
                   >
-                    {/* Slim 1-Line Seat-Plan Route Header */}
-                    <div className="vms-seatplan-route-header text-xs">
+                    {/* Collapsible 1-Line Route Drawer Header */}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedBookingRoutes((prev) => ({
+                          ...prev,
+                          [routeDrawerKey]: !(
+                            prev[routeDrawerKey] ??
+                            (containsSelected || (!selectedScheduleId && gIdx === 0))
+                          ),
+                        }))
+                      }
+                      aria-expanded={isRouteOpen}
+                      className={`no-bevel w-full vms-seatplan-route-header text-xs cursor-pointer ${
+                        !isRouteOpen ? '!border-b-0' : ''
+                      }`}
+                    >
                       <div className="flex items-center gap-1.5 font-bold min-w-0 flex-1">
+                        <span className="w-5 h-5 rounded vms-seatplan-block flex items-center justify-center shrink-0 text-slate-800 dark:text-white">
+                          {isRouteOpen ? (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          )}
+                        </span>
                         <span className="px-2 py-0.5 rounded-md text-[10.5px] font-black tabular-nums vms-seatplan-block text-slate-900 dark:text-white border border-[#b6c5d8] dark:border-[#496dad] shrink-0 whitespace-nowrap">
                           {toBengaliDigits(group.routeNumber)} নং রুট
                         </span>
-                        <span className="font-extrabold truncate text-slate-900 dark:text-white">
+                        <span className="font-extrabold truncate text-left text-slate-900 dark:text-white">
                           {stripRouteNumberPrefix(group.routeName)}
                         </span>
                       </div>
-                      <span className="px-2 py-0.5 rounded-md bg-white/95 dark:bg-[#0f1d36] text-[#1e3a8a] dark:text-white border border-[#b6c5d8] dark:border-[#4163a1] text-[10px] font-extrabold tabular-nums shrink-0 whitespace-nowrap">
-                        মোট {toBengaliDigits(groupTripStats.trips)} ট্রিপ ({toBengaliDigits(groupTripStats.singles)} সিঙ্গেল)
-                      </span>
-                    </div>
+                      <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-md bg-white/95 dark:bg-[#0f1d36] text-[#1e3a8a] dark:text-white border border-[#b6c5d8] dark:border-[#4163a1] text-[10px] font-extrabold tabular-nums">
+                          {toBengaliDigits(groupTripStats.trips)} ট্রিপ ({toBengaliDigits(groupTripStats.singles)})
+                        </span>
+                        <span className="px-2 py-0.5 rounded vms-seatplan-btn text-[10px] font-extrabold">
+                          {isRouteOpen ? 'বন্ধ' : 'খুলুন'}
+                        </span>
+                      </div>
+                    </button>
 
-                    {/* Excel Grid Table (Seat-Plan Header & Inner Grid Lines) */}
+                    {/* Route Trips Table */}
+                    {isRouteOpen && (
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-left text-[11px]">
                         <thead>
                           <tr className="font-bold text-[11px]">
-                            <th className="py-2 px-2.5 text-center w-12">ক্রম</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">তারিখ</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">ট্রিপ নং</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">ছাড়ার সময়</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">গাড়ি নম্বর</th>
-                            <th className="py-2 px-2.5 whitespace-nowrap">সুপারভাইজার</th>
-                            <th className="py-2 px-2.5 text-center whitespace-nowrap">খালি আসন</th>
-                            <th className="py-2 px-2.5 text-center whitespace-nowrap">বুকিং সিলেক্ট</th>
+                            <th className="py-1.5 px-2 text-center w-10">ক্রম</th>
+                            <th className="py-1.5 px-2 whitespace-nowrap">তারিখ</th>
+                            <th className="py-1.5 px-2 whitespace-nowrap">ট্রিপ নং</th>
+                            <th className="py-1.5 px-2 whitespace-nowrap">ছাড়ার সময়</th>
+                            <th className="py-1.5 px-2 whitespace-nowrap">গাড়ি নম্বর</th>
+                            <th className="py-1.5 px-2 whitespace-nowrap">সুপারভাইজার</th>
+                            <th className="py-1.5 px-2 text-center whitespace-nowrap">খালি আসন</th>
+                            <th className="py-1.5 px-2 text-center whitespace-nowrap">সিলেক্ট</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
-                          {group.trips.map((sch) => {
+                          {group.trips.map((sch, idx) => {
                             const isSelected = sch.id === selectedScheduleId;
                             const bookedCount = sch.totalBookedSeats || 0;
                             const effectiveCapacity = getEffectiveSeatCapacity(
@@ -938,6 +949,11 @@ export const BookingPage: React.FC<{
                               sch.hasEngineCoverSeats
                             );
                             const availableCount = effectiveCapacity - bookedCount;
+                            const proximityRank =
+                              direction === 'DOWN' ? downProximityMap.get(sch.id) : undefined;
+                            const proximityStyle = proximityRank
+                              ? getProximityMarkingStyle(proximityRank as 1 | 2 | 3)
+                              : null;
 
                             return (
                               <tr
@@ -949,35 +965,47 @@ export const BookingPage: React.FC<{
                                     : ''
                                 }`}
                               >
-                                <td className="py-2 px-2.5 text-center font-bold tabular-nums">
-                                  {toBengaliDigits(sch.serialInRoute)}
+                                <td className="py-1.5 px-2 text-center font-bold tabular-nums">
+                                  {toBengaliDigits(direction === 'DOWN' ? idx + 1 : sch.serialInRoute)}
                                 </td>
-                                <td className="py-2 px-2.5 whitespace-nowrap tabular-nums">
+                                <td className="py-1.5 px-2 whitespace-nowrap tabular-nums">
                                   {formatBengaliDate(sch.date)}
                                 </td>
-                                <td className="py-2 px-2.5 font-mono font-bold whitespace-nowrap">
+                                <td className="py-1.5 px-2 font-mono font-bold whitespace-nowrap">
                                   <span>{sch.tripNo}</span>
                                   {sch.tripSequenceLabel && (
-                                    <span className="ml-1.5 text-[10px] font-sans font-bold">
+                                    <span className="ml-1 text-[10px] font-sans font-bold">
                                       ({sch.tripSequenceLabel})
                                     </span>
                                   )}
                                   {sch.isNightHold && (
-                                    <span className="ml-1.5 text-[10px] font-sans font-bold">
+                                    <span className="ml-1 text-[10px] font-sans font-bold">
                                       · নাইট হোল্ড
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-2 px-2.5 font-mono font-bold whitespace-nowrap tabular-nums">
-                                  {formatTime12Hour(sch.departureTime)}
+                                <td className="py-1.5 px-2 font-mono font-bold whitespace-nowrap tabular-nums">
+                                  <span>{formatTime12Hour(sch.departureTime)}</span>
+                                  {proximityRank && proximityStyle && (
+                                    <span
+                                      className="ml-1.5 inline-block px-1.5 py-0.5 rounded border text-[9.5px] font-sans font-extrabold"
+                                      style={{
+                                        background: proximityStyle.badgeBackground,
+                                        color: proximityStyle.badgeTextColor,
+                                        borderColor: proximityStyle.borderColor,
+                                      }}
+                                    >
+                                      আসন্ন #{toBengaliDigits(proximityRank)}
+                                    </span>
+                                  )}
                                 </td>
-                                <td className="py-2 px-2.5 font-bold whitespace-nowrap tabular-nums">
+                                <td className="py-1.5 px-2 font-bold whitespace-nowrap tabular-nums">
                                   {sch.vehicleRegNo}
                                 </td>
-                                <td className="py-2 px-2.5 whitespace-nowrap">
+                                <td className="py-1.5 px-2 whitespace-nowrap">
                                   {sch.supervisor || 'অনির্ধারিত'}
                                 </td>
-                                <td className="py-2 px-2.5 text-center whitespace-nowrap tabular-nums">
+                                <td className="py-1.5 px-2 text-center whitespace-nowrap tabular-nums">
                                   <span className="font-bold">
                                     {toBengaliDigits(availableCount)}
                                   </span>
@@ -985,20 +1013,20 @@ export const BookingPage: React.FC<{
                                     /{toBengaliDigits(effectiveCapacity)}
                                   </span>
                                 </td>
-                                <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                                <td className="py-1.5 px-2 text-center whitespace-nowrap">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       setSelectedScheduleId(sch.id);
                                     }}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                                       isSelected
                                         ? 'vms-seatplan-btn ring-1 ring-[#00d95f] dark:ring-[#00e5ff]'
                                         : 'bg-[#f8fafc] dark:bg-[#152647] hover:bg-[#eef2f7] dark:hover:bg-[#1f355c] text-slate-900 dark:text-slate-100 border border-[#b6c5d8] dark:border-[#4163a1]'
                                     }`}
                                   >
-                                    {isSelected ? 'নির্বাচিত' : 'নির্বাচন করুন'}
+                                    {isSelected ? 'নির্বাচিত' : 'সিলেক্ট'}
                                   </button>
                                 </td>
                               </tr>
@@ -1007,6 +1035,7 @@ export const BookingPage: React.FC<{
                         </tbody>
                       </table>
                     </div>
+                    )}
                   </div>
                 );
               })}
@@ -1166,19 +1195,22 @@ export const BookingPage: React.FC<{
                     : bookedSeats
                 }
                 selectedSeats={selectedSeats}
+                selectedSeatTotalFare={grossSeatFare}
                 currentCounterColor={currentCounterColor}
                 onSeatToggle={handleSeatToggle}
                 counters={counters}
                 readOnly={isReadOnlyViewer}
               />
 
-              {/* Rule 1.1: Counter List Tree for Now Time Departure Logging (Never changes seat booking selectedCounterId) */}
+              {/* Rule 1.1: Counter List Tree for Now Time Departure Logging (Strictly route- & direction-scoped) */}
               {(isRoadMode || isSupervisor || isCoordinator || isMasterAdmin || user?.role === 'booking_point') && (() => {
-                const tripDirectionCounters = sortCountersBySerial(
-                  counters.filter(
-                    (c) => c.status === 'active' && c.tripDirection === currentSchedule.direction
-                  )
-                );
+                const tripDirectionCounters = getCountersForScheduleBooking({
+                  schedule: currentSchedule,
+                  direction: currentSchedule.direction,
+                  counters,
+                  routes,
+                  isRoadMode: false,
+                }).counters;
 
                 if (tripDirectionCounters.length === 0) return null;
 
@@ -1353,22 +1385,34 @@ export const BookingPage: React.FC<{
                   </p>
                 </div>
 
-                {/* Counter Selector - Strictly Locked in Road Mode; Scoped by Direction Otherwise */}
+                {/* Counter Selector - Strictly Scoped by Selected Route & Direction (UP/DOWN) in Serial Order */}
                 <div className="text-right">
                   <label className="text-[11px] font-semibold text-slate-500 block mb-1">
                     {isRoadMode
                       ? direction === 'UP'
-                        ? 'আপ রোড বুকিং কাউন্টার (লকড)'
-                        : 'ডাউন রোড বুকিং কাউন্টার (লকড)'
+                        ? 'আপ রোড বুকিং কাউন্টার'
+                        : 'ডাউন রোড বুকিং কাউন্টার'
                       : direction === 'UP'
-                      ? 'আপ বুকিং কাউন্টার'
-                      : 'ডাউন বুকিং কাউন্টার'}
+                      ? `আপ কাউন্টার (${toBengaliDigits(directionCounters.length)}টি)`
+                      : `ডাউন কাউন্টার (${toBengaliDigits(directionCounters.length)}টি)`}
                   </label>
                   {isRoadMode ? (
-                    directionCounters.length > 0 ? (
+                    directionCounters.length > 1 ? (
+                      <select
+                        value={selectedCounterId}
+                        onChange={(e) => setSelectedCounterId(e.target.value)}
+                        className="text-xs font-bold p-1.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-[#1e3a8a] outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                      >
+                        {directionCounters.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {formatBookingCounterOptionLabel(c)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : directionCounters.length === 1 ? (
                       <div
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#eff6ff] dark:bg-[#102447] border border-[#bfdbfe] dark:border-[#2c528f] rounded-xl text-xs font-extrabold text-[#1e3a8a] dark:text-[#ccf8ff]"
-                        title="রোড বুকিং মোডে কাউন্টার পরিবর্তন করা যাবে না"
+                        title="এই রুটের রোড বুকিং কাউন্টার"
                       >
                         <Lock className="w-3 h-3 text-[#1d4ed8] dark:text-[#22ff66] shrink-0" />
                         <span
@@ -1389,17 +1433,17 @@ export const BookingPage: React.FC<{
                       <select
                         value={selectedCounterId}
                         onChange={(e) => setSelectedCounterId(e.target.value)}
-                        className="text-xs font-bold p-1.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                        className="text-xs font-bold p-1.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] max-w-[230px]"
                       >
                         {directionCounters.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.name} ({c.code})
+                            {formatBookingCounterOptionLabel(c)}
                           </option>
                         ))}
                       </select>
                     ) : (
                       <span className="inline-block text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
-                        কোনো সক্রিয় {direction === 'UP' ? 'আপ' : 'ডাউন'} কাউন্টার নেই
+                        এই রুটে কোনো {direction === 'UP' ? 'আপ' : 'ডাউন'} কাউন্টার ট্যাগ নেই
                       </span>
                     )
                   ) : (
@@ -1681,7 +1725,7 @@ export const BookingPage: React.FC<{
                   {!isRoadMode && (isMasterAdmin || isModerator) && directionCounters.length > 1 && (
                     <div className="sm:col-span-2">
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        বুকিং ইস্যুকারী কাউন্টার ({direction === 'UP' ? 'আপ কাউন্টারসমূহ' : 'ডাউন কাউন্টারসমূহ'})
+                        বুকিং ইস্যুকারী কাউন্টার (রুট অনুযায়ী {direction === 'UP' ? 'আপ' : 'ডাউন'} সিরিয়াল)
                       </label>
                       <select
                         value={selectedCounterId}
@@ -1690,7 +1734,7 @@ export const BookingPage: React.FC<{
                       >
                         {directionCounters.map((cnt) => (
                           <option key={cnt.id} value={cnt.id}>
-                            {cnt.name} ({cnt.code})
+                            {formatBookingCounterOptionLabel(cnt)}
                           </option>
                         ))}
                       </select>

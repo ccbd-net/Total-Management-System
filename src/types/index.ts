@@ -134,6 +134,7 @@ export interface Counter {
   commissionPercent?: number; // কাউন্টার কমিশন (%)
   status: 'active' | 'inactive';
   isSystemFixed?: boolean; // সিস্টেম নির্ধারিত স্থায়ী রোড বুকিং কাউন্টার (মুছা বা নাম পরিবর্তন নিষিদ্ধ)
+  routeIds?: string[]; // নির্দিষ্ট রুট আইডি তালিকা (যে রুটগুলোর জন্য এই কাউন্টার প্রযোজ্য)
   lat?: number; // Google Maps Latitude
   lng?: number; // Google Maps Longitude
   estimatedMinutesFromOrigin?: number; // Google Maps Route Directions ETA (minutes from origin)

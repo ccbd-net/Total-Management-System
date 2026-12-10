@@ -297,11 +297,11 @@ export const LoginPage: React.FC = () => {
   };
 
   const activeLogo = portalCompany?.logoUrl || brandLogoUrl;
-  const headerTitle = portalCompany?.name || 'Vehicles Management System';
+  const headerTitle = portalCompany?.name || 'Transport Organization Management System';
   const headerSubtitle = portalCompany
     ? portalCompany.loginConfig?.customHeadline ||
       `${portalCompany.address ? portalCompany.address + ' · ' : ''}অফিশিয়াল টিকেটিং ও ফ্লিট পোর্টাল`
-    : 'স্মার্ট বাস ও কাউন্টার টিকেটিং ম্যানেজমেন্ট · Data&Code';
+    : 'Transport Org · স্মার্ট বাস ও কাউন্টার টিকেটিং ম্যানেজমেন্ট';
 
   return (
     <div className="min-h-[100dvh] bg-[#e9eef5] dark:bg-[#060d1b] text-slate-900 dark:text-slate-100 flex flex-col justify-between">
@@ -310,8 +310,13 @@ export const LoginPage: React.FC = () => {
       <div className="w-full max-w-md mx-auto my-auto p-3 sm:p-4">
         {/* Main 3D Soft Bevel Portal Card */}
         <div className="rounded-3xl overflow-hidden relative bg-gradient-to-b from-[#f8fbff] to-[#edf2f8] dark:from-[#10203d] dark:to-[#081226] border border-white/90 dark:border-[#223e6e] shadow-[0_14px_34px_rgba(15,23,42,0.12),inset_0_2px_0_rgba(255,255,255,0.9)] dark:shadow-[0_14px_34px_rgba(2,6,23,0.75),inset_0_2px_0_rgba(255,255,255,0.08)]">
-          {/* Rainbow Top Accent Bar */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#e11d48] via-[#22c55e] to-[#0284c7] dark:from-[#ff4d6d] dark:via-[#22ff66] dark:to-[#00e5ff]" />
+          {/* 4-Color Vector Top Accent Bar (Red · Yellow · Green · Blue) */}
+          <div className="grid grid-cols-4 h-1.5 w-full">
+            <div className="bg-[#dc2626]" />
+            <div className="bg-[#eab308]" />
+            <div className="bg-[#16a34a]" />
+            <div className="bg-[#2563eb]" />
+          </div>
 
           {/* Hero Header (Light Ash Bevel Day | Seat-Plan Night) */}
           <div className="relative bg-gradient-to-b from-[#eef2f6] via-[#e2e8f0] to-[#d5dde7] dark:from-[#213761] dark:via-[#1b2f57] dark:to-[#152647] border-b border-[#cbd5e1] dark:border-[#4163a1] shadow-[inset_0_2px_0_rgba(255,255,255,0.95),inset_0_-3px_6px_rgba(148,163,184,0.28)] dark:shadow-none px-5 pt-4 pb-12 text-center overflow-hidden">
@@ -362,11 +367,12 @@ export const LoginPage: React.FC = () => {
               <img
                 src={activeLogo}
                 alt={headerTitle}
-                className="w-full h-full rounded-xl object-cover bg-[#eff6ff] dark:bg-[#152647]"
+                referrerPolicy="no-referrer"
+                className="w-full h-full rounded-xl object-contain bg-[#f8fafc] dark:bg-[#152647]"
               />
             </div>
 
-            <h1 className="mt-2.5 text-lg sm:text-[19px] font-black text-slate-950 dark:text-white tracking-tight">
+            <h1 className="mt-2.5 text-base sm:text-lg font-black text-slate-950 dark:text-white tracking-tight leading-snug text-balance">
               {headerTitle}
             </h1>
 

@@ -47,7 +47,7 @@ type LocalBackupStats = Awaited<ReturnType<typeof browserDb.getLocalStorageStats
 export const SettingsPage: React.FC = () => {
   const { user, isMasterAdmin, isSystemDeveloper, isCompanyAdmin, activeCompanyId, refreshUser, updateOwnCredentials } = useAuth();
   const [settings, setSettings] = useState<SystemSettings>({
-    companyName: 'Vehicles Management System',
+    companyName: 'Transport Organization Management System',
     subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
     hotline: '01711-000000',
     defaultFare: 550,
@@ -121,13 +121,29 @@ export const SettingsPage: React.FC = () => {
   const [portalError, setPortalError] = useState<string>('');
   const [copiedPortalUrl, setCopiedPortalUrl] = useState<boolean>(false);
 
-  // Global App Icon, Favicon & Logo Upload State
+  // Global App Icon, Favicon & Logo Upload State (Developer ONLY)
   const brandLogoUrl = useBrandLogoUrl();
   const [uploadingBrand, setUploadingBrand] = useState<boolean>(false);
   const [resettingBrand, setResettingBrand] = useState<boolean>(false);
   const [brandSuccess, setBrandSuccess] = useState<string>('');
   const [brandError, setBrandError] = useState<string>('');
   const brandFileInputRef = useRef<HTMLInputElement | null>(null);
+  const companyBrandFileInputRef = useRef<HTMLInputElement | null>(null);
+  const systemBrandSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const focusHandler = () => {
+      systemBrandSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    try {
+      if (sessionStorage.getItem('toms_focus_system_brand') === '1') {
+        sessionStorage.removeItem('toms_focus_system_brand');
+        setTimeout(focusHandler, 120);
+      }
+    } catch {}
+    window.addEventListener('toms-focus-system-brand', focusHandler);
+    return () => window.removeEventListener('toms-focus-system-brand', focusHandler);
+  }, []);
 
   useEffect(() => {
     if (user?.loginId) {
@@ -489,13 +505,18 @@ export const SettingsPage: React.FC = () => {
         return;
       }
 
+      const isSvgFile = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
       const img = new Image();
       img.onload = () => {
         try {
           const MAX_DIM = 1024;
-          let width = img.naturalWidth || img.width || 512;
-          let height = img.naturalHeight || img.height || 512;
-          if (width > MAX_DIM || height > MAX_DIM) {
+          let width = img.naturalWidth || img.width || (isSvgFile ? 1024 : 512);
+          let height = img.naturalHeight || img.height || (isSvgFile ? 1024 : 512);
+          if (isSvgFile && Math.max(width, height) < MAX_DIM) {
+            const scale = MAX_DIM / Math.max(1, Math.max(width, height));
+            width = Math.max(1, Math.round(width * scale));
+            height = Math.max(1, Math.round(height * scale));
+          } else if (width > MAX_DIM || height > MAX_DIM) {
             if (width >= height) {
               height = Math.max(1, Math.round((height * MAX_DIM) / width));
               width = MAX_DIM;
@@ -509,6 +530,7 @@ export const SettingsPage: React.FC = () => {
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           if (ctx) {
+            ctx.clearRect(0, 0, width, height);
             ctx.drawImage(img, 0, 0, width, height);
             onReady(canvas.toDataURL('image/png'));
             return;
@@ -519,7 +541,7 @@ export const SettingsPage: React.FC = () => {
         onReady(rawDataUrl);
       };
       img.onerror = () => {
-        onReady(rawDataUrl);
+        onFail('ছবি বা ভেক্টর ফাইলটি প্রসেস করা যায়নি। অনুগ্রহ করে PNG, JPG, WEBP অথবা পরিষ্কার SVG ফাইল দিন।');
       };
       img.src = rawDataUrl;
     };
@@ -547,7 +569,7 @@ export const SettingsPage: React.FC = () => {
           await syncBrandAssetsFromServer(true);
           await refreshUser().catch(() => {});
           setBrandSuccess(
-            'মূল সিস্টেম DATA CODE লোগো, অ্যাপ আইকন ও ফেবিকন সফলভাবে আপডেট হয়েছে! কোম্পানিগুলোর নিজস্ব লোগো অপরিবর্তিত রয়েছে।'
+            'মূল সিস্টেম লোগো, অ্যাপ আইকন ও ফেবিকন সফলভাবে আপডেট হয়েছে! কোম্পানিগুলোর নিজস্ব লোগো অপরিবর্তিত রয়েছে।'
           );
         } catch (err: any) {
           setBrandError(err?.message || 'আইকন ও লোগো আপলোড ব্যর্থ হয়েছে।');
@@ -572,7 +594,7 @@ export const SettingsPage: React.FC = () => {
       applyBrandVersionToDocument(res.version);
       await syncBrandAssetsFromServer(true);
       await refreshUser().catch(() => {});
-      setBrandSuccess('মূল সিস্টেম আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে!');
+      setBrandSuccess('মূল সিস্টেম আইকন ও লোগো ডিফল্ট অবস্থায় রিস্টোর করা হয়েছে!');
     } catch (err: any) {
       setBrandError(err?.message || 'ডিফল্ট লোগো রিস্টোর করা যায়নি।');
     } finally {
@@ -798,11 +820,15 @@ export const SettingsPage: React.FC = () => {
 
       {/* Global Main System App Icon, Favicon & Logo Management (SYSTEM DEVELOPER ONLY) */}
       {isSystemDeveloper && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div
+          ref={systemBrandSectionRef}
+          id="system-brand-uploader"
+          className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden"
+        >
           <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold flex items-center gap-1.5">
               <ImageIcon className="w-3.5 h-3.5 text-[#93c5fd]" />
-              <span>মূল সিস্টেম আইকন, ফেবিকন ও লোগো (DATA CODE)</span>
+              <span>মূল সিস্টেম লোগো, অ্যাপ আইকন ও ফেবিকন (শুধুমাত্র ডেভেলপার)</span>
             </h3>
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-[10px] font-mono font-bold">
               <Smartphone className="w-3 h-3" />
@@ -812,8 +838,16 @@ export const SettingsPage: React.FC = () => {
 
           <div className="p-3.5 space-y-3">
             <p className="text-[11px] text-slate-600 leading-relaxed">
-              এটি শুধুমাত্র আপনার মূল <strong>DATA CODE প্ল্যাটফর্মের</strong> আইকন, ফেবিকন ও ডিফল্ট PWA লোগোর জন্য। এটি কোনো কোম্পানির নিজস্ব লোগো পরিবর্তন করবে না।
+              এখান থেকে আপনার তৈরি <strong>Transport Organization Management System</strong>-এর মূল লোগো, মোবাইল অ্যাপ আইকন ও ফেবিকন আপলোড করুন। এটি লগইন পেইজ ও মূল পোর্টালে সাথে সাথে যুক্ত হবে (কোম্পানিগুলোর নিজস্ব লোগো আলাদা থাকবে)।
             </p>
+
+            {/* Clear 3-Step Logo Change Guide for Developer */}
+            <div className="bg-[#f8fafc] border border-slate-200 rounded-xl p-2.5 text-[11px] text-slate-700 space-y-1">
+              <div className="font-bold text-slate-900">কীভাবে মূল লোগো পরিবর্তন করবেন:</div>
+              <div>১. নিচের <strong>&ldquo;কাস্টম লোগো আপলোড করুন&rdquo;</strong> বাটনে ট্যাপ করে আপনার তৈরি PNG, JPG, WEBP অথবা SVG ফাইল নির্বাচন করুন (বর্গাকার ৫১২×৫১২px বা SVG হলে সবচেয়ে পরিষ্কার দেখাবে)।</div>
+              <div>২. আপলোড শেষ হলে উপরের প্রিভিউ ও লগইন পেইজের লোগো স্বয়ংক্রিয়ভাবে পরিবর্তন হয়ে যাবে।</div>
+              <div>৩. মোবাইলের হোম স্ক্রিনে ইনস্টল করা PWA আইকন পুরোনো দেখালে একবার অ্যাপটি মুছে ক্রোম থেকে পুনরায় ইনস্টল করলে নতুন আইকন ও স্প্ল্যাশ চলে আসবে।</div>
+            </div>
 
             {brandSuccess && (
               <div className="p-2.5 bg-[#eff6ff] text-[#1e3a8a] rounded-xl text-xs font-semibold border border-[#bfdbfe] flex items-center justify-between gap-2">
@@ -844,18 +878,20 @@ export const SettingsPage: React.FC = () => {
                 <img
                   src={brandLogoUrl}
                   alt="App Logo"
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-slate-300 bg-[#030b1a] shadow-2xs"
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain border border-slate-300 bg-white shadow-2xs"
                 />
-                <span className="text-[10px] font-bold text-slate-700">মূল লোগো</span>
+                <span className="text-[10px] font-bold text-slate-700">লগইন / মূল লোগো</span>
               </div>
 
               <div className="flex flex-col items-center text-center gap-1.5">
                 <img
                   src={`/pwa-maskable-512x512.png?v=${encodeURIComponent(getCurrentBrandVersion())}`}
                   alt="Mobile App Icon"
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-slate-300 bg-[#030b1a] shadow-2xs"
+                  referrerPolicy="no-referrer"
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-contain border border-slate-300 bg-white shadow-2xs"
                 />
-                <span className="text-[10px] font-bold text-slate-700">মোবাইল আইকন</span>
+                <span className="text-[10px] font-bold text-slate-700">মোবাইল অ্যাপ আইকন</span>
               </div>
 
               <div className="flex flex-col items-center text-center gap-1.5">
@@ -863,10 +899,11 @@ export const SettingsPage: React.FC = () => {
                   <img
                     src={`/favicon.png?v=${encodeURIComponent(getCurrentBrandVersion())}`}
                     alt="Favicon"
-                    className="w-8 h-8 rounded object-cover"
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded object-contain"
                   />
                 </div>
-                <span className="text-[10px] font-bold text-slate-700">ফেবিকন</span>
+                <span className="text-[10px] font-bold text-slate-700">ব্রাউজার ফেবিকন</span>
               </div>
             </div>
 
@@ -878,12 +915,12 @@ export const SettingsPage: React.FC = () => {
                   <Upload className="w-4 h-4" />
                 )}
                 <span>
-                  {uploadingBrand ? 'আইকন ও লোগো আপডেট হচ্ছে...' : 'সিস্টেম আইকন আপলোড করুন'}
+                  {uploadingBrand ? 'লোগো ও আইকন আপডেট হচ্ছে...' : 'কাস্টম লোগো আপলোড করুন (PNG/JPG/SVG)'}
                 </span>
                 <input
                   ref={brandFileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.svg"
                   onChange={handleUploadBrandIcon}
                   disabled={uploadingBrand || resettingBrand}
                   className="hidden"
@@ -997,9 +1034,9 @@ export const SettingsPage: React.FC = () => {
                   {uploadingBrand ? 'কোম্পানি লোগো আপডেট হচ্ছে...' : 'কোম্পানির লোগো আপলোড করুন'}
                 </span>
                 <input
-                  ref={brandFileInputRef}
+                  ref={companyBrandFileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.svg"
                   onChange={handleUploadCompanyLogo}
                   disabled={uploadingBrand || resettingBrand}
                   className="hidden"

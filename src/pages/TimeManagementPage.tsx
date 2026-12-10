@@ -5,6 +5,7 @@ import {
   Search,
   RefreshCw,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Edit3,
   Trash2,
@@ -42,6 +43,10 @@ import {
   getCounterSerialNumber,
   sortCountersBySerial,
 } from '../utils/counterSort.ts';
+import {
+  groupSchedulesByRouteNumber,
+  stripRouteNumberPrefix,
+} from '../utils/routeSort.ts';
 import type {
   Booking,
   Counter,
@@ -163,8 +168,10 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
   const [periodFilter, setPeriodFilter] = useState<TimePeriodFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Expanded Stoppage Timelines
+  // Expanded Stoppage Timelines & Collapsible Route Drawers
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [expandedLiveRouteDrawers, setExpandedLiveRouteDrawers] = useState<Record<string, boolean>>({});
+  const [expandedScheduleRouteDrawers, setExpandedScheduleRouteDrawers] = useState<Record<string, boolean>>({});
 
   // Quick Delay Popover/Row Editor
   const [delayEditId, setDelayEditId] = useState<string | null>(null);
@@ -670,43 +677,43 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
   };
 
   return (
-    <div className="space-y-3">
-      {/* Top Bevel Banner Card */}
+    <div className="space-y-2.5">
+      {/* Top Bevel Banner Card (Responsive non-overlapping mobile header) */}
       <div className="vms-seatplan-route-card rounded-2xl overflow-hidden">
-        <div className="vms-seatplan-route-header justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl vms-bevel-btn flex items-center justify-center shrink-0">
-              <Clock className="w-5 h-5 text-[#1d4ed8] dark:text-[#00f0ff]" />
+        <div className="px-2.5 sm:px-3 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2 bg-[#f8fafc] dark:bg-[#0d1c36] border-b border-slate-200/70 dark:border-[#1c335a]">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl vms-bevel-btn flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4 text-[#1d4ed8] dark:text-[#00f0ff]" />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white truncate">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
                 টাইম ম্যানেজমেন্ট ডাটাবেইজ — রুট ও স্টপেজ সময়সূচি
               </h2>
-              <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+              <p className="hidden sm:block text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 truncate">
                 সকল রুটের বাস ছাড়ার সময়, স্টপেজ টাইমলাইন ও লাইভ বিলম্ব নিয়ন্ত্রণ
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-0.5 lg:pb-0">
             <button
               type="button"
               onClick={() => loadData(false)}
-              className="vms-bevel-btn min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="vms-bevel-btn min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">রিফ্রেশ</span>
+              <span>রিফ্রেশ</span>
             </button>
 
             {onNavigateTo && (
               <button
                 type="button"
                 onClick={() => onNavigateTo('team_messaging')}
-                className="vms-bevel-btn min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold text-[#1d4ed8] dark:text-[#5ceeff] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="vms-bevel-btn min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-[#1d4ed8] dark:text-[#5ceeff] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <BellRing className="w-3.5 h-3.5" />
-                গ্রুপ মেসেজ
+                <BellRing className="w-3.5 h-3.5 shrink-0" />
+                <span>গ্রুপ মেসেজ</span>
               </button>
             )}
 
@@ -716,55 +723,55 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                   type="button"
                   onClick={handleSeedFromRoutes}
                   disabled={seeding}
-                  className="vms-bevel-btn min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold text-emerald-700 dark:text-[#22ff66] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  className="vms-bevel-btn min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold text-emerald-700 dark:text-[#22ff66] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  {seeding ? 'যুক্ত হচ্ছে...' : 'রুট থেকে অটো-যুক্ত'}
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>{seeding ? 'যুক্ত হচ্ছে...' : 'রুট থেকে অটো-যুক্ত'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={openCreateModal}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#15803d] hover:bg-[#166534] text-white text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  নতুন সময়সূচি
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <span>নতুন সময়সূচি</span>
                 </button>
               </>
             )}
           </div>
         </div>
 
-        {/* Main Page Sub-Tabs */}
-        <div className="px-3 pt-2.5 pb-2 border-b border-slate-200/70 dark:border-[#1c335a] flex items-center gap-1.5 overflow-x-auto">
+        {/* Main Page Sub-Tabs (Single-line compact strip) */}
+        <div className="px-2.5 py-1.5 border-b border-slate-200/70 dark:border-[#1c335a] flex items-center overflow-x-auto">
           <div className="vms-tab-group p-1 rounded-xl flex items-center gap-1">
             <button
               type="button"
               onClick={() => setActiveSubTab('live_departures')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === 'live_departures' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
-              <Timer className="w-3.5 h-3.5" />
+              <Timer className="w-3.5 h-3.5 shrink-0" />
               <span>লাইভ ছাড়ার লগ (Now Time)</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('google_route_eta')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === 'google_route_eta' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
-              <RouteIcon className="w-3.5 h-3.5" />
+              <RouteIcon className="w-3.5 h-3.5 shrink-0" />
               <span>গুগোল ম্যাপস রুট ও সময়</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('schedules')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === 'schedules' ? 'vms-tab-selected' : 'vms-tab-idle'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
+              <Clock className="w-3.5 h-3.5 shrink-0" />
               <span>রুট ও স্টপেজ সময়সূচি</span>
             </button>
           </div>
@@ -773,36 +780,36 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
         {/* Summary Metrics Strip (schedules tab) */}
         {activeSubTab === 'schedules' && (
           <>
-            <div className="p-2.5 sm:p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 border-b border-slate-200/70 dark:border-[#1c335a]">
-              <div className="vms-bevel-card rounded-xl px-3 py-2">
-                <div className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+            <div className="p-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 border-b border-slate-200/70 dark:border-[#1c335a]">
+              <div className="vms-bevel-card rounded-lg px-2.5 py-1.5">
+                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                   মোট সময়সূচি স্লট
                 </div>
-                <div className="text-lg font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
+                <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-slate-900 dark:text-white leading-tight mt-0.5">
                   {toBengaliDigits(stats.total)} টি
                 </div>
               </div>
-              <div className="vms-bevel-card rounded-xl px-3 py-2">
-                <div className="text-[10.5px] font-bold text-emerald-700 dark:text-[#22ff66]">
+              <div className="vms-bevel-card rounded-lg px-2.5 py-1.5">
+                <div className="text-[10px] font-bold text-emerald-700 dark:text-[#22ff66]">
                   সময়মত সচল
                 </div>
-                <div className="text-lg font-extrabold font-mono tabular-nums text-emerald-700 dark:text-[#22ff66] mt-0.5">
+                <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-emerald-700 dark:text-[#22ff66] leading-tight mt-0.5">
                   {toBengaliDigits(stats.onTime)} টি
                 </div>
               </div>
-              <div className="vms-bevel-card rounded-xl px-3 py-2">
-                <div className="text-[10.5px] font-bold text-amber-700 dark:text-amber-300">
+              <div className="vms-bevel-card rounded-lg px-2.5 py-1.5">
+                <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
                   বিলম্বিত (Delayed)
                 </div>
-                <div className="text-lg font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-0.5">
+                <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-300 leading-tight mt-0.5">
                   {toBengaliDigits(stats.delayed)} টি
                 </div>
               </div>
-              <div className="vms-bevel-card rounded-xl px-3 py-2">
-                <div className="text-[10.5px] font-bold text-[#1d4ed8] dark:text-[#5ceeff]">
+              <div className="vms-bevel-card rounded-lg px-2.5 py-1.5">
+                <div className="text-[10px] font-bold text-[#1d4ed8] dark:text-[#5ceeff]">
                   পরবর্তী সম্ভাব্য গাড়ি
                 </div>
-                <div className="text-xs sm:text-sm font-extrabold font-mono tabular-nums text-[#1d4ed8] dark:text-[#5ceeff] mt-1 truncate">
+                <div className="text-[11px] sm:text-xs font-extrabold font-mono tabular-nums text-[#1d4ed8] dark:text-[#5ceeff] mt-0.5 truncate">
                   {stats.upcoming
                     ? `${stats.upcoming.item.departureTime} · ${stats.upcoming.item.routeName}`
                     : 'সময়সূচি নেই'}
@@ -811,66 +818,70 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
             </div>
 
             {/* Filter Controls */}
-            <div className="p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center gap-2">
-              <div className="vms-tab-group p-1 rounded-xl flex items-center gap-1 shrink-0">
-                {(['ALL', 'UP', 'DOWN'] as const).map((dir) => (
-                  <button
-                    key={dir}
-                    type="button"
-                    onClick={() => setDirectionFilter(dir)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer ${
-                      directionFilter === dir ? 'vms-tab-selected' : 'vms-tab-idle'
-                    }`}
-                  >
-                    {dir === 'ALL' ? 'সকল দিক' : dir === 'UP' ? 'আপ (UP)' : 'ডাউন (DOWN)'}
-                  </button>
-                ))}
+            <div className="p-2 flex flex-col lg:flex-row lg:items-center gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto shrink-0">
+                <div className="vms-tab-group p-0.5 rounded-lg flex items-center gap-0.5 shrink-0">
+                  {(['ALL', 'UP', 'DOWN'] as const).map((dir) => (
+                    <button
+                      key={dir}
+                      type="button"
+                      onClick={() => setDirectionFilter(dir)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
+                        directionFilter === dir ? 'vms-tab-selected' : 'vms-tab-idle'
+                      }`}
+                    >
+                      {dir === 'ALL' ? 'সকল দিক' : dir === 'UP' ? 'আপ (UP)' : 'ডাউন (DOWN)'}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="vms-tab-group p-0.5 rounded-lg flex items-center gap-0.5 shrink-0">
+                  {(
+                    [
+                      { id: 'ALL', label: 'সব সময়' },
+                      { id: 'MORNING', label: 'সকাল' },
+                      { id: 'NOON', label: 'দুপুর' },
+                      { id: 'EVENING', label: 'বিকাল/রাত' },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setPeriodFilter(p.id)}
+                      className={`px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                        periodFilter === p.id ? 'vms-tab-selected' : 'vms-tab-idle'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="vms-tab-group p-1 rounded-xl flex items-center gap-1 overflow-x-auto shrink-0">
-                {(
-                  [
-                    { id: 'ALL', label: 'সব সময়' },
-                    { id: 'MORNING', label: 'সকাল' },
-                    { id: 'NOON', label: 'দুপুর' },
-                    { id: 'EVENING', label: 'বিকাল/রাত' },
-                  ] as const
-                ).map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPeriodFilter(p.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
-                      periodFilter === p.id ? 'vms-tab-selected' : 'vms-tab-idle'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <select
+                  value={routeFilter}
+                  onChange={(e) => setRouteFilter(e.target.value)}
+                  className="h-8 px-2 rounded-lg border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#0d1c36] text-[11px] font-bold text-slate-800 dark:text-slate-100 shrink-0 max-w-[140px] sm:max-w-none"
+                >
+                  <option value="ALL">সকল রুট</option>
+                  {routeOptions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
 
-              <select
-                value={routeFilter}
-                onChange={(e) => setRouteFilter(e.target.value)}
-                className="h-9 px-2.5 rounded-xl border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#0d1c36] text-xs font-bold text-slate-800 dark:text-slate-100 shrink-0"
-              >
-                <option value="ALL">সকল রুট</option>
-                {routeOptions.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="রুট, স্টপেজ, সময় বা কোচ নাম্বার দিয়ে খুঁজুন..."
-                  className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#0d1c36] text-xs font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-                />
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="রুট, স্টপেজ, সময় বা কোচ..."
+                    className="w-full h-8 pl-8 pr-2.5 rounded-lg border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#0d1c36] text-[11px] font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+                  />
+                </div>
               </div>
             </div>
           </>
@@ -899,26 +910,26 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
 
       {/* TAB 1: Live Counter Departure (Now Time) Database */}
       {activeSubTab === 'live_departures' && (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {/* Date, Direction & Vehicle Filter Bar */}
-          <div className="vms-seatplan-route-card rounded-2xl p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 bg-white dark:bg-[#0d1c36] border border-slate-300 dark:border-[#2a4575] rounded-xl px-2.5 h-9">
-                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">তারিখ:</span>
+          <div className="vms-seatplan-route-card rounded-xl p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div className="flex items-center gap-1 bg-white dark:bg-[#0d1c36] border border-slate-300 dark:border-[#2a4575] rounded-lg px-2 h-8 shrink-0">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">তারিখ:</span>
                 <DateInput
                   value={liveDate}
                   onChange={(e) => setLiveDate(e.target.value)}
-                  className="text-xs font-extrabold font-mono text-[#1d4ed8] dark:text-[#5ceeff] bg-transparent"
+                  className="text-[11px] font-extrabold font-mono text-[#1d4ed8] dark:text-[#5ceeff] bg-transparent"
                 />
               </div>
 
-              <div className="vms-tab-group p-1 rounded-xl flex items-center gap-1">
+              <div className="vms-tab-group p-0.5 rounded-lg flex items-center gap-0.5 shrink-0">
                 {(['ALL', 'UP', 'DOWN'] as const).map((dir) => (
                   <button
                     key={dir}
                     type="button"
                     onClick={() => setLiveDirection(dir)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+                    className={`px-2 py-1 rounded-md text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${
                       liveDirection === dir ? 'vms-tab-selected' : 'vms-tab-idle'
                     }`}
                   >
@@ -930,7 +941,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
               <select
                 value={liveVehicleFilter}
                 onChange={(e) => setLiveVehicleFilter(e.target.value)}
-                className="h-9 px-2.5 rounded-xl border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#0d1c36] text-xs font-bold text-slate-800 dark:text-slate-100"
+                className="h-8 px-2 rounded-lg border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#0d1c36] text-[11px] font-bold text-slate-800 dark:text-slate-100 shrink-0"
               >
                 <option value="ALL">সকল গাড়ি ({toBengaliDigits(liveVehicleOptions.length)})</option>
                 {liveVehicleOptions.map((reg) => (
@@ -941,18 +952,20 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
               </select>
             </div>
 
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
-              <span>মোট ট্রিপ: {toBengaliDigits(filteredLiveTrips.length)}টি</span>
-              <span className="text-slate-400">·</span>
-              <span className="text-emerald-700 dark:text-[#22ff66]">
-                রেকর্ডকৃত ছাড়ার লগ: {toBengaliDigits(liveLogs.length)}টি
-              </span>
+            <div className="flex items-center justify-between lg:justify-end gap-2 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <span>মোট ট্রিপ: {toBengaliDigits(filteredLiveTrips.length)}টি</span>
+                <span className="text-slate-400">·</span>
+                <span className="text-emerald-700 dark:text-[#22ff66]">
+                  ছাড়ার লগ: {toBengaliDigits(liveLogs.length)}টি
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => loadLiveDepartures(false)}
-                className="vms-bevel-btn h-8 px-2.5 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                className="vms-bevel-btn h-7 px-2 rounded-lg inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${liveLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3 h-3 ${liveLoading ? 'animate-spin' : ''}`} />
                 <span>রিফ্রেশ</span>
               </button>
             </div>
@@ -973,8 +986,12 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {filteredLiveTrips.map((trip) => {
+            (() => {
+              const liveRouteGroups = groupSchedulesByRouteNumber(filteredLiveTrips);
+              const allLiveKeys = liveRouteGroups.map(
+                (g) => `${g.trips[0]?.direction || 'UP'}__${g.routeNumber}__${g.routeName}`
+              );
+              const renderLiveTripCard = (trip: Schedule) => {
                 const tripLogs = liveLogs.filter((l) => l.scheduleId === trip.id);
                 const logByCounterId: Record<string, CounterDepartureLog> = {};
                 tripLogs.forEach((l) => {
@@ -1190,8 +1207,88 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                     )}
                   </div>
                 );
-              })}
-            </div>
+              };
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                      রুট ভিত্তিক ড্রয়ার ({toBengaliDigits(liveRouteGroups.length)}টি রুট)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: Record<string, boolean> = {};
+                          allLiveKeys.forEach((k) => { next[k] = true; });
+                          setExpandedLiveRouteDrawers(next);
+                        }}
+                        className="px-2 py-0.5 vms-bevel-btn rounded text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#5ceeff] whitespace-nowrap cursor-pointer"
+                      >
+                        সব খুলুন
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: Record<string, boolean> = {};
+                          allLiveKeys.forEach((k) => { next[k] = false; });
+                          setExpandedLiveRouteDrawers(next);
+                        }}
+                        className="px-2 py-0.5 vms-bevel-btn rounded text-[10.5px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                      >
+                        সব বন্ধ করুন
+                      </button>
+                    </div>
+                  </div>
+                  {liveRouteGroups.map((group, gIdx) => {
+                    const dir = group.trips[0]?.direction || 'UP';
+                    const drawerKey = `${dir}__${group.routeNumber}__${group.routeName}`;
+                    const isOpen = expandedLiveRouteDrawers[drawerKey] ?? (gIdx === 0);
+                    return (
+                      <div key={drawerKey} className="vms-seatplan-route-card rounded-xl overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedLiveRouteDrawers((prev) => ({
+                              ...prev,
+                              [drawerKey]: !(prev[drawerKey] ?? (gIdx === 0)),
+                            }))
+                          }
+                          aria-expanded={isOpen}
+                          className={`no-bevel w-full vms-seatplan-route-header cursor-pointer ${
+                            !isOpen ? '!border-b-0' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            <span className="w-5 h-5 rounded vms-seatplan-block flex items-center justify-center shrink-0 text-slate-800 dark:text-white">
+                              {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-black vms-seatplan-block text-slate-900 dark:text-white shrink-0 whitespace-nowrap">
+                              {dir === 'UP' ? 'আপ' : 'ডাউন'} · {toBengaliDigits(group.routeNumber)} নং রুট
+                            </span>
+                            <span className="font-extrabold text-xs truncate text-slate-900 dark:text-white">
+                              {stripRouteNumberPrefix(group.routeName)}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded vms-seatplan-block text-[10.5px] font-bold">
+                              {toBengaliDigits(group.trips.length)}টি ট্রিপ
+                            </span>
+                            <span className="px-2 py-0.5 rounded vms-seatplan-btn text-[10px] font-extrabold">
+                              {isOpen ? 'বন্ধ' : 'খুলুন'}
+                            </span>
+                          </div>
+                        </button>
+                        {isOpen && (
+                          <div className="p-2 space-y-2">
+                            {group.trips.map((trip) => renderLiveTripCard(trip))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()
           )}
         </div>
       )}
@@ -1295,9 +1392,115 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
             </div>
           )}
 
-          {/* Time Schedule Cards List */}
-          <div className="space-y-2.5">
-        {filteredSchedules.map((item) => {
+          {/* Time Schedule Route Drawers List */}
+          {(() => {
+            const schedRouteGroupsMap = new Map<
+              string,
+              {
+                key: string;
+                direction: 'UP' | 'DOWN';
+                routeName: string;
+                routeNumber: number;
+                items: RouteTimeSchedule[];
+              }
+            >();
+            filteredSchedules.forEach((item) => {
+              const matchedR = routes.find((r) => r.id === item.routeId || r.name === item.routeName);
+              const routeNum = matchedR?.routeNumber || 999;
+              const key = `${item.direction}__${item.routeName}`;
+              if (!schedRouteGroupsMap.has(key)) {
+                schedRouteGroupsMap.set(key, {
+                  key,
+                  direction: item.direction,
+                  routeName: item.routeName,
+                  routeNumber: routeNum,
+                  items: [],
+                });
+              }
+              schedRouteGroupsMap.get(key)!.items.push(item);
+            });
+            const schedRouteGroups = Array.from(schedRouteGroupsMap.values()).sort((a, b) => {
+              if (a.direction !== b.direction) return a.direction === 'UP' ? -1 : 1;
+              if (a.routeNumber !== b.routeNumber) return a.routeNumber - b.routeNumber;
+              return a.routeName.localeCompare(b.routeName, 'bn');
+            });
+
+            return (
+              <div className="space-y-2">
+                {schedRouteGroups.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
+                      রুট ভিত্তিক সময়সূচি ড্রয়ার ({toBengaliDigits(schedRouteGroups.length)}টি রুট)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: Record<string, boolean> = {};
+                          schedRouteGroups.forEach((g) => { next[g.key] = true; });
+                          setExpandedScheduleRouteDrawers(next);
+                        }}
+                        className="px-2 py-0.5 vms-bevel-btn rounded text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#5ceeff] whitespace-nowrap cursor-pointer"
+                      >
+                        সব খুলুন
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: Record<string, boolean> = {};
+                          schedRouteGroups.forEach((g) => { next[g.key] = false; });
+                          setExpandedScheduleRouteDrawers(next);
+                        }}
+                        className="px-2 py-0.5 vms-bevel-btn rounded text-[10.5px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                      >
+                        সব বন্ধ করুন
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {schedRouteGroups.map((group, gIdx) => {
+                  const isRouteOpen = expandedScheduleRouteDrawers[group.key] ?? (gIdx === 0);
+                  return (
+                    <div key={group.key} className="vms-seatplan-route-card rounded-xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedScheduleRouteDrawers((prev) => ({
+                            ...prev,
+                            [group.key]: !(prev[group.key] ?? (gIdx === 0)),
+                          }))
+                        }
+                        aria-expanded={isRouteOpen}
+                        className={`no-bevel w-full vms-seatplan-route-header cursor-pointer ${
+                          !isRouteOpen ? '!border-b-0' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                          <span className="w-5 h-5 rounded vms-seatplan-block flex items-center justify-center shrink-0 text-slate-800 dark:text-white">
+                            {isRouteOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black vms-seatplan-block text-slate-900 dark:text-white shrink-0 whitespace-nowrap">
+                            {group.direction === 'UP' ? 'আপ' : 'ডাউন'}
+                            {group.routeNumber < 999 ? ` · ${toBengaliDigits(group.routeNumber)} নং` : ''}
+                          </span>
+                          <span className="font-extrabold text-xs truncate text-slate-900 dark:text-white">
+                            {stripRouteNumberPrefix(group.routeName)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded vms-seatplan-block text-[10.5px] font-bold">
+                            {toBengaliDigits(group.items.length)}টি সময়সূচি
+                          </span>
+                          <span className="px-2 py-0.5 rounded vms-seatplan-btn text-[10px] font-extrabold">
+                            {isRouteOpen ? 'বন্ধ' : 'খুলুন'}
+                          </span>
+                        </div>
+                      </button>
+
+                      {isRouteOpen && (
+                        <div className="p-2 space-y-2">
+                          {group.items.map((item) => {
           const isExpanded = Boolean(expandedIds[item.id]);
           const baseMins = parseTimeToMinutes(item.departureTime);
           const delay = item.status === 'delayed' ? item.delayMinutes || 0 : 0;
@@ -1581,6 +1784,13 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
           );
         })}
       </div>
+    )}
+  </div>
+);
+})}
+</div>
+          );
+        })()}
         </>
       )}
 

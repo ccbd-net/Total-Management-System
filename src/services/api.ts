@@ -422,6 +422,25 @@ export const api = {
     return result;
   },
 
+  async saveRouteCounterAssignments(
+    routeId: string,
+    counterIds: string[]
+  ): Promise<{ success: boolean; counters: Counter[] }> {
+    const activeCompanyId = localStorage.getItem('zb_active_company_id');
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/routes/${routeId}/counters`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ counterIds }),
+    });
+    const result = await handleResponse<{ success: boolean; counters: Counter[] }>(res);
+    if (result.success && Array.isArray(result.counters)) {
+      await browserDb.saveCounters(result.counters, activeCompanyId);
+      await api.syncVaultSnapshot({ force: true });
+      browserDb.broadcastSync({ type: 'COUNTER_UPDATED', companyId: activeCompanyId });
+    }
+    return result;
+  },
+
   async deleteCounter(id: string): Promise<{ success: boolean; message: string }> {
     const res = await fetchWithAutoRehydrate(`${API_BASE}/counters/${id}`, {
       method: 'DELETE',

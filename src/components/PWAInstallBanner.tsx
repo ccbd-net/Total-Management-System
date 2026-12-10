@@ -138,7 +138,7 @@ export const PWAInstallBanner: React.FC = () => {
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <img
               src={brandLogoUrl}
-              alt="Vehicles Management System"
+              alt="Transport Organization Management System"
               className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg object-cover border border-white/25 shrink-0"
             />
             <div className="min-w-0 truncate">
@@ -205,11 +205,11 @@ export const PWAInstallBanner: React.FC = () => {
               <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={brandLogoUrl}
-                  alt="Vehicles Management System"
+                  alt="Transport Organization Management System"
                   className="w-9 h-9 rounded-xl object-cover border border-white/25 shrink-0"
                 />
                 <div className="min-w-0">
-                  <h3 className="font-bold text-sm sm:text-base text-white truncate">Vehicles Management System (PWA)</h3>
+                  <h3 className="font-bold text-sm sm:text-base text-white truncate">Transport Organization Management System (Transport Org)</h3>
                   <p className="text-[11px] text-[#bfdbfe] truncate">মোবাইল ও পিসিতে ইনস্টল করার সহজ নিয়ম</p>
                 </div>
               </div>
@@ -326,7 +326,7 @@ export const PWAInstallBanner: React.FC = () => {
                     </li>
                     <li className="flex items-start gap-1.5">
                       <span className="font-bold">৩.</span>
-                      <span>পপআপে <strong>"Install"</strong> বাটনে ট্যাপ করুন। হোম স্ক্রিনে সরাসরি VMS অ্যাপ যুক্ত হয়ে যাবে।</span>
+                      <span>পপআপে <strong>"Install"</strong> বাটনে ট্যাপ করুন। হোম স্ক্রিনে সরাসরি Transport Org অ্যাপ যুক্ত হয়ে যাবে।</span>
                     </li>
                   </ol>
                 </div>
@@ -345,7 +345,7 @@ export const PWAInstallBanner: React.FC = () => {
                     </li>
                     <li className="flex items-start gap-1.5">
                       <span className="font-bold">২.</span>
-                      <span>অথবা ৩-ডট মেনু ➔ <strong>"Cast, save, and share"</strong> ➔ <strong>"Install Vehicles Management System"</strong> এ ক্লিক করুন।</span>
+                      <span>অথবা ৩-ডট মেনু ➔ <strong>"Cast, save, and share"</strong> ➔ <strong>"Install Transport Organization Management System"</strong> এ ক্লিক করুন।</span>
                     </li>
                   </ol>
                 </div>

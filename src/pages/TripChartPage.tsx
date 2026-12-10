@@ -64,6 +64,7 @@ import {
   FolderOpen,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   Image as ImageIcon,
 } from 'lucide-react';
 
@@ -132,7 +133,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   const { user } = useAuth();
   const { sendMessage } = useRealtime();
   const brandLogoUrl = useBrandLogoUrl();
-  const companyName = user?.company?.name || 'Vehicles Management System';
+  const companyName = user?.company?.name || 'Transport Organization Management System';
   const companyLogo = user?.company?.logoUrl || brandLogoUrl;
 
   const todayDate = getTodayDhakaDate();
@@ -163,6 +164,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   const [savingDatedChart, setSavingDatedChart] = useState<boolean>(false);
   const [savedListExpanded, setSavedListExpanded] = useState<boolean>(true);
   const [savedListQuery, setSavedListQuery] = useState<string>('');
+  const [collapsedSectionIds, setCollapsedSectionIds] = useState<Record<string, boolean>>({});
 
   // Inline edit / delete state for created trips & saved dated charts
   const [editingRowIds, setEditingRowIds] = useState<Record<string, boolean>>({});
@@ -1473,48 +1475,48 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {/* Top Light Bevel Header + Primary Date & Bulk Submit Control Strip */}
       <div className="vms-bevel-card rounded-xl overflow-hidden">
-        <div className="vms-bevel-header px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-white dark:bg-white/10 border border-[#b6c5d8] dark:border-white/20 shadow-2xs flex items-center justify-center shrink-0">
+        <div className="vms-bevel-header px-3 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-white dark:bg-white/10 border border-[#b6c5d8] dark:border-white/20 shadow-2xs flex items-center justify-center shrink-0">
               <TableProperties className="w-4 h-4 text-[#0284c7] dark:text-[#5ceeff]" />
             </div>
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
                 ডিজিটাল আপ ট্রিপ চার্ট — মাস্টার সময়সূচি ও বাল্ক ট্রিপ তৈরি
               </h2>
-              <p className="text-[11px] text-slate-600 dark:text-[#dbeafe] leading-tight truncate">
-                শুধু আপ ট্রিপ (UP) · গাড়ি ছাড়াও শুধু সুপারভাইজার দিয়ে ট্রিপ প্রস্তুত ও PDF/প্রিন্ট · ফাঁকা সারি অটো-স্কিপ
+              <p className="hidden sm:block text-[10.5px] text-slate-600 dark:text-[#dbeafe] leading-tight truncate">
+                শুধু আপ ট্রিপ (UP) · গাড়ি ছাড়াও শুধু সুপারভাইজার দিয়ে ট্রিপ প্রস্তুত ও PDF/প্রিন্ট
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 shrink-0">
             <button
               type="button"
               onClick={() => handleSaveDatedChart(false)}
               disabled={savingDatedChart}
-              className="min-h-[36px] px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="min-h-[32px] px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
               title="বর্তমান তারিখের সকল ডাটা স্থায়ীভাবে সেভ করুন"
             >
               <Save className="w-3.5 h-3.5" />
               <span>
                 {savingDatedChart
-                  ? 'সেভ হচ্ছে...'
+                  ? 'সেভ...'
                   : chartDirty
-                  ? 'তারিখসহ সেভ করুন *'
+                  ? 'তারিখসহ সেভ *'
                   : activeSavedChart
-                  ? 'চার্ট আপডেট সেভ'
-                  : 'তারিখসহ চার্ট সেভ'}
+                  ? 'আপডেট সেভ'
+                  : 'চার্ট সেভ'}
               </span>
             </button>
 
             <button
               type="button"
               onClick={handlePrintChart}
-              className="min-h-[36px] px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[32px] px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="A4 এক্সেল শিট আকারে প্রিন্ট করুন"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -1525,7 +1527,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               type="button"
               onClick={handleDownloadChartPDF}
               disabled={downloadingPdf}
-              className="min-h-[36px] px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="min-h-[32px] px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
               title="A4 এক্সেল শিট PDF ডাউনলোড করুন"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1535,7 +1537,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             <button
               type="button"
               onClick={handleShareChart}
-              className="min-h-[36px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[32px] px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="ডিজিটাল ট্রিপ চার্ট শেয়ার করুন"
             >
               <Share2 className="w-3.5 h-3.5" />
@@ -1549,21 +1551,21 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                 setGroupShareSuccess('');
                 setGroupShareModalOpen(true);
               }}
-              className="min-h-[36px] px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[32px] px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="সরাসরি গ্রুপ চ্যাটে ট্রিপ চার্টের JPG বা PNG ছবি পাঠান (PDF নয়)"
             >
               <ImageIcon className="w-3.5 h-3.5" />
-              <span>গ্রুপে ছবি পাঠান</span>
+              <span>গ্রুপে ছবি</span>
             </button>
 
             {onNavigateTo && (
               <button
                 type="button"
                 onClick={() => onNavigateTo('daily_schedules')}
-                className="min-h-[36px] px-3 py-1.5 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[32px] px-2.5 py-1 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <CalendarDays className="w-3.5 h-3.5" />
-                <span>দৈনিক ট্রিপ লগ দেখুন</span>
+                <span>ট্রিপ লগ</span>
               </button>
             )}
 
@@ -1571,25 +1573,25 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               type="button"
               onClick={handleBulkSubmit}
               disabled={submittingBulk || summaryCounts.ready === 0}
-              className="min-h-[38px] px-3.5 py-1.5 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+              className="min-h-[32px] px-2.5 py-1 bg-[#0284c7] hover:bg-[#0369a1] text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
               <span>
                 {submittingBulk
-                  ? 'ট্রিপ তৈরি হচ্ছে...'
-                  : `সব প্রস্তুত ট্রিপ তৈরি করুন (${toBengaliDigits(summaryCounts.ready)})`}
+                  ? 'তৈরি হচ্ছে...'
+                  : `ট্রিপ তৈরি (${toBengaliDigits(summaryCounts.ready)})`}
               </span>
             </button>
           </div>
         </div>
 
         {/* Operational Date + Filter + Template Controls Bar */}
-        <div className="px-3.5 py-2.5 bg-[#f8fafc] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-3 py-2 bg-[#f8fafc] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           {/* Date Selector (Defaults to Tomorrow) */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap max-w-full">
+            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 shrink-0 whitespace-nowrap">
               <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
-              <span className="text-[11px] font-bold text-slate-600">ট্রিপের তারিখ:</span>
+              <span className="text-[11px] font-bold text-slate-600">তারিখ:</span>
               <DateInput
                 value={targetDate}
                 onChange={(e) => setTargetDate(e.target.value)}
@@ -1597,7 +1599,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               />
             </div>
 
-            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg vms-tab-group">
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg vms-tab-group shrink-0 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setTargetDate(tomorrowDate)}
@@ -2059,8 +2061,36 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
           )}
         </div>
       ) : (
-        /* Flat Single-Elevation Section Spreadsheets */
-        <div className="space-y-4">
+        /* Collapsible Route Section Drawers */
+        <div className="space-y-2">
+          <div className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2 flex-nowrap overflow-x-auto">
+            <span className="text-xs font-extrabold text-[#1e3a8a] whitespace-nowrap shrink-0">
+              রুট ভিত্তিক আপ ট্রিপ সেকশন ({toBengaliDigits(visibleSections.length)} টি)
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCollapsedSectionIds({})}
+                className="px-2 py-0.5 rounded bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[10px] font-bold whitespace-nowrap cursor-pointer"
+              >
+                সব খুলুন
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  visibleSections.forEach((s) => {
+                    next[s.id] = true;
+                  });
+                  setCollapsedSectionIds(next);
+                }}
+                className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap cursor-pointer"
+              >
+                সব বন্ধ করুন
+              </button>
+            </div>
+          </div>
+
           {visibleSections.map((sec) => {
             const defaultRoute = sec.defaultRouteId ? routeMap.get(sec.defaultRouteId) : undefined;
             const secReadyCount = (sec.rows || []).filter(
@@ -2069,15 +2099,34 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             const secCreatedCount = (sec.rows || []).filter(
               (r) => rowComputation.get(r.id)?.state === 'created'
             ).length;
+            const isSecOpen = !collapsedSectionIds[sec.id];
 
             return (
               <div
                 key={sec.id}
                 className="bg-white border border-slate-200 rounded-xl overflow-hidden"
               >
-                {/* Section Header Strip (Reverted to Original Cobalt/Light Blue Style) */}
-                <div className="px-3.5 py-2.5 bg-[#eff6ff] border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                {/* Section Header Strip (Collapsible Route Drawer) */}
+                <div className="px-3 py-2 bg-[#eff6ff] border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedSectionIds((prev) => ({
+                          ...prev,
+                          [sec.id]: isSecOpen,
+                        }))
+                      }
+                      className="p-1 rounded-md bg-white/80 hover:bg-white border border-[#bfdbfe] text-[#1d4ed8] cursor-pointer shrink-0"
+                      title={isSecOpen ? 'ড্রয়ার বন্ধ করুন' : 'ড্রয়ার খুলুন'}
+                    >
+                      {isSecOpen ? (
+                        <ChevronDown className="w-4 h-4" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4" />
+                      )}
+                    </button>
+
                     {editTemplateMode ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <input
@@ -2118,7 +2167,16 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                         </select>
                       </div>
                     ) : (
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedSectionIds((prev) => ({
+                            ...prev,
+                            [sec.id]: isSecOpen,
+                          }))
+                        }
+                        className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 text-left cursor-pointer"
+                      >
                         <h3 className="text-xs sm:text-sm font-extrabold text-[#1e3a8a]">
                           {sec.title}
                         </h3>
@@ -2133,13 +2191,13 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                             ({stripRouteNumberPrefix(defaultRoute.name)})
                           </span>
                         )}
-                      </div>
+                      </button>
                     )}
                   </div>
 
                   {/* Section Summary & Quick Slot Tools */}
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                  <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap shrink-0">
+                    <span className="text-[11px] font-bold text-slate-600 tabular-nums whitespace-nowrap shrink-0">
                       স্লট: {toBengaliDigits(sec.rows.length)} · তৈরি:{' '}
                       <span className="text-emerald-700">{toBengaliDigits(secCreatedCount)}</span> ·
                       প্রস্তুত:{' '}
@@ -2149,7 +2207,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                     <button
                       type="button"
                       onClick={() => handleAddRowToSection(sec.id)}
-                      className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Plus className="w-3 h-3" />
                       <span>+ সারি</span>
@@ -2169,7 +2227,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                           mode: sec.rows.length === 0 ? 'replace' : 'append',
                         })
                       }
-                      className="px-2.5 py-1 bg-[#1e3a8a] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      className="px-2 py-1 bg-[#1e3a8a] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>একাধিক স্লট</span>
@@ -2179,7 +2237,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                       <button
                         type="button"
                         onClick={() => handleDeleteSection(sec.id)}
-                        className="px-2 py-1 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
                         title="সেকশন মুছুন"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -2189,6 +2247,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                 </div>
 
                 {/* Dense Spreadsheet Table (38px-42px rows, crisp 1px borders, NO Night Hold column) */}
+                {isSecOpen && (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left">
                     <thead>
@@ -2517,6 +2576,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                     </tbody>
                   </table>
                 </div>
+                )}
               </div>
             );
           })}

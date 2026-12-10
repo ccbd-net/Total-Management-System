@@ -338,7 +338,7 @@ function getInitialDatabase(): DatabaseSchema {
   ];
 
   const settings: SystemSettings = {
-    companyName: 'Vehicles Management System',
+    companyName: 'Transport Organization Management System',
     subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
     hotline: '01711-000000',
     defaultFare: 550,
@@ -467,9 +467,13 @@ class Database {
 
           const hasCompanies = Array.isArray(parsed.companies) && parsed.companies.length > 0;
           const hasDeletedHistory = Array.isArray(parsed.deletedCompanyIds) && parsed.deletedCompanyIds.length > 0;
-          const rawCompanyName = parsed.settings?.companyName || 'Vehicles Management System';
+          const rawCompanyName =
+            !parsed.settings?.companyName ||
+            parsed.settings.companyName === 'Vehicles Management System'
+              ? 'Transport Organization Management System'
+              : parsed.settings.companyName;
           parsed.settings = {
-            companyName: !hasCompanies && hasDeletedHistory ? 'Vehicles Management System' : rawCompanyName,
+            companyName: !hasCompanies && hasDeletedHistory ? 'Transport Organization Management System' : rawCompanyName,
             subTitle: parsed.settings?.subTitle || 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
             hotline: !hasCompanies && hasDeletedHistory ? '01711-000000' : parsed.settings?.hotline || '01711-000000',
             defaultFare: parsed.settings?.defaultFare ?? 550,
@@ -1354,7 +1358,7 @@ class Database {
     ) {
       this.data.settings = {
         ...this.data.settings,
-        companyName: 'Vehicles Management System',
+        companyName: 'Transport Organization Management System',
         subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
         hotline: '01711-000000',
       };

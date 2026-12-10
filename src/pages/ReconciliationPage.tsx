@@ -19,6 +19,7 @@ import {
   evaluateTripCompleteness,
   findMatchingTripExpense,
 } from '../utils/tripCompleteness.ts';
+import { extractRouteNumber } from '../utils/routeSort.ts';
 import {
   Scale,
   Calendar,
@@ -36,6 +37,8 @@ import {
   MessageCircle,
   Receipt,
   Eye,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 export const ReconciliationPage: React.FC = () => {
@@ -56,6 +59,7 @@ export const ReconciliationPage: React.FC = () => {
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState<boolean>(false);
   const [selectedTripTarget, setSelectedTripTarget] = useState<CompleteTripModalTarget | null>(null);
+  const [expandedReconRoutes, setExpandedReconRoutes] = useState<Record<string, boolean>>({});
 
   const fetchReconciliationData = async () => {
     setLoading(true);
@@ -400,6 +404,25 @@ export const ReconciliationPage: React.FC = () => {
     if (filterTab === 'PENDING') return p.reconciliationStatus === 'incomplete';
     return true;
   });
+
+  const reconRouteGroups = useMemo(() => {
+    const groups = new Map<string, any[]>();
+    for (const p of filteredPairs) {
+      const routeLabel = combineRouteNames(p.upRouteName, p.downRouteName) || 'অনির্ধারিত রুট';
+      if (!groups.has(routeLabel)) groups.set(routeLabel, []);
+      groups.get(routeLabel)!.push(p);
+    }
+    return Array.from(groups.entries())
+      .map(([routeLabel, items]) => ({
+        routeLabel,
+        routeNumber: extractRouteNumber(routeLabel),
+        items,
+      }))
+      .sort((a, b) => {
+        if (a.routeNumber !== b.routeNumber) return a.routeNumber - b.routeNumber;
+        return a.routeLabel.localeCompare(b.routeLabel, 'bn');
+      });
+  }, [filteredPairs]);
 
   const whatsappOwnerItems = useMemo<OwnerReportSummaryItem[]>(() => {
     const vehicleById = new Map<string, Vehicle>();
@@ -779,8 +802,8 @@ export const ReconciliationPage: React.FC = () => {
   );
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-3 print:hidden">
+    <div className="space-y-2">
+      <div className="space-y-2 print:hidden">
       {/* Compact Excel Header Card */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col md:flex-row md:items-center justify-between gap-2">
@@ -790,15 +813,15 @@ export const ReconciliationPage: React.FC = () => {
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate">
                 ট্রিপ হিসাব সমন্বয় শীট (আপ + ডাউন কালেকশন)
               </h2>
-              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight">
+              <p className="hidden sm:block text-[10px] text-[#dbeafe] leading-tight truncate">
                 প্রতিটি গাড়ির আপ ও ডাউন ট্রিপ ক্যাশ সংগ্রহ ম্যাচিং, অডিট ও ডাউনলোড
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 shrink-0">
+            <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900 shrink-0 whitespace-nowrap">
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
               <DateInput
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -809,7 +832,7 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={fetchReconciliationData}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] text-white rounded-lg border border-[#3b82f6]/40 transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] text-white rounded-lg border border-[#3b82f6]/40 transition-colors cursor-pointer shrink-0"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -818,7 +841,7 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={exportToExcel}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="এক্সেল ফাইল (.csv) হিসেবে ডাউনলোড করুন"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -828,7 +851,7 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={handleDownloadTablePDF}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white border border-rose-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white border border-rose-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="শুধু ডাটা টেবিল পিডিএফ ডাউনলোড করুন"
             >
               <Download className="w-3.5 h-3.5" />
@@ -838,7 +861,7 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowWhatsAppModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="মালিকদের মোবাইলে হোয়াটসঅ্যাপে হিসাব পাঠান"
             >
               <MessageCircle className="w-3.5 h-3.5" />
@@ -848,7 +871,7 @@ export const ReconciliationPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowPrintModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="শুধু টেবিল প্রিন্ট / পিডিএফ প্রিভিউ দেখুন"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -935,12 +958,12 @@ export const ReconciliationPage: React.FC = () => {
       </div>
 
       {/* Filter Tabs and Quick Batch Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1 vms-tab-group p-1 rounded-xl text-xs font-bold">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex items-center gap-1 vms-tab-group p-1 rounded-xl text-[11px] font-bold overflow-x-auto flex-nowrap max-w-full">
           <button
             type="button"
             onClick={() => setFilterTab('ALL')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               filterTab === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
@@ -949,7 +972,7 @@ export const ReconciliationPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setFilterTab('RECONCILED')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
               filterTab === 'RECONCILED' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
@@ -959,7 +982,7 @@ export const ReconciliationPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setFilterTab('PENDING')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
               filterTab === 'PENDING' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
@@ -973,34 +996,59 @@ export const ReconciliationPage: React.FC = () => {
             type="button"
             disabled={batchReconciling}
             onClick={handleBatchReconcile}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-[11px] font-bold shadow-2xs transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <ShieldCheck className="w-4 h-4 text-[#dbeafe]" />
             <span>
               {batchReconciling
                 ? 'সমন্বয় হচ্ছে...'
-                : `এক ক্লিকে সকল প্রস্তুত ট্রিপ সমন্বয় অনুমোদন (${toBengaliDigits(readyCount)}টি)`}
+                : `সব প্রস্তুত সমন্বয় অনুমোদন (${toBengaliDigits(readyCount)}টি)`}
             </span>
           </button>
         )}
       </div>
 
-      {/* Pairs Reconciliation Table */}
+      {/* Pairs Reconciliation Table (Route Drawers) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-bold text-xs sm:text-sm text-white">
-            গাড়িভিত্তিক আপ ও ডাউন ট্রিপ পেয়ারিং তালিকা
+        <div className="px-3 py-2 bg-[#1e3a8a] text-white flex items-center justify-between gap-2 flex-nowrap overflow-x-auto">
+          <h3 className="font-bold text-xs text-white whitespace-nowrap shrink-0">
+            রুট ভিত্তিক আপ ও ডাউন সমন্বয় তালিকা ({toBengaliDigits(filteredPairs.length)} টি গাড়ি)
           </h3>
-          <span className="text-[11px] text-[#dbeafe]">
-            নাইট-হোল্ড ট্রিপ স্বয়ংক্রিয়ভাবে রিটার্ন ট্রিপের সাথে সংযুক্ত হয়
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                reconRouteGroups.forEach((g) => {
+                  next[g.routeLabel] = true;
+                });
+                setExpandedReconRoutes(next);
+              }}
+              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer"
+            >
+              সব খুলুন
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                reconRouteGroups.forEach((g) => {
+                  next[g.routeLabel] = false;
+                });
+                setExpandedReconRoutes(next);
+              }}
+              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer"
+            >
+              সব বন্ধ করুন
+            </button>
+          </div>
         </div>
 
         {filteredPairs.length === 0 ? (
-          <div className="text-center py-12 px-4">
+          <div className="text-center py-10 px-4">
             {filterTab === 'PENDING' ? (
-              <div className="max-w-md mx-auto p-6 bg-[#eff6ff] rounded-2xl border border-[#bfdbfe]">
-                <CheckCircle className="w-10 h-10 text-[#1d4ed8] mx-auto mb-2" />
+              <div className="max-w-md mx-auto p-5 bg-[#eff6ff] rounded-2xl border border-[#bfdbfe]">
+                <CheckCircle className="w-9 h-9 text-[#1d4ed8] mx-auto mb-2" />
                 <h4 className="font-bold text-sm text-[#1e3a8a]">কোনো ট্রিপ অপেক্ষমান নেই!</h4>
                 <p className="text-xs text-[#1d4ed8] mt-1">
                   আজকের সকল গাড়ির আপ ও ডাউন ট্রিপ সফলভাবে সমন্বয় করা হয়েছে।
@@ -1013,25 +1061,77 @@ export const ReconciliationPage: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-[#1d4ed8] text-white border-b border-[#1e40af]">
-                  <th className="py-3 px-4 font-bold border-r border-blue-600/60">গাড়ির নম্বর ও রুট</th>
-                  <th className="py-3 px-4 font-bold border-r border-blue-600/60">আপ ট্রিপ (Up Collection)</th>
-                  <th className="py-3 px-4 font-bold border-r border-blue-600/60">ডাউন ট্রিপ (Down Collection)</th>
-                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">সিট ভাড়া</th>
-                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">মালের ভাড়া</th>
-                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">মোট টাকা</th>
-                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
-                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">ট্রিপ খরচ ও তেল</th>
-                  <th className="py-3 px-3 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">নিট উদ্বৃত্ত ও ১০০%</th>
-                  <th className="py-3 px-4 font-bold text-center border-r border-blue-600/60">স্ট্যাটাস</th>
-                  <th className="py-3 px-4 font-bold text-right">অ্যাকশন</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredPairs.map((p) => {
+          <div className="p-2 space-y-1.5">
+            {reconRouteGroups.map((group, gIdx) => {
+              const isOpen =
+                expandedReconRoutes[group.routeLabel] !== undefined
+                  ? expandedReconRoutes[group.routeLabel]
+                  : gIdx === 0;
+              const groupCombined = group.items.reduce(
+                (sum, p) => sum + getPairFares(p).combinedTotal,
+                0
+              );
+              const groupNet = group.items.reduce(
+                (sum, p) => sum + getPairFinancials(p).netBalance,
+                0
+              );
+
+              return (
+                <div
+                  key={group.routeLabel}
+                  className="border border-slate-200 rounded-lg overflow-hidden bg-white"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedReconRoutes((prev) => ({
+                        ...prev,
+                        [group.routeLabel]: !isOpen,
+                      }))
+                    }
+                    className="w-full px-3 py-2 bg-[#eff6ff] hover:bg-[#dbeafe] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-[#1d4ed8] shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-[#1d4ed8] shrink-0" />
+                      )}
+                      <span className="text-xs font-extrabold text-[#1e3a8a] truncate">
+                        {group.routeLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10.5px] font-bold shrink-0 whitespace-nowrap tabular-nums">
+                      <span className="text-[#1d4ed8]">
+                        {toBengaliDigits(group.items.length)} গাড়ি
+                      </span>
+                      <span className="text-[#16a34a]">আয় {formatTaka(groupCombined)}</span>
+                      <span className={groupNet >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
+                        নিট {formatTaka(groupNet)}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="overflow-x-auto border-t border-slate-200">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-[#1d4ed8] text-white border-b border-[#1e40af]">
+                            <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">গাড়ির নম্বর ও রুট</th>
+                            <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">আপ ট্রিপ (Up Collection)</th>
+                            <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">ডাউন ট্রিপ (Down Collection)</th>
+                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">সিট ভাড়া</th>
+                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">মালের ভাড়া</th>
+                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">মোট টাকা</th>
+                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
+                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">ট্রিপ খরচ ও তেল</th>
+                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">নিট উদ্বৃত্ত ও ১০০%</th>
+                            <th className="py-2.5 px-3 font-bold text-center border-r border-blue-600/60">স্ট্যাটাস</th>
+                            <th className="py-2.5 px-3 font-bold text-right">অ্যাকশন</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {group.items.map((p) => {
                   const isReconciled = p.reconciliationStatus === 'reconciled';
                   const isReady = p.reconciliationStatus === 'ready';
                   const pf = getPairFares(p);
@@ -1218,44 +1318,43 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
-              </tbody>
-              <tfoot className="bg-[#eff6ff] border-t-2 border-[#bfdbfe] font-black text-xs text-[#1e3a8a]">
-                <tr>
-                  <td colSpan={3} className="py-2.5 px-4 text-right border-r border-[#bfdbfe]">
-                    সর্বমোট ({toBengaliDigits(filteredPairs.length)} টি গাড়ি):
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#16a34a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalSeat, 0))}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalCargo, 0))}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#16a34a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).combinedTotal, 0))}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalRent, 0))}
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-[#d97706] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFinancials(p).operationalExpense, 0))}
-                  </td>
-                  <td className="py-2.5 px-3 text-right border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
-                    {(() => {
-                      const netSum = filteredPairs.reduce((sum, p) => sum + getPairFinancials(p).netBalance, 0);
-                      return (
-                        <span className={netSum >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
-                          {formatTaka(netSum)}
-                        </span>
-                      );
-                    })()}
-                  </td>
-                  <td colSpan={2} className="py-2.5 px-4 text-center text-[10px] text-[#1e3a8a]">
-                    সিট + মাল · খরচ · নিট উদ্বৃত্ত
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
+                        })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            <div className="px-3 py-2 bg-[#eff6ff] border border-[#bfdbfe] rounded-lg flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold text-[#1e3a8a] tabular-nums">
+              <span>সর্বমোট ({toBengaliDigits(filteredPairs.length)} টি গাড়ি):</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-[#16a34a]">
+                  সিট {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalSeat, 0))}
+                </span>
+                <span className="text-[#1d4ed8]">
+                  মাল {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalCargo, 0))}
+                </span>
+                <span className="text-[#16a34a]">
+                  মোট {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).combinedTotal, 0))}
+                </span>
+                <span className="text-[#1d4ed8]">
+                  ভাড়া {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFares(p).totalRent, 0))}
+                </span>
+                <span className="text-[#d97706]">
+                  খরচ {formatTaka(filteredPairs.reduce((sum, p) => sum + getPairFinancials(p).operationalExpense, 0))}
+                </span>
+                {(() => {
+                  const netSum = filteredPairs.reduce((sum, p) => sum + getPairFinancials(p).netBalance, 0);
+                  return (
+                    <span className={netSum >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
+                      নিট {formatTaka(netSum)}
+                    </span>
+                  );
+                })()}
+              </div>
+            </div>
           </div>
         )}
       </div>

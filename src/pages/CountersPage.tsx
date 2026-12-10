@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
-import type { Counter } from '../types/index.ts';
-import { formatTaka, toBengaliDigits, formatBengaliDateTime } from '../utils/formatters.ts';
+import type { Counter, RouteItem } from '../types/index.ts';
+import { formatTaka, toBengaliDigits } from '../utils/formatters.ts';
 import {
   formatCounterSerial,
   getCounterSerialNumber,
   sortCountersBySerial,
 } from '../utils/counterSort.ts';
+import { sortRoutesByNumber } from '../utils/routeSort.ts';
 import {
   Building2,
   Plus,
@@ -31,6 +32,7 @@ import { CounterCoordinatePicker } from '../components/GoogleMapsCounterTools.ts
 export const CountersPage: React.FC = () => {
   const { isMasterAdmin, activeCompanyId, user } = useAuth();
   const [counters, setCounters] = useState<(Counter & { assignedUsers?: any[] })[]>([]);
+  const [routes, setRoutes] = useState<RouteItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
 
@@ -51,6 +53,7 @@ export const CountersPage: React.FC = () => {
   const [latStr, setLatStr] = useState<string>('');
   const [lngStr, setLngStr] = useState<string>('');
   const [serialNumberStr, setSerialNumberStr] = useState<string>('');
+  const [selectedRouteIds, setSelectedRouteIds] = useState<string[]>([]);
   const [showMapPicker, setShowMapPicker] = useState<boolean>(false);
 
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -75,8 +78,12 @@ export const CountersPage: React.FC = () => {
   const fetchCounters = async () => {
     setLoading(true);
     try {
-      const res = await api.getCounters();
-      setCounters(res.counters);
+      const [cntRes, routeRes] = await Promise.all([
+        api.getCounters(),
+        api.getRoutes().catch(() => ({ routes: [] })),
+      ]);
+      setCounters(cntRes.counters);
+      setRoutes(sortRoutesByNumber(routeRes.routes || []));
     } catch (err) {
       console.error('Failed to load counters:', err);
     } finally {
@@ -108,6 +115,7 @@ export const CountersPage: React.FC = () => {
       .filter((n): n is number => n !== null);
     const nextSerial = numbered.length > 0 ? Math.max(...numbered) + 1 : 0;
     setSerialNumberStr(String(nextSerial));
+    setSelectedRouteIds([]);
     setLatStr('');
     setLngStr('');
     setShowMapPicker(false);
@@ -131,6 +139,7 @@ export const CountersPage: React.FC = () => {
     setStatus(c.status || 'active');
     const sn = getCounterSerialNumber(c);
     setSerialNumberStr(sn !== null ? String(sn) : '');
+    setSelectedRouteIds(Array.isArray(c.routeIds) ? c.routeIds : []);
     const hasCoords = typeof c.lat === 'number' && typeof c.lng === 'number';
     setLatStr(hasCoords ? String(c.lat) : '');
     setLngStr(hasCoords ? String(c.lng) : '');
@@ -197,6 +206,7 @@ export const CountersPage: React.FC = () => {
           tripDirection,
           status,
           serialNumber: parsedSerial !== undefined ? parsedSerial : (null as any),
+          routeIds: selectedRouteIds,
           ...(parsedLat !== undefined && parsedLng !== undefined ? { lat: parsedLat, lng: parsedLng } : {}),
           ...(clearCoords ? { clearCoords: true } : {}),
         });
@@ -212,6 +222,7 @@ export const CountersPage: React.FC = () => {
           commissionPercent: parsedCommissionPercent,
           counterType,
           tripDirection,
+          routeIds: selectedRouteIds,
           companyId: activeCompanyId || user?.companyId,
           ...(parsedSerial !== undefined ? { serialNumber: parsedSerial } : {}),
           ...(parsedLat !== undefined && parsedLng !== undefined ? { lat: parsedLat, lng: parsedLng } : {}),
@@ -339,11 +350,11 @@ export const CountersPage: React.FC = () => {
         </div>
 
         {/* Direction Filter Tabs */}
-        <div className="flex items-center gap-1 vms-tab-group p-0.5 rounded-lg text-[11px] font-bold w-full sm:w-auto shrink-0">
+        <div className="flex items-center gap-1 vms-tab-group p-0.5 rounded-lg text-[11px] font-bold w-full sm:w-auto shrink-0 overflow-x-auto">
           <button
             type="button"
             onClick={() => setDirectionFilter('ALL')}
-            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center ${
+            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center whitespace-nowrap shrink-0 ${
               directionFilter === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
@@ -352,7 +363,7 @@ export const CountersPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setDirectionFilter('UP')}
-            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center ${
+            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center whitespace-nowrap shrink-0 ${
               directionFilter === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
@@ -361,7 +372,7 @@ export const CountersPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setDirectionFilter('DOWN')}
-            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center ${
+            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex-1 sm:flex-none text-center whitespace-nowrap shrink-0 ${
               directionFilter === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
             }`}
           >
@@ -486,6 +497,25 @@ export const CountersPage: React.FC = () => {
                       </span>
                     )}
                   </div>
+
+                  {!cnt.isSystemFixed && Array.isArray(cnt.routeIds) && cnt.routeIds.length > 0 && (
+                    <div className="px-3 py-1 bg-[#f8fafc] flex items-center gap-1 flex-wrap text-[10px]">
+                      <span className="font-bold text-slate-500">রুট:</span>
+                      {cnt.routeIds.map((rid) => {
+                        const r = routes.find((rt) => rt.id === rid);
+                        if (!r) return null;
+                        return (
+                          <span
+                            key={rid}
+                            className="px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] font-bold"
+                          >
+                            {r.routeNumber ? `#${toBengaliDigits(r.routeNumber)} ` : ''}
+                            {r.name}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -801,6 +831,70 @@ export const CountersPage: React.FC = () => {
                     />
                   </div>
                 </div>
+
+                {/* Specific Route Binding (prevents mixing UP/DOWN counters across routes in Maps) */}
+                {!editingCounter?.isSystemFixed && routes.length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        নির্দিষ্ট রুট সংযোগ (ঐচ্ছিক · রুট অনুযায়ী গুগোল ম্যাপস)
+                      </span>
+                      {selectedRouteIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRouteIds([])}
+                          className="text-[10.5px] font-bold text-[#1d4ed8] hover:underline cursor-pointer"
+                        >
+                          সব ক্লিয়ার
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 leading-snug">
+                      এই কাউন্টার যে নির্দিষ্ট আপ বা ডাউন রুটে পড়ে সেগুলো টিক দিন। এতে ভিন্ন রুটের দূরত্ব ও সময় এলোমেলো হবে না।
+                    </p>
+                    <div className="max-h-36 overflow-y-auto grid grid-cols-1 gap-1 pt-0.5">
+                      {routes
+                        .filter(
+                          (r) =>
+                            r.status === 'active' &&
+                            (r.direction === tripDirection || selectedRouteIds.includes(r.id))
+                        )
+                        .map((r) => {
+                          const checked = selectedRouteIds.includes(r.id);
+                          return (
+                            <label
+                              key={r.id}
+                              className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                                checked
+                                  ? 'bg-[#eff6ff] border-[#1d4ed8] text-[#1e3a8a]'
+                                  : 'bg-white border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setSelectedRouteIds((prev) =>
+                                    prev.includes(r.id)
+                                      ? prev.filter((id) => id !== r.id)
+                                      : [...prev, r.id]
+                                  )
+                                }
+                                className="accent-[#1d4ed8]"
+                              />
+                              <span className="px-1 py-0.5 rounded bg-slate-100 text-[9.5px] font-mono shrink-0">
+                                {r.direction}
+                              </span>
+                              <span className="truncate">
+                                {r.routeNumber ? `রুট #${toBengaliDigits(r.routeNumber)} · ` : ''}
+                                {r.name}
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Google Maps Counter GPS Picker */}
                 <div className="space-y-2">

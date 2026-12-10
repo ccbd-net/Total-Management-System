@@ -30,6 +30,7 @@ import { TeamMessagingPage } from './pages/TeamMessagingPage.tsx';
 import { RealtimeProvider, useRealtime } from './context/RealtimeContext.tsx';
 import { AlertTriangle, X } from 'lucide-react';
 import { PWAInstallBanner } from './components/PWAInstallBanner.tsx';
+import { VectorSplashScreen } from './components/VectorSplashScreen.tsx';
 import { useBrandLogoUrl, setCompanyPortalBrand } from './utils/brandAssets.ts';
 
 const TAB_TITLES: Record<NavTab, string> = {
@@ -166,22 +167,11 @@ function MainLayout() {
 
   if (loading) {
     return (
-      <div className="min-h-[100dvh] bg-[#f8fafc] dark:bg-[#060d1b] flex flex-col items-center justify-center text-slate-900 dark:text-slate-100 p-4">
-        <div className="w-full max-w-xs vms-bevel-card rounded-2xl overflow-hidden shadow-lg text-center">
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#dc2626] via-[#15803d] to-[#3b82f6]" />
-          <div className="p-6">
-            <img
-              src={brandLogoUrl}
-              alt="Vehicles Management System"
-              className="w-16 h-16 rounded-2xl object-cover shadow-sm border border-[#b6c5d8] dark:border-[#4163a1] bg-[#eef2f7] dark:bg-[#152647] mx-auto mb-3"
-            />
-            <div className="w-6 h-6 border-2 border-[#3b82f6] dark:border-[#38bdf8] border-t-transparent rounded-full animate-spin mx-auto mb-2.5" />
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-100 tracking-wide">
-              Vehicles Management System লোড হচ্ছে...
-            </div>
-          </div>
-        </div>
-      </div>
+      <VectorSplashScreen
+        logoUrl={brandLogoUrl}
+        title="Transport Organization Management System"
+        subtitle="Transport Org · স্মার্ট পরিবহন ও কাউন্টার ম্যানেজমেন্ট"
+      />
     );
   }
 
@@ -400,7 +390,7 @@ function MainLayout() {
       ? isSystemDeveloper
         ? 'ডেভেলপার নোটপ্যাড ও টু-ডু লিস্ট'
         : 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট (ম্যানেজার-০১)'
-      : TAB_TITLES[effectiveTab] || 'Vehicles Management System';
+      : TAB_TITLES[effectiveTab] || 'Transport Organization Management System';
 
   return (
     <div className="h-[100dvh] w-full max-w-full bg-[#f8fafc] dark:bg-[#060d1b] text-slate-900 dark:text-slate-100 flex overflow-hidden">
@@ -493,7 +483,7 @@ function MainLayout() {
           )}
         </div>
 
-        <main className="vms-excel-shell flex-1 overflow-y-auto overflow-x-clip p-2 sm:p-3.5 lg:p-4 max-w-7xl mx-auto w-full min-w-0">
+        <main className="vms-excel-shell flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y p-1.5 sm:p-2.5 lg:p-3 max-w-7xl mx-auto w-full min-w-0">
           {renderCurrentPage()}
         </main>
 

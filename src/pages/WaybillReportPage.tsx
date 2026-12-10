@@ -46,6 +46,7 @@ import { DateInput } from '../components/DateInput.tsx';
 import { ExpenseCategoryManagerModal } from '../components/ExpenseCategoryManagerModal.tsx';
 import { WaybillPresetManagerModal } from '../components/WaybillPresetManagerModal.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
+import { extractRouteNumber } from '../utils/routeSort.ts';
 import {
   FileSpreadsheet,
   Calendar,
@@ -66,6 +67,8 @@ import {
   Fuel,
   Banknote,
   Scale,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 interface WaybillReportPageProps {
@@ -192,6 +195,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
   const [showCatManager, setShowCatManager] = useState<boolean>(false);
   const [showPresetManager, setShowPresetManager] = useState<boolean>(false);
   const [pendingSelectRegNo, setPendingSelectRegNo] = useState<string>(initialVehicleRegNo || '');
+  const [expandedWaybillRoutes, setExpandedWaybillRoutes] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (initialDate) {
@@ -413,6 +417,25 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
 
     return rows.sort((a, b) => compareVehicleRegNo(a.vehicleRegNo, b.vehicleRegNo));
   }, [pairs, tripExpenses, date, computeFuelPaidForVehicle]);
+
+  const waybillRouteGroups = useMemo(() => {
+    const groups = new Map<string, UnifiedWaybillRow[]>();
+    for (const row of unifiedRows) {
+      const label = row.routeLabel?.trim() || 'রুট নির্ধারিত নয়';
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label)!.push(row);
+    }
+    return Array.from(groups.entries())
+      .map(([routeLabel, items]) => ({
+        routeLabel,
+        routeNumber: extractRouteNumber(routeLabel),
+        items,
+      }))
+      .sort((a, b) => {
+        if (a.routeNumber !== b.routeNumber) return a.routeNumber - b.routeNumber;
+        return a.routeLabel.localeCompare(b.routeLabel, 'bn');
+      });
+  }, [unifiedRows]);
 
   const populateFormFromTarget = useCallback(
     (
@@ -1178,7 +1201,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
     [enabledPresets, officeDebitRows]
   );
 
-  const companyName = user?.company?.name || 'Vehicles Management System';
+  const companyName = user?.company?.name || 'Transport Organization Management System';
   const brandLogoUrl = useBrandLogoUrl();
   const activeCompanyLogoUrl = user?.company?.logoUrl || brandLogoUrl;
 
@@ -1201,23 +1224,23 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
   const maxPart3Rows = Math.max(part3LeftCount, part3RightCount, 3);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5">
       {/* Top Toolbar Card */}
-      <div className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] p-3.5 sm:p-4">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] p-2.5 sm:p-3">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-              <FileSpreadsheet className="w-5 h-5 text-[#1d4ed8] dark:text-[#00f0ff] shrink-0" />
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[#1d4ed8] dark:text-[#00f0ff] shrink-0" />
               <span className="truncate">৩-অংশ ওয়েবিল রিপোর্ট ও অফিস হিসাব নিষ্পত্তি</span>
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              অংশ ১ (আপ ট্রিপ) · অংশ ২ (ডাউন ট্রিপ) · অংশ ৩ (অফিস ও অতিরিক্ত খাতের হিসাব — বাম জমা ও ডান খরচ)
+            <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              অংশ ১ (আপ ট্রিপ) · অংশ ২ (ডাউন ট্রিপ) · অংশ ৩ (অফিস ও অতিরিক্ত খাতের হিসাব)
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-xl px-2.5 py-1.5">
-              <Calendar className="w-4 h-4 text-[#1d4ed8] dark:text-[#00f0ff] shrink-0" />
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5">
+            <div className="flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] rounded-lg px-2 py-1 shrink-0 whitespace-nowrap">
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#00f0ff] shrink-0" />
               <DateInput
                 value={date}
                 onChange={(e) => {
@@ -1226,7 +1249,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                   setSelectedVehicleRegNo('');
                   setEditingExpenseId(undefined);
                 }}
-                className="bg-transparent text-xs font-bold text-slate-900 dark:text-white outline-none"
+                className="bg-transparent text-[11px] font-bold text-slate-900 dark:text-white outline-none"
               />
             </div>
 
@@ -1234,7 +1257,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               type="button"
               onClick={loadData}
               disabled={loading}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>রিফ্রেশ</span>
@@ -1243,20 +1266,20 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
             <button
               type="button"
               onClick={() => setShowPresetManager(true)}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Lock className="w-3.5 h-3.5" />
-              <span>অফিস খাত প্রিসেট</span>
+              <span>অফিস প্রিসেট</span>
             </button>
 
             {canEdit && (
               <button
                 type="button"
                 onClick={() => setShowCatManager(true)}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>খাত ও এমাউন্ট এডিট</span>
+                <span>খাত ও এমাউন্ট</span>
               </button>
             )}
 
@@ -1264,17 +1287,17 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenExpenseFactory}
-                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Lock className="w-3.5 h-3.5" />
-                <span>খরচ ডাটা ফ্যাক্টরী</span>
+                <span>ডাটা ফ্যাক্টরী</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handlePrint}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-800 dark:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-800 dark:text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Printer className="w-3.5 h-3.5 text-[#1d4ed8]" />
               <span>প্রিন্ট</span>
@@ -1283,7 +1306,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
             <button
               type="button"
               onClick={handleDownloadPDF}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               <span>PDF</span>
@@ -1372,112 +1395,188 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
         </div>
       )}
 
-      {/* Daily Vehicle Quick Switcher Table */}
+      {/* Daily Vehicle Quick Switcher (Route Drawers) */}
       {!loading && unifiedRows.length > 0 && (
         <div className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-[#1e3358] flex items-center justify-between gap-2">
-            <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-              {formatBengaliDate(date)} — দৈনিক গাড়ি ওয়েবিল তালিকা ({toBengaliDigits(unifiedRows.length)} টি)
+          <div className="px-3 py-2 border-b border-slate-200 dark:border-[#1e3358] flex items-center justify-between gap-2 flex-nowrap overflow-x-auto">
+            <span className="text-xs font-extrabold text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+              {formatBengaliDate(date)} — রুট ভিত্তিক গাড়ি ওয়েবিল ({toBengaliDigits(unifiedRows.length)} টি)
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              যেকোনো সারিতে ক্লিক করে ওয়েবিল খুলুন
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  waybillRouteGroups.forEach((g) => {
+                    next[g.routeLabel] = true;
+                  });
+                  setExpandedWaybillRoutes(next);
+                }}
+                className="px-2 py-1 rounded bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[10px] font-bold whitespace-nowrap cursor-pointer"
+              >
+                সব খুলুন
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  waybillRouteGroups.forEach((g) => {
+                    next[g.routeLabel] = false;
+                  });
+                  setExpandedWaybillRoutes(next);
+                }}
+                className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap cursor-pointer"
+              >
+                সব বন্ধ করুন
+              </button>
+            </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr>
-                  <th>ক্রম</th>
-                  <th>গাড়ি</th>
-                  <th>রুট</th>
-                  <th>সুপারভাইজার</th>
-                  <th className="text-right">অংশ ১ (আপ রেজাল্ট)</th>
-                  <th className="text-right">অংশ ২ (ডাউন রেজাল্ট)</th>
-                  <th className="text-right">গাড়ি ভাড়া</th>
-                  <th className="text-right">মোট জমা (বাম)</th>
-                  <th className="text-right">মোট খরচ (ডান)</th>
-                  <th className="text-right">চূড়ান্ত নিষ্পত্তি</th>
-                </tr>
-              </thead>
-              <tbody>
-                {unifiedRows.map((row, idx) => {
-                  const isSelected =
-                    normalizeRegNo(row.vehicleRegNo) === normalizeRegNo(selectedVehicleRegNo);
-                  const st = row.settlement;
-                  return (
-                    <tr
-                      key={row.key}
-                      onClick={() => handleSelectRow(row)}
-                      className={`cursor-pointer transition-colors ${
-                        isSelected ? 'ring-1 ring-inset ring-[#1d4ed8] bg-[#eff6ff] dark:bg-[#162c54]' : ''
-                      }`}
-                    >
-                      <td className="font-mono tabular-nums">{toBengaliDigits(idx + 1)}</td>
-                      <td className="font-extrabold whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <span>{row.vehicleRegNo}</span>
-                          {row.expense ? (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-[#00ff88] text-[9.5px] font-extrabold">
-                              সংরক্ষিত
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold">
-                              বাকি
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="max-w-[180px] truncate">{row.routeLabel}</td>
-                      <td className="whitespace-nowrap">{row.supervisor || '—'}</td>
-                      <td
-                        className={`text-right font-mono tabular-nums font-bold ${
-                          st.upNetResult < 0
-                            ? 'text-rose-600 dark:text-[#ff3b5c]'
-                            : 'text-emerald-700 dark:text-[#00ff88]'
-                        }`}
-                      >
-                        {st.upNetResult < 0 ? 'দেনা ' : 'জমা '}
-                        {formatTaka(Math.abs(st.upNetResult))}
-                      </td>
-                      <td
-                        className={`text-right font-mono tabular-nums font-bold ${
-                          st.downNetResult < 0
-                            ? 'text-rose-600 dark:text-[#ff3b5c]'
-                            : 'text-emerald-700 dark:text-[#00ff88]'
-                        }`}
-                      >
-                        {st.downNetResult < 0 ? 'দেনা ' : 'জমা '}
-                        {formatTaka(Math.abs(st.downNetResult))}
-                      </td>
-                      <td className="text-right font-mono tabular-nums">
-                        {formatTaka(row.vehicleRentTotal)}
-                      </td>
-                      <td className="text-right font-mono tabular-nums font-bold text-[#1d4ed8] dark:text-[#38bdf8]">
-                        {formatTaka(st.finalCreditTotal)}
-                      </td>
-                      <td className="text-right font-mono tabular-nums font-bold text-rose-600 dark:text-[#ff3b5c]">
-                        {formatTaka(st.finalDebitTotal)}
-                      </td>
-                      <td
-                        className={`text-right font-mono tabular-nums font-extrabold whitespace-nowrap ${
-                          st.finalDirection === 'OFFICE_PAY'
-                            ? 'text-rose-600 dark:text-[#ff3b5c]'
-                            : st.finalDirection === 'SUPERVISOR_DEPOSIT'
-                            ? 'text-emerald-700 dark:text-[#00ff88]'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {st.finalDirection === 'OFFICE_PAY'
-                          ? `দেনা ${formatTaka(st.finalNetAmount)} (অফিস প্রদান)`
-                          : st.finalDirection === 'SUPERVISOR_DEPOSIT'
-                          ? `জমা ${formatTaka(st.finalNetAmount)} (সুপারভাইজার দিন)`
-                          : 'সমান (৳ ০)'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+
+          <div className="p-2 space-y-1.5">
+            {waybillRouteGroups.map((group, gIdx) => {
+              const hasSelectedVehicle = group.items.some(
+                (r) => normalizeRegNo(r.vehicleRegNo) === normalizeRegNo(selectedVehicleRegNo)
+              );
+              const isOpen =
+                expandedWaybillRoutes[group.routeLabel] !== undefined
+                  ? expandedWaybillRoutes[group.routeLabel]
+                  : hasSelectedVehicle || gIdx === 0;
+              const savedCount = group.items.filter((r) => Boolean(r.expense)).length;
+
+              return (
+                <div
+                  key={group.routeLabel}
+                  className="border border-slate-200 dark:border-[#1e3358] rounded-lg overflow-hidden bg-white dark:bg-[#0b162c]"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedWaybillRoutes((prev) => ({
+                        ...prev,
+                        [group.routeLabel]: !isOpen,
+                      }))
+                    }
+                    className="w-full px-3 py-2 bg-[#eff6ff] dark:bg-[#132445] hover:bg-[#dbeafe] dark:hover:bg-[#19305c] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
+                      )}
+                      <span className="text-xs font-extrabold text-[#1e3a8a] dark:text-white truncate">
+                        {group.routeLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10.5px] font-bold shrink-0 whitespace-nowrap tabular-nums">
+                      <span className="text-[#1d4ed8] dark:text-[#38bdf8]">
+                        {toBengaliDigits(group.items.length)} গাড়ি
+                      </span>
+                      <span className="text-emerald-700 dark:text-[#00ff88]">
+                        সংরক্ষিত: {toBengaliDigits(savedCount)}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="overflow-x-auto border-t border-slate-200 dark:border-[#1e3358]">
+                      <table className="w-full text-left">
+                        <thead>
+                          <tr>
+                            <th>ক্রম</th>
+                            <th>গাড়ি</th>
+                            <th>সুপারভাইজার</th>
+                            <th className="text-right">অংশ ১ (আপ)</th>
+                            <th className="text-right">অংশ ২ (ডাউন)</th>
+                            <th className="text-right">গাড়ি ভাড়া</th>
+                            <th className="text-right">মোট জমা</th>
+                            <th className="text-right">মোট খরচ</th>
+                            <th className="text-right">চূড়ান্ত নিষ্পত্তি</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.items.map((row, idx) => {
+                            const isSelected =
+                              normalizeRegNo(row.vehicleRegNo) === normalizeRegNo(selectedVehicleRegNo);
+                            const st = row.settlement;
+                            return (
+                              <tr
+                                key={row.key}
+                                onClick={() => handleSelectRow(row)}
+                                className={`cursor-pointer transition-colors ${
+                                  isSelected ? 'ring-1 ring-inset ring-[#1d4ed8] bg-[#eff6ff] dark:bg-[#162c54]' : ''
+                                }`}
+                              >
+                                <td className="font-mono tabular-nums">{toBengaliDigits(idx + 1)}</td>
+                                <td className="font-extrabold whitespace-nowrap">
+                                  <div className="flex items-center gap-1.5">
+                                    <span>{row.vehicleRegNo}</span>
+                                    {row.expense ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-[#00ff88] text-[9.5px] font-extrabold">
+                                        সংরক্ষিত
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[9.5px] font-bold">
+                                        বাকি
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="whitespace-nowrap">{row.supervisor || '—'}</td>
+                                <td
+                                  className={`text-right font-mono tabular-nums font-bold ${
+                                    st.upNetResult < 0
+                                      ? 'text-rose-600 dark:text-[#ff3b5c]'
+                                      : 'text-emerald-700 dark:text-[#00ff88]'
+                                  }`}
+                                >
+                                  {st.upNetResult < 0 ? 'দেনা ' : 'জমা '}
+                                  {formatTaka(Math.abs(st.upNetResult))}
+                                </td>
+                                <td
+                                  className={`text-right font-mono tabular-nums font-bold ${
+                                    st.downNetResult < 0
+                                      ? 'text-rose-600 dark:text-[#ff3b5c]'
+                                      : 'text-emerald-700 dark:text-[#00ff88]'
+                                  }`}
+                                >
+                                  {st.downNetResult < 0 ? 'দেনা ' : 'জমা '}
+                                  {formatTaka(Math.abs(st.downNetResult))}
+                                </td>
+                                <td className="text-right font-mono tabular-nums">
+                                  {formatTaka(row.vehicleRentTotal)}
+                                </td>
+                                <td className="text-right font-mono tabular-nums font-bold text-[#1d4ed8] dark:text-[#38bdf8]">
+                                  {formatTaka(st.finalCreditTotal)}
+                                </td>
+                                <td className="text-right font-mono tabular-nums font-bold text-rose-600 dark:text-[#ff3b5c]">
+                                  {formatTaka(st.finalDebitTotal)}
+                                </td>
+                                <td
+                                  className={`text-right font-mono tabular-nums font-extrabold whitespace-nowrap ${
+                                    st.finalDirection === 'OFFICE_PAY'
+                                      ? 'text-rose-600 dark:text-[#ff3b5c]'
+                                      : st.finalDirection === 'SUPERVISOR_DEPOSIT'
+                                      ? 'text-emerald-700 dark:text-[#00ff88]'
+                                      : 'text-slate-600'
+                                  }`}
+                                >
+                                  {st.finalDirection === 'OFFICE_PAY'
+                                    ? `দেনা ${formatTaka(st.finalNetAmount)} (অফিস প্রদান)`
+                                    : st.finalDirection === 'SUPERVISOR_DEPOSIT'
+                                    ? `জমা ${formatTaka(st.finalNetAmount)} (সুপারভাইজার দিন)`
+                                    : 'সমান (৳ ০)'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

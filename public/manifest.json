@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Vehicles Management System",
-  "short_name": "VMS",
-  "description": "Vehicles Management System - Powered by Data&Code",
+  "name": "Transport Organization Management System",
+  "short_name": "Transport Org",
+  "description": "Transport Organization Management System - Powered by Data&Code",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#1d4ed8",
-  "theme_color": "#1d4ed8",
+  "background_color": "#f8fafc",
+  "theme_color": "#f8fafc",
   "categories": ["business", "travel", "productivity"],
   "icons": [
     {

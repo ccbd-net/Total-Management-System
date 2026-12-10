@@ -30,6 +30,7 @@ import {
   Copy,
   Check,
   Mail,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface CompanyAdminPageProps {
@@ -495,15 +496,33 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
             {isMasterAdmin && (
               <>
                 {onOpenSettings && (
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-                    title="ডেভেলপার ইমেইল ও পাসওয়ার্ড পরিবর্তন করুন"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>আমার ইমেইল ও পাসওয়ার্ড</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          sessionStorage.setItem('toms_focus_system_brand', '1');
+                        } catch {}
+                        onOpenSettings();
+                        setTimeout(() => window.dispatchEvent(new CustomEvent('toms-focus-system-brand')), 120);
+                      }}
+                      className="px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                      title="মূল সিস্টেম লোগো ও অ্যাপ আইকন পরিবর্তন করুন"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>মূল সিস্টেম লোগো</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/25 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                      title="ডেভেলপার ইমেইল ও পাসওয়ার্ড পরিবর্তন করুন"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>আমার ইমেইল ও পাসওয়ার্ড</span>
+                    </button>
+                  </>
                 )}
 
                 <button

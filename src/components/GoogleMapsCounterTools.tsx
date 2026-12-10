@@ -601,10 +601,13 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
   const [overrideOriginId, setOverrideOriginId] = useState<string>('');
   const [overrideDestId, setOverrideDestId] = useState<string>('');
   const [syncRouteDistance, setSyncRouteDistance] = useState<boolean>(true);
+  const [routeCounterChecklistIds, setRouteCounterChecklistIds] = useState<string[] | null>(null);
+  const [savingRouteCounters, setSavingRouteCounters] = useState<boolean>(false);
 
   useEffect(() => {
     setOverrideOriginId('');
     setOverrideDestId('');
+    setRouteCounterChecklistIds(null);
     if (directionRoutes.length > 0) {
       setSelectedRouteId((cur) =>
         directionRoutes.some((r) => r.id === cur) ? cur : directionRoutes[0].id
@@ -624,7 +627,15 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
     [counters]
   );
 
-  const routePlan = useMemo(() => {
+  // Counters offered in Start/End/Checklist pickers (prioritize same direction first, plus destination terminals)
+  const scopedPickableCounters = useMemo(() => {
+    const nonFixed = allActiveSorted.filter((c) => !c.isSystemFixed);
+    const sameDir = nonFixed.filter((c) => c.tripDirection === direction);
+    const otherDir = nonFixed.filter((c) => c.tripDirection !== direction);
+    return [...sameDir, ...otherDir];
+  }, [allActiveSorted, direction]);
+
+  const baseAutoPlan = useMemo(() => {
     if (!selectedRoute) {
       const dirCounters = allActiveSorted.filter(
         (c) => c.tripDirection === direction && !c.isSystemFixed
@@ -641,31 +652,67 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
         orderedCounters: dirCounters,
       };
     }
+    return buildRouteCounterPlan(selectedRoute, counters, routes);
+  }, [selectedRoute, counters, routes, allActiveSorted, direction]);
 
-    const basePlan = buildRouteCounterPlan(selectedRoute, counters, routes);
+  // Keep local checklist synchronized with resolved route counters whenever route changes
+  useEffect(() => {
+    if (!selectedRoute) {
+      setRouteCounterChecklistIds(null);
+      return;
+    }
+    setRouteCounterChecklistIds(baseAutoPlan.orderedCounters.map((c) => c.id));
+  }, [selectedRoute?.id, baseAutoPlan.orderedCounters]);
+
+  const routePlan = useMemo(() => {
+    if (!selectedRoute) {
+      return baseAutoPlan;
+    }
+
+    const activeIdsSet =
+      routeCounterChecklistIds !== null
+        ? new Set(routeCounterChecklistIds)
+        : new Set(baseAutoPlan.orderedCounters.map((c) => c.id));
+
+    const checkedCounters = allActiveSorted.filter(
+      (c) => !c.isSystemFixed && activeIdsSet.has(c.id)
+    );
+
     const customOrigin = overrideOriginId
-      ? allActiveSorted.find((c) => c.id === overrideOriginId) || basePlan.originCounter
-      : basePlan.originCounter;
-    const customDest = overrideDestId
-      ? allActiveSorted.find((c) => c.id === overrideDestId) || basePlan.destinationCounter
-      : basePlan.destinationCounter;
+      ? allActiveSorted.find((c) => c.id === overrideOriginId) || baseAutoPlan.originCounter
+      : baseAutoPlan.originCounter && activeIdsSet.has(baseAutoPlan.originCounter.id)
+      ? baseAutoPlan.originCounter
+      : checkedCounters.find((c) => c.tripDirection === selectedRoute.direction) ||
+        checkedCounters[0] ||
+        null;
 
-    // Rebuild sequence strictly starting at customOrigin and ending at customDest
+    const customDest = overrideDestId
+      ? allActiveSorted.find((c) => c.id === overrideDestId) || baseAutoPlan.destinationCounter
+      : baseAutoPlan.destinationCounter &&
+        baseAutoPlan.destinationCounter.id !== customOrigin?.id &&
+        activeIdsSet.has(baseAutoPlan.destinationCounter.id)
+      ? baseAutoPlan.destinationCounter
+      : checkedCounters.filter((c) => c.id !== customOrigin?.id).slice(-1)[0] || null;
+
+    // Order strictly: Origin -> checked intermediates (in base plan or serial order) -> Destination
     const seq: Counter[] = [];
     if (customOrigin) seq.push(customOrigin);
 
-    const originSerial = customOrigin ? getCounterSerialNumber(customOrigin) : null;
-    const destSerial =
-      customDest && customDest.tripDirection === selectedRoute.direction
-        ? getCounterSerialNumber(customDest)
-        : null;
+    const baseIndexById = new Map(
+      baseAutoPlan.orderedCounters.map((c, idx) => [c.id, idx])
+    );
+    const intermediates = checkedCounters
+      .filter((c) => c.id !== customOrigin?.id && c.id !== customDest?.id)
+      .sort((a, b) => {
+        const ia = baseIndexById.get(a.id);
+        const ib = baseIndexById.get(b.id);
+        if (ia !== undefined && ib !== undefined) return ia - ib;
+        if (ia !== undefined) return -1;
+        if (ib !== undefined) return 1;
+        return 0;
+      });
 
-    for (const c of basePlan.orderedCounters) {
-      if (customOrigin && c.id === customOrigin.id) continue;
-      if (customDest && c.id === customDest.id) continue;
-      const cs = getCounterSerialNumber(c);
-      if (originSerial !== null && cs !== null && cs < originSerial) continue;
-      if (destSerial !== null && cs !== null && cs > destSerial) continue;
+    for (const c of intermediates) {
       if (!seq.some((x) => x.id === c.id)) {
         seq.push(c);
       }
@@ -682,10 +729,9 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
     };
   }, [
     selectedRoute,
-    counters,
-    routes,
+    baseAutoPlan,
+    routeCounterChecklistIds,
     allActiveSorted,
-    direction,
     overrideOriginId,
     overrideDestId,
   ]);
@@ -783,6 +829,30 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
     });
   };
 
+  const handleSaveRouteCountersOnly = async () => {
+    if (!selectedRoute) return;
+    setSavingRouteCounters(true);
+    setSaveFeedback(null);
+    try {
+      const idsToSave = orderedCounters.map((c) => c.id);
+      const res = await api.saveRouteCounterAssignments(selectedRoute.id, idsToSave);
+      onSavedCounters(res.counters);
+      setSaveFeedback({
+        type: 'success',
+        text: `"${selectedRoute.name}" (${direction}) রুটে ${toBengaliDigits(
+          idsToSave.length
+        )}টি কাউন্টার স্থায়ীভাবে সেভ হয়েছে।`,
+      });
+    } catch (err: any) {
+      setSaveFeedback({
+        type: 'error',
+        text: err?.message || 'রুটের কাউন্টার সেভ করা যায়নি।',
+      });
+    } finally {
+      setSavingRouteCounters(false);
+    }
+  };
+
   const handleSaveEtas = async () => {
     setSavingEtas(true);
     setSaveFeedback(null);
@@ -820,6 +890,13 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
           text: 'সেভ করার জন্য কমপক্ষে একটি কাউন্টারে আনুমানিক সময় বা GPS দিন।',
         });
         return;
+      }
+
+      if (selectedRoute) {
+        await api.saveRouteCounterAssignments(
+          selectedRoute.id,
+          orderedCounters.map((c) => c.id)
+        );
       }
 
       const res = await api.saveCounterGeoEtas(updates);
@@ -922,7 +999,7 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
         </div>
 
         {/* Route Picker + 1st Master Booking Origin & Destination Counter Resolvers */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 bg-[#f8fafc] dark:bg-[#0d1c36] border border-[#b6c5d8] dark:border-[#2a4575] rounded-xl p-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 bg-[#f8fafc] dark:bg-[#0d1c36] border border-[#b6c5d8] dark:border-[#2a4575] rounded-xl p-2">
           <div>
             <label className="block text-[10.5px] font-extrabold text-slate-700 dark:text-slate-300 mb-1">
               রুট নির্বাচন (১ম মাস্টার → গন্তব্য)
@@ -934,7 +1011,7 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
                 setOverrideOriginId('');
                 setOverrideDestId('');
               }}
-              className="w-full h-9 px-2.5 rounded-lg border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#071124] text-xs font-bold text-slate-900 dark:text-white"
+              className="w-full h-8 px-2 rounded-lg border border-slate-300 dark:border-[#2a4575] bg-white dark:bg-[#071124] text-xs font-bold text-slate-900 dark:text-white"
             >
               {directionRoutes.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -953,17 +1030,21 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
             </label>
             <select
               value={routePlan.originCounter?.id || ''}
-              onChange={(e) => setOverrideOriginId(e.target.value)}
-              className="w-full h-9 px-2.5 rounded-lg border border-emerald-300 dark:border-emerald-700/60 bg-white dark:bg-[#071124] text-xs font-bold text-slate-900 dark:text-white"
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setOverrideOriginId(nextId);
+                if (nextId && routeCounterChecklistIds && !routeCounterChecklistIds.includes(nextId)) {
+                  setRouteCounterChecklistIds([...routeCounterChecklistIds, nextId]);
+                }
+              }}
+              className="w-full h-8 px-2 rounded-lg border border-emerald-300 dark:border-emerald-700/60 bg-white dark:bg-[#071124] text-xs font-bold text-slate-900 dark:text-white"
             >
-              {allActiveSorted
-                .filter((c) => !c.isSystemFixed)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {formatCounterSerial(c, false)}. {c.name} ({c.code})
-                    {c.counterType === 'master_booking' ? ' · মাষ্টার' : ''}
-                  </option>
-                ))}
+              {scopedPickableCounters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {formatCounterSerial(c, false)}. {c.name} ({c.code}) [{c.tripDirection}]
+                  {c.counterType === 'master_booking' ? ' · মাষ্টার' : ''}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -973,12 +1054,18 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
             </label>
             <select
               value={routePlan.destinationCounter?.id || ''}
-              onChange={(e) => setOverrideDestId(e.target.value)}
-              className="w-full h-9 px-2.5 rounded-lg border border-rose-300 dark:border-rose-700/60 bg-white dark:bg-[#071124] text-xs font-bold text-slate-900 dark:text-white"
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setOverrideDestId(nextId);
+                if (nextId && routeCounterChecklistIds && !routeCounterChecklistIds.includes(nextId)) {
+                  setRouteCounterChecklistIds([...routeCounterChecklistIds, nextId]);
+                }
+              }}
+              className="w-full h-8 px-2 rounded-lg border border-rose-300 dark:border-rose-700/60 bg-white dark:bg-[#071124] text-xs font-bold text-slate-900 dark:text-white"
             >
               <option value="">-- গন্তব্য কাউন্টার নির্বাচন --</option>
-              {allActiveSorted
-                .filter((c) => !c.isSystemFixed && c.id !== routePlan.originCounter?.id)
+              {scopedPickableCounters
+                .filter((c) => c.id !== routePlan.originCounter?.id)
                 .map((c) => (
                   <option key={c.id} value={c.id}>
                     {formatCounterSerial(c, false)}. {c.name} ({c.code}) [{c.tripDirection}]
@@ -987,6 +1074,67 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
             </select>
           </div>
         </div>
+
+        {/* Strict Route-Only Booking Counters Checklist (UP & DOWN) */}
+        {selectedRoute && (
+          <div className="bg-[#f8fafc] dark:bg-[#0d1c36] border border-[#b6c5d8] dark:border-[#2a4575] rounded-xl p-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                এই রুটের বুকিং কাউন্টার সমূহ ({toBengaliDigits(orderedCounters.length)}টি নির্বাচিত · শুধু এগুলোর Lat/Lng থেকে কিমি ও সময় গণনা হবে)
+              </div>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={handleSaveRouteCountersOnly}
+                  disabled={savingRouteCounters}
+                  className="px-2.5 py-1 rounded-lg vms-bevel-btn text-[11px] font-extrabold text-[#1d4ed8] dark:text-[#5ceeff] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  {savingRouteCounters ? 'সেভ হচ্ছে...' : 'রুট কাউন্টার সেভ করুন'}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {scopedPickableCounters.map((c) => {
+                const isChecked = orderedCounters.some((x) => x.id === c.id);
+                const pinned = isCounterGeoPinned(c);
+                return (
+                  <label
+                    key={c.id}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                      isChecked
+                        ? 'bg-[#eff6ff] dark:bg-[#15284c] border-[#1d4ed8] dark:border-[#5ceeff] text-[#1e3a8a] dark:text-white'
+                        : 'bg-white dark:bg-[#071124] border-slate-200 dark:border-[#2a4575] text-slate-600 dark:text-slate-300 opacity-75'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      disabled={!canManage}
+                      onChange={() => {
+                        setRouteCounterChecklistIds((prev) => {
+                          const base = prev ?? baseAutoPlan.orderedCounters.map((x) => x.id);
+                          return base.includes(c.id)
+                            ? base.filter((id) => id !== c.id)
+                            : [...base, c.id];
+                        });
+                      }}
+                      className="accent-[#1d4ed8]"
+                    />
+                    <span className="font-mono text-[10px]">{formatCounterSerial(c, false)}.</span>
+                    <span>{c.name}</span>
+                    <span className="text-[9.5px] font-mono opacity-75">[{c.tripDirection}]</span>
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        pinned ? 'bg-emerald-500' : 'bg-amber-400'
+                      }`}
+                      title={pinned ? 'GPS সেট আছে' : 'GPS সেট নেই'}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Helpful Missing-GPS Alert for Origin / Destination */}
         {selectedRoute && (!routePlan.originCounter || !routePlan.destinationCounter || !originHasGps || !destHasGps) && (

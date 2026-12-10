@@ -68,7 +68,7 @@ async function startServer() {
       const raw = fs.readFileSync(swPath, 'utf-8');
       const injected = raw
         .replace(/__BRAND_ASSET_VERSION__/g, String(version))
-        .replace(/__CACHE_NAME__/g, `vms-pwa-v5-${version}`);
+        .replace(/__CACHE_NAME__/g, `toms-pwa-v6-${version}`);
       res.send(injected);
     } catch {
       res.sendFile(swPath);
@@ -97,7 +97,7 @@ async function startServer() {
         const portalSlug = matchedCompany.slug || matchedCompany.id;
         baseManifest.name = matchedCompany.name;
         baseManifest.short_name = matchedCompany.name.slice(0, 20);
-        baseManifest.description = `${matchedCompany.name} — Vehicles Management System`;
+        baseManifest.description = `${matchedCompany.name} — Transport Organization Management System`;
         baseManifest.id = `/?company=${encodeURIComponent(portalSlug)}`;
         baseManifest.start_url = `/?company=${encodeURIComponent(portalSlug)}`;
 

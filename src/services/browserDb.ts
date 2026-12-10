@@ -751,7 +751,7 @@ export const browserDb = {
       if (vault.companies.length === 0 && vault.settings) {
         vault.settings = {
           ...vault.settings,
-          companyName: 'Vehicles Management System',
+          companyName: 'Transport Organization Management System',
           hotline: '01711-000000',
         };
       }

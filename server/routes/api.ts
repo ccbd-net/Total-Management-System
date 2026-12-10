@@ -1230,6 +1230,7 @@ apiRouter.post(
       passengerFare,
       commissionPercent,
       serialNumber,
+      routeIds,
       lat,
       lng,
     } = req.body;
@@ -1258,6 +1259,16 @@ apiRouter.post(
       commissionPercent !== undefined && commissionPercent !== '' && commissionPercent !== null && !isNaN(Number(commissionPercent))
         ? Math.min(100, Math.max(0, Number(commissionPercent)))
         : 0;
+    const validCompanyRouteIds = new Set(db.getRoutes(companyId).map((r) => r.id));
+    const parsedRouteIds = Array.isArray(routeIds)
+      ? Array.from(
+          new Set(
+            routeIds
+              .map((rid: unknown) => String(rid || '').trim())
+              .filter((rid: string) => Boolean(rid) && validCompanyRouteIds.has(rid))
+          )
+        )
+      : undefined;
 
     // Check unique code within company
     const existingCode = db.getCounters(companyId).find((c) => c.code.toUpperCase() === cleanCode);
@@ -1291,6 +1302,7 @@ apiRouter.post(
       passengerFare: parsedPassengerFare,
       commissionPercent: parsedCommissionPercent,
       ...(parsedSerial !== undefined ? { serialNumber: parsedSerial } : {}),
+      ...(parsedRouteIds && parsedRouteIds.length > 0 ? { routeIds: parsedRouteIds } : {}),
       ...(typeof parsedLat === 'number' && typeof parsedLng === 'number'
         ? { lat: parsedLat, lng: parsedLng }
         : {}),
@@ -1368,6 +1380,7 @@ apiRouter.put(
       passengerFare,
       commissionPercent,
       serialNumber,
+      routeIds,
       lat,
       lng,
       clearCoords,
@@ -1468,6 +1481,25 @@ apiRouter.put(
         delete counter.serialNumber;
       } else if (!isNaN(Number(serialNumber))) {
         counter.serialNumber = Math.max(0, Math.floor(Number(serialNumber)));
+      }
+    }
+    if (routeIds !== undefined) {
+      if (Array.isArray(routeIds)) {
+        const validCompanyRouteIds = new Set(db.getRoutes(companyId).map((r) => r.id));
+        const cleanRouteIds = Array.from(
+          new Set(
+            routeIds
+              .map((rid: unknown) => String(rid || '').trim())
+              .filter((rid: string) => Boolean(rid) && validCompanyRouteIds.has(rid))
+          )
+        );
+        if (cleanRouteIds.length > 0) {
+          counter.routeIds = cleanRouteIds;
+        } else {
+          delete counter.routeIds;
+        }
+      } else {
+        delete counter.routeIds;
       }
     }
     if (status && !counter.isSystemFixed) counter.status = status;
@@ -2107,6 +2139,62 @@ apiRouter.put(
     } catch (err: any) {
       res.status(400).json({ error: err.message });
     }
+  }
+);
+
+// Batch Assign Specific Counters to a Route (UP or DOWN) — prevents mixing counters across routes
+apiRouter.put(
+  '/routes/:id/counters',
+  authMiddleware,
+  requireCompanyScope,
+  (req: AuthenticatedRequest, res) => {
+    if (!canManageSchedules(req.user)) {
+      return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক রুটের কাউন্টার নির্ধারণ করতে পারবেন।' });
+    }
+    const companyId = getRequestCompanyId(req)!;
+    const route = db.getRoutes(companyId).find((r) => r.id === req.params.id);
+    if (!route) {
+      return res.status(404).json({ error: 'রুট পাওয়া যায়নি।' });
+    }
+    const requestedIds = Array.isArray(req.body?.counterIds)
+      ? new Set(req.body.counterIds.map((id: unknown) => String(id || '').trim()).filter(Boolean))
+      : new Set<string>();
+
+    const companyCounters = db.getCounters(companyId);
+    for (const c of companyCounters) {
+      const currentSet = new Set(Array.isArray(c.routeIds) ? c.routeIds : []);
+      if (requestedIds.has(c.id) && !c.isSystemFixed) {
+        currentSet.add(route.id);
+      } else {
+        currentSet.delete(route.id);
+      }
+      if (currentSet.size > 0) {
+        c.routeIds = Array.from(currentSet);
+      } else {
+        delete c.routeIds;
+      }
+    }
+
+    db.save();
+    db.logAudit({
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE_ROUTE',
+      entityType: 'ROUTE',
+      entityId: route.id,
+      details: `রুট "${route.name}" (${route.direction}) এর জন্য ${requestedIds.size}টি নির্দিষ্ট কাউন্টার সংরক্ষণ করা হয়েছে।`,
+    });
+    broadcastCompanyEvent(companyId, {
+      type: 'time:schedule:updated',
+      companyId,
+      action: 'updated',
+    });
+
+    res.json({
+      success: true,
+      counters: sortCountersBySerial(db.getCounters(companyId)),
+    });
   }
 );
 
@@ -5872,7 +5960,7 @@ apiRouter.post(
         actionType: 'BRAND_ICON_UPLOAD',
         entityType: 'SYSTEM',
         entityId: 'brand-assets',
-        details: `মূল সিস্টেম অ্যাপ আইকন, ফেবিকন ও DATA CODE লোগো আপডেট করা হয়েছে (ভার্সন: ${nextVersion})।`,
+        details: `মূল সিস্টেম অ্যাপ আইকন, ফেবিকন ও লোগো আপডেট করা হয়েছে (ভার্সন: ${nextVersion})।`,
       });
 
       res.json({
@@ -5906,7 +5994,7 @@ apiRouter.post(
         actionType: 'BRAND_ICON_RESET',
         entityType: 'SYSTEM',
         entityId: 'brand-assets',
-        details: `মূল সিস্টেম আইকন ও লোগো ডিফল্ট DATA CODE ডিজাইনে রিস্টোর করা হয়েছে (ভার্সন: ${nextVersion})।`,
+        details: `মূল সিস্টেম আইকন ও লোগো ডিফল্ট ডিজাইনে রিস্টোর করা হয়েছে (ভার্সন: ${nextVersion})।`,
       });
 
       res.json({

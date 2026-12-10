@@ -625,21 +625,21 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
           </div>
         </div>
 
-        {/* 3 Clean Factory & Database Sub-Tabs */}
-        <div className="px-3.5 py-2.5 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center gap-2">
+        {/* 3 Clean Factory & Database Sub-Tabs (Single-line scrollable) */}
+        <div className="px-2.5 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex items-center gap-1.5 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('category_factory')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 border cursor-pointer transition-all ${
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'category_factory'
                 ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
                 : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>১. ট্রিপ খরচ খাত ফ্যাক্টরী (আপ/ডাউন ও লক)</span>
+            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>১. ট্রিপ খরচ খাত ফ্যাক্টরী</span>
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+              className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                 activeTab === 'category_factory'
                   ? 'bg-white/20 text-white'
                   : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
@@ -652,16 +652,16 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
           <button
             type="button"
             onClick={() => setActiveTab('office_factory')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 border cursor-pointer transition-all ${
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'office_factory'
                 ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
                 : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
             }`}
           >
-            <Lock className="w-3.5 h-3.5" />
-            <span>২. ৩য় অংশ অফিস খাত ও লক ফ্যাক্টরী</span>
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>২. ৩য় অংশ অফিস খাত ও লক</span>
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+              className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                 activeTab === 'office_factory'
                   ? 'bg-white/20 text-white'
                   : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
@@ -674,16 +674,16 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
           <button
             type="button"
             onClick={() => setActiveTab('expense_database')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 border cursor-pointer transition-all ${
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
               activeTab === 'expense_database'
                 ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
                 : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
             }`}
           >
-            <Database className="w-3.5 h-3.5" />
-            <span>৩. খরচের ডাটাবেজ (সকল রেকর্ড)</span>
+            <Database className="w-3.5 h-3.5 shrink-0" />
+            <span>৩. খরচের ডাটাবেজ</span>
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+              className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                 activeTab === 'expense_database'
                   ? 'bg-white/20 text-white'
                   : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
@@ -717,29 +717,29 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
           onSubmit={handleSaveCategories}
           className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden"
         >
-          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-b border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border-b border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
                 ট্রিপ খরচের খাত, নির্ধারিত এমাউন্ট ও এডমিন লক ফ্যাক্টরী
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                এখানে খাত ও এমাউন্ট লক করে রাখলে ওয়েবিলে এক-বারেই সব ট্রিপের হিসাব চলে আসবে (ডাবল এন্ট্রি লাগবে না)
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                এখানে খাত ও এমাউন্ট লক করে রাখলে ওয়েবিলে এক-বারেই সব ট্রিপের হিসাব চলে আসবে
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
-              <span className="px-2.5 py-1 rounded-lg bg-[#eff6ff] dark:bg-[#0f1d36] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-lg bg-[#eff6ff] dark:bg-[#0f1d36] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8] whitespace-nowrap">
                 আপ ফিক্সড: {formatTaka(factoryUpLockedSum)}
               </span>
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-[#00ff88]">
+              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-[#00ff88] whitespace-nowrap">
                 ডাউন ফিক্সড: {formatTaka(factoryDownLockedSum)}
               </span>
-              <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+              <span className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 whitespace-nowrap">
                 লকড খাত: {toBengaliDigits(factoryLockedCount)} টি
               </span>
             </div>
           </div>
 
-          <div className="p-4 space-y-4">
+          <div className="p-2.5 sm:p-3 space-y-2.5">
             {/* Quick Add Category Row */}
             {canEdit && (
               <div className="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] space-y-2">
@@ -1066,30 +1066,30 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
           onSubmit={handleSavePresets}
           className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden"
         >
-          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-b border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border-b border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white">
                 ৩য় অংশ: অফিস, ব্যাংক ও কাউন্টার খাত প্রিসেট ফ্যাক্টরী
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
                 {canManageLocks
-                  ? 'এখানে সেট করা স্থায়ী খাত, এমাউন্ট ও তালা ওয়েবিলের ৩য় অংশে (অফিস ও অতিরিক্ত খাতের হিসাব) স্বয়ংক্রিয়ভাবে লোড হবে'
-                  : 'আপনি প্রিসেট তালিকা দেখতে পারছেন। পরিবর্তন ও লক নিয়ন্ত্রণ কেবল মাস্টার এডমিন (ম্যানেজার-০১) করতে পারবেন।'}
+                  ? 'এখানে সেট করা স্থায়ী খাত, এমাউন্ট ও তালা ওয়েবিলের ৩য় অংশে স্বয়ংক্রিয়ভাবে লোড হবে'
+                  : 'আপনি প্রিসেট তালিকা দেখতে পারছেন। পরিবর্তন কেবল মাস্টার এডমিন (ম্যানেজার-০১) করতে পারবেন।'}
               </p>
             </div>
           </div>
 
-          <div className="p-4 space-y-4">
+          <div className="p-2.5 sm:p-3 space-y-2.5">
             {canManageLocks && (
-              <div className="p-3 rounded-xl bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] space-y-2">
+              <div className="p-2 rounded-xl bg-[#f8fafc] dark:bg-[#0b162c] border border-slate-200 dark:border-[#1e3358] space-y-1.5">
                 <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                   নতুন স্থায়ী ৩য় অংশের খাত যোগ করুন
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
                   <select
                     value={newPresetSide}
                     onChange={(e) => setNewPresetSide(e.target.value as WaybillSide)}
-                    className="sm:col-span-3 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold outline-none"
+                    className="sm:col-span-3 px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold outline-none"
                   >
                     <option value="debit">ডান পাশ (খরচ ও দেনা)</option>
                     <option value="credit">বাম পাশ (অতিরিক্ত জমা)</option>
@@ -1105,7 +1105,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                       }
                     }}
                     placeholder="খাতের নাম (যেমন: ব্যাংক জমা, গুলিস্থান, কদমতলী)"
-                    className="sm:col-span-4 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+                    className="sm:col-span-4 px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                   />
                   <input
                     type="text"
@@ -1113,146 +1113,165 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                     value={newPresetAmount}
                     onChange={(e) => setNewPresetAmount(e.target.value)}
                     placeholder="ফিক্সড টাকা (৳)"
-                    className="sm:col-span-2 px-2.5 py-2 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-xl text-xs font-bold text-right font-mono tabular-nums outline-none"
+                    className="sm:col-span-2 px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setNewPresetLocked((p) => !p)}
-                    className={`sm:col-span-1 min-h-[36px] px-2 py-2 rounded-xl border text-xs font-bold inline-flex items-center justify-center cursor-pointer ${
+                    className={`sm:col-span-1 min-h-[32px] px-2 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center cursor-pointer ${
                       newPresetLocked
                         ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
                         : 'bg-white dark:bg-[#0f1d36] border-slate-300 dark:border-[#1e3358] text-slate-400'
                     }`}
                     title={newPresetLocked ? 'ডিফল্ট লকড' : 'খোলা'}
                   >
-                    {newPresetLocked ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                    {newPresetLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                   </button>
                   <button
                     type="button"
                     onClick={handleAddPreset}
-                    className="sm:col-span-2 min-h-[36px] px-3 py-2 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer"
+                    className="sm:col-span-2 min-h-[32px] px-2.5 py-1.5 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-3.5 h-3.5" />
                     <span>যোগ করুন</span>
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="space-y-2">
-              {presets.map((item, idx) => (
-                <div
-                  key={item.id}
-                  className={`flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl border ${
-                    item.enabled
-                      ? 'bg-[#f8fafc] dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358]'
-                      : 'bg-slate-100/80 dark:bg-[#091224] border-slate-200/70 opacity-70'
-                  }`}
-                >
-                  <span className="w-6 text-center text-[11px] font-black text-slate-500 tabular-nums">
-                    {toBengaliDigits(idx + 1)}.
-                  </span>
-                  <select
-                    value={item.side}
-                    disabled={!canManageLocks}
-                    onChange={(e) =>
-                      handleUpdatePreset(item.id, { side: e.target.value as WaybillSide })
-                    }
-                    className="px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold disabled:opacity-70"
-                  >
-                    <option value="debit">ডান (খরচ)</option>
-                    <option value="credit">বাম (জমা)</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={item.title}
-                    disabled={!canManageLocks}
-                    onChange={(e) => handleUpdatePreset(item.id, { title: e.target.value })}
-                    className="flex-1 min-w-[150px] px-2.5 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold disabled:opacity-75"
-                  />
-                  <div className="flex items-center gap-1 w-28 shrink-0">
-                    <span className="text-[11px] font-bold text-slate-500">৳</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={item.defaultAmount ? String(item.defaultAmount) : ''}
-                      disabled={!canManageLocks}
-                      onChange={(e) =>
-                        handleUpdatePreset(item.id, {
-                          defaultAmount: parseMoneyInput(e.target.value),
-                        })
-                      }
-                      placeholder="০"
-                      className="w-full px-2 py-1.5 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-lg text-xs font-bold text-right font-mono tabular-nums disabled:opacity-75"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0 ml-auto">
-                    <button
-                      type="button"
-                      disabled={!canManageLocks}
-                      onClick={() => handleUpdatePreset(item.id, { isLocked: !item.isLocked })}
-                      className={`px-2 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 ${
-                        item.isLocked
-                          ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
-                          : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
-                      }`}
+            {/* Strict Single-Line Preset Table (zero multi-line wrapping on mobile) */}
+            <div className="overflow-x-auto border border-slate-200 dark:border-[#1e3358] rounded-xl">
+              <table className="w-full text-xs text-left border-collapse min-w-[660px]">
+                <thead>
+                  <tr>
+                    <th className="w-9 text-center">ক্রম</th>
+                    <th className="w-28">পাশ</th>
+                    <th className="min-w-[140px]">খাতের নাম</th>
+                    <th className="w-28 text-right">ফিক্সড (৳)</th>
+                    <th className="w-20 text-center">তালা</th>
+                    <th className="w-20 text-center">স্ট্যাটাস</th>
+                    {canManageLocks && <th className="w-24 text-right">একশন</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {presets.map((item, idx) => (
+                    <tr
+                      key={item.id}
+                      className={item.enabled ? '' : 'opacity-65'}
                     >
-                      {item.isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                      <span>{item.isLocked ? 'লকড' : 'খোলা'}</span>
-                    </button>
-
-                    <label className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={item.enabled}
-                        disabled={!canManageLocks}
-                        onChange={() => handleUpdatePreset(item.id, { enabled: !item.enabled })}
-                        className="accent-[#1d4ed8]"
-                      />
-                      <span>{item.enabled ? 'চালু' : 'বন্ধ'}</span>
-                    </label>
-
-                    {canManageLocks && (
-                      <>
+                      <td className="text-center font-mono font-black text-slate-500 whitespace-nowrap">
+                        {toBengaliDigits(idx + 1)}.
+                      </td>
+                      <td className="whitespace-nowrap">
+                        <select
+                          value={item.side}
+                          disabled={!canManageLocks}
+                          onChange={(e) =>
+                            handleUpdatePreset(item.id, { side: e.target.value as WaybillSide })
+                          }
+                          className="w-full px-1.5 py-1 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-md text-[11px] font-bold disabled:opacity-70"
+                        >
+                          <option value="debit">ডান (খরচ)</option>
+                          <option value="credit">বাম (জমা)</option>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          value={item.title}
+                          disabled={!canManageLocks}
+                          onChange={(e) => handleUpdatePreset(item.id, { title: e.target.value })}
+                          className="w-full min-w-[130px] px-2 py-1 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-md text-xs font-bold disabled:opacity-75"
+                        />
+                      </td>
+                      <td className="whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
+                          <span className="text-[11px] font-bold text-slate-500">৳</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={item.defaultAmount ? String(item.defaultAmount) : ''}
+                            disabled={!canManageLocks}
+                            onChange={(e) =>
+                              handleUpdatePreset(item.id, {
+                                defaultAmount: parseMoneyInput(e.target.value),
+                              })
+                            }
+                            placeholder="০"
+                            className="w-20 px-1.5 py-1 bg-white dark:bg-[#0f1d36] border border-slate-300 dark:border-[#1e3358] rounded-md text-xs font-bold text-right font-mono tabular-nums disabled:opacity-75"
+                          />
+                        </div>
+                      </td>
+                      <td className="text-center whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleMovePreset(idx, -1)}
-                          disabled={idx === 0}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] disabled:opacity-35 cursor-pointer"
+                          disabled={!canManageLocks}
+                          onClick={() => handleUpdatePreset(item.id, { isLocked: !item.isLocked })}
+                          className={`px-2 py-1 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                            item.isLocked
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
+                              : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500'
+                          }`}
                         >
-                          <ArrowUp className="w-3.5 h-3.5" />
+                          {item.isLocked ? <Lock className="w-3 h-3 shrink-0" /> : <Unlock className="w-3 h-3 shrink-0" />}
+                          <span>{item.isLocked ? 'লকড' : 'খোলা'}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMovePreset(idx, 1)}
-                          disabled={idx === presets.length - 1}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] disabled:opacity-35 cursor-pointer"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePreset(item.id)}
-                          className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
+                      </td>
+                      <td className="text-center whitespace-nowrap">
+                        <label className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-[#0f1d36] border border-slate-200 dark:border-[#1e3358] text-[11px] font-bold cursor-pointer whitespace-nowrap">
+                          <input
+                            type="checkbox"
+                            checked={item.enabled}
+                            disabled={!canManageLocks}
+                            onChange={() => handleUpdatePreset(item.id, { enabled: !item.enabled })}
+                            className="accent-[#1d4ed8]"
+                          />
+                          <span>{item.enabled ? 'চালু' : 'বন্ধ'}</span>
+                        </label>
+                      </td>
+                      {canManageLocks && (
+                        <td className="text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleMovePreset(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-1 rounded-md border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMovePreset(idx, 1)}
+                              disabled={idx === presets.length - 1}
+                              className="p-1 rounded-md border border-slate-200 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePreset(item.id)}
+                              className="p-1 rounded-md border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div className="px-4 py-3 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {canManageLocks && (
                 <button
                   type="button"
                   onClick={() => setPresets(DEFAULT_WAYBILL_OFFICE_PRESETS.map((p) => ({ ...p })))}
-                  className="px-3 py-2 rounded-xl border border-slate-300 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-[#1e3358] bg-white dark:bg-[#0f1d36] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>ডিফল্ট প্রিসেট রিসেট</span>
@@ -1269,9 +1288,9 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
               <button
                 type="submit"
                 disabled={savingPresets}
-                className="min-h-[38px] px-5 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold rounded-xl inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="min-h-[34px] px-4 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-xs font-extrabold rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
-                <Save className="w-4 h-4" />
+                <Save className="w-3.5 h-3.5" />
                 <span>{savingPresets ? 'সংরক্ষণ হচ্ছে...' : 'অফিস প্রিসেট ও লক সংরক্ষণ'}</span>
               </button>
             )}

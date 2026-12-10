@@ -563,7 +563,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const companyLogo = user?.company?.logoUrl;
-  const displayName = user?.company?.name || 'Vehicles Management System';
+  const displayName = user?.company?.name || 'Transport Organization Management System';
   const companyCodeDisplay = user?.company?.companyCode || user?.company?.slug || 'DATA-CODE PRO';
   const expiryDisplay = user?.company?.subscriptionExpiry
     ? `মেয়াদ: ${formatBengaliDate(user.company.subscriptionExpiry)}`

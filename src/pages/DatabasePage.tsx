@@ -34,6 +34,7 @@ import {
   findMatchingTripExpense,
 } from '../utils/tripCompleteness.ts';
 import { sortVehiclesAscending } from '../utils/sortUtils.ts';
+import { extractRouteNumber } from '../utils/routeSort.ts';
 import {
   Database,
   Calendar,
@@ -56,6 +57,8 @@ import {
   Receipt,
   Eye,
   X,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 
 export interface DatabaseRow {
@@ -316,6 +319,7 @@ export const DatabasePage: React.FC = () => {
   >('ALL');
   const [showWhatsAppModal, setShowWhatsAppModal] = useState<boolean>(false);
   const [selectedTripTarget, setSelectedTripTarget] = useState<CompleteTripModalTarget | null>(null);
+  const [expandedDbRoutes, setExpandedDbRoutes] = useState<Record<string, boolean>>({});
 
   // AI Insights State
   const [aiReport, setAiReport] = useState<string>('');
@@ -1003,6 +1007,25 @@ export const DatabasePage: React.FC = () => {
     );
   });
 
+  const dbRouteGroups = useMemo(() => {
+    const groups = new Map<string, DatabaseRow[]>();
+    for (const row of filteredRows) {
+      const routeLabel = row.routeMerged?.trim() || 'অনির্ধারিত রুট';
+      if (!groups.has(routeLabel)) groups.set(routeLabel, []);
+      groups.get(routeLabel)!.push(row);
+    }
+    return Array.from(groups.entries())
+      .map(([routeLabel, items]) => ({
+        routeLabel,
+        routeNumber: extractRouteNumber(routeLabel),
+        items,
+      }))
+      .sort((a, b) => {
+        if (a.routeNumber !== b.routeNumber) return a.routeNumber - b.routeNumber;
+        return a.routeLabel.localeCompare(b.routeLabel, 'bn');
+      });
+  }, [filteredRows]);
+
   // KPI Calculations
   const stats = useMemo(() => {
     const fullTrips = tableRows.filter((r) => r.isFullTrip).length;
@@ -1393,8 +1416,8 @@ export const DatabasePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-3 print:hidden">
+    <div className="space-y-2">
+      <div className="space-y-2 print:hidden">
       {/* Compact Header Card */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col md:flex-row md:items-center justify-between gap-2">
@@ -1415,11 +1438,11 @@ export const DatabasePage: React.FC = () => {
           </div>
 
           {/* Global Action Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 shrink-0">
             <button
               type="button"
               onClick={fetchData}
-              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] text-white border border-[#3b82f6]/40 rounded-lg transition-colors cursor-pointer"
+              className="p-1.5 bg-[#1e40af] hover:bg-[#1d4ed8] text-white border border-[#3b82f6]/40 rounded-lg transition-colors cursor-pointer shrink-0"
               title="রিফ্রেশ"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1429,18 +1452,18 @@ export const DatabasePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowWhatsAppModal(true)}
-                className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                 title="শেয়ারহোল্ডারদের মোবাইল নম্বরে হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
-                <span>WA শেয়ারহোল্ডার</span>
+                <span>WA শেয়ার</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handleExportCSV}
-              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
               title="এক্সেল ডাউনলোড"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -1450,17 +1473,17 @@ export const DatabasePage: React.FC = () => {
             <select
               value={printPaperSize}
               onChange={(e) => setPrintPaperSize(e.target.value as 'legal-landscape' | 'A4-landscape')}
-              className="px-2 py-1 bg-[#f8fafc] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-white border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold outline-none cursor-pointer"
+              className="px-2 py-1 bg-[#f8fafc] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-white border border-slate-300 dark:border-[#1e3358] rounded-lg text-[11px] font-bold outline-none cursor-pointer whitespace-nowrap shrink-0"
               title="প্রিন্ট ও পিডিএফ পেইজ সাইজ"
             >
-              <option value="legal-landscape">Legal ল্যান্ডস্কেপ (ন্যারো)</option>
+              <option value="legal-landscape">Legal ল্যান্ডস্কেপ</option>
               <option value="A4-landscape">A4 ল্যান্ডস্কেপ</option>
             </select>
 
             <button
               type="button"
               onClick={handleDownloadPDF}
-              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-rose-500"
+              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer border border-rose-500 whitespace-nowrap shrink-0"
               title="শুধু ডাটা টেবিল পিডিএফ ডাউনলোড করুন"
             >
               <Download className="w-3.5 h-3.5" />
@@ -1470,7 +1493,7 @@ export const DatabasePage: React.FC = () => {
             <button
               type="button"
               onClick={handlePrint}
-              className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white border border-[#1e40af] rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               title="শুধু ডাটা টেবিল প্রিন্ট / সেভ PDF"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -1481,7 +1504,7 @@ export const DatabasePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGenerateAi}
-                className="px-2.5 py-1 bg-violet-600 hover:bg-violet-700 text-white border border-violet-500 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                className="px-2.5 py-1 bg-violet-600 hover:bg-violet-700 text-white border border-violet-500 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
                 title="এআই বিশ্লেষণ"
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -1615,140 +1638,166 @@ export const DatabasePage: React.FC = () => {
       </div>
 
       {/* Compact Filter Bar */}
-      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Date Picker */}
-          <div className="flex items-center gap-1.5 bg-[#f8fafc] px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold">
-            <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
-            <DateInput
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+      <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Date Picker */}
+            <div className="flex items-center gap-1 bg-[#f8fafc] px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold">
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <DateInput
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+              />
+            </div>
+
+            {/* Vehicle Dropdown */}
+            <div className="flex items-center gap-1 bg-[#f8fafc] px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold">
+              <Bus className="w-3.5 h-3.5 text-[#1d4ed8]" />
+              <select
+                value={vehicleFilter}
+                onChange={(e) => setVehicleFilter(e.target.value)}
+                className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
+              >
+                <option value="ALL">সকল গাড়ি</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.regNo}>
+                    {v.regNo}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-[170px] max-w-xs">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="গাড়ি, রুট, সুপারভাইজার বা ড্রাইভার..."
+              className="w-full pl-8 pr-2.5 py-1 bg-[#f8fafc] border border-slate-200 rounded-lg text-[11px] text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8] font-medium"
             />
-          </div>
-
-          {/* Vehicle Dropdown */}
-          <div className="flex items-center gap-1.5 bg-[#f8fafc] px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold">
-            <Bus className="w-3.5 h-3.5 text-[#1d4ed8]" />
-            <select
-              value={vehicleFilter}
-              onChange={(e) => setVehicleFilter(e.target.value)}
-              className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
-            >
-              <option value="ALL">সকল গাড়ি</option>
-              {vehicles.map((v) => (
-                <option key={v.id} value={v.regNo}>
-                  {v.regNo}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Trip Type Filter */}
-          <div className="flex flex-wrap vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5">
-            <button
-              type="button"
-              onClick={() => setTripTypeFilter('ALL')}
-              className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
-                tripTypeFilter === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              সব ({toBengaliDigits(tableRows.length)})
-            </button>
-            {!isDriver && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setTripTypeFilter('COMPLETE_100')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
-                    tripTypeFilter === 'COMPLETE_100' ? 'vms-tab-selected' : 'vms-tab-idle'
-                  }`}
-                >
-                  ১০০% পূর্ণাঙ্গ ({toBengaliDigits(stats.complete100Count)})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTripTypeFilter('EXPENSE_PENDING')}
-                  className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
-                    tripTypeFilter === 'EXPENSE_PENDING' ? 'vms-tab-selected' : 'vms-tab-idle'
-                  }`}
-                >
-                  খরচ বাকি ({toBengaliDigits(stats.expensePendingCount)})
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setTripTypeFilter('FULL_TRIPS')}
-              className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
-                tripTypeFilter === 'FULL_TRIPS' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              রাউন্ড ({toBengaliDigits(stats.fullTrips)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTripTypeFilter('NIGHT_HOLD')}
-              className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
-                tripTypeFilter === 'NIGHT_HOLD' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              নাইট হোল্ড ({toBengaliDigits(stats.nightHoldTrips)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTripTypeFilter('PENDING')}
-              className={`px-2 py-1 rounded-md transition-all cursor-pointer ${
-                tripTypeFilter === 'PENDING' ? 'vms-tab-selected' : 'vms-tab-idle'
-              }`}
-            >
-              ফিরতি বাকি ({toBengaliDigits(stats.pendingTrips)})
-            </button>
           </div>
         </div>
 
-        {/* Search Input */}
-        <div className="relative flex-1 min-w-[180px] max-w-xs">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="গাড়ি, রুট, সুপারভাইজার বা ড্রাইভার..."
-            className="w-full pl-8 pr-2.5 py-1 bg-[#f8fafc] border border-slate-200 rounded-lg text-[11px] text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8] font-medium"
-          />
+        {/* Trip Type Filter */}
+        <div className="flex items-center vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-1 overflow-x-auto flex-nowrap">
+          <button
+            type="button"
+            onClick={() => setTripTypeFilter('ALL')}
+            className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              tripTypeFilter === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            সব ({toBengaliDigits(tableRows.length)})
+          </button>
+          {!isDriver && (
+            <>
+              <button
+                type="button"
+                onClick={() => setTripTypeFilter('COMPLETE_100')}
+                className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  tripTypeFilter === 'COMPLETE_100' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                ১০০% ({toBengaliDigits(stats.complete100Count)})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTripTypeFilter('EXPENSE_PENDING')}
+                className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  tripTypeFilter === 'EXPENSE_PENDING' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                খরচ বাকি ({toBengaliDigits(stats.expensePendingCount)})
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setTripTypeFilter('FULL_TRIPS')}
+            className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              tripTypeFilter === 'FULL_TRIPS' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            রাউন্ড ({toBengaliDigits(stats.fullTrips)})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTripTypeFilter('NIGHT_HOLD')}
+            className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              tripTypeFilter === 'NIGHT_HOLD' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            নাইট হোল্ড ({toBengaliDigits(stats.nightHoldTrips)})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTripTypeFilter('PENDING')}
+            className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              tripTypeFilter === 'PENDING' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            ফিরতি বাকি ({toBengaliDigits(stats.pendingTrips)})
+          </button>
         </div>
       </div>
 
       {/* Main Database Excel Sheet Card */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
         {/* Card Header Bar */}
-        <div className="bg-[#1e3a8a] px-3 py-2 text-white flex flex-col md:flex-row md:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="bg-[#1e3a8a] px-3 py-2 text-white flex items-center justify-between gap-2 flex-nowrap overflow-x-auto">
+          <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
             <span className="px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-white font-bold text-[10px] font-mono">
               {toBengaliDigits(filteredRows.length)}
             </span>
             <h3 className="text-xs font-bold">
-              ডাটাবেইজ সমন্বয় রেজিস্টার শীট
+              রুট ভিত্তিক ডাটাবেইজ সমন্বয় ড্রয়ার
             </h3>
           </div>
 
-          <div className="text-[10px] text-[#dbeafe] flex items-center gap-1">
-            <Info className="w-3 h-3 shrink-0 text-[#93c5fd]" />
-            <span>আপ + ডাউন মিলে ১ পূর্ণাঙ্গ ট্রিপ · নাইট হোল্ড ফিরতি দিনে কাউন্ট হয়</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                dbRouteGroups.forEach((g) => {
+                  next[g.routeLabel] = true;
+                });
+                setExpandedDbRoutes(next);
+              }}
+              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer"
+            >
+              সব খুলুন
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next: Record<string, boolean> = {};
+                dbRouteGroups.forEach((g) => {
+                  next[g.routeLabel] = false;
+                });
+                setExpandedDbRoutes(next);
+              }}
+              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer"
+            >
+              সব বন্ধ করুন
+            </button>
           </div>
         </div>
 
         {loading ? (
-          <div className="py-16 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+          <div className="py-12 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
             <RefreshCw className="w-4 h-4 animate-spin text-[#1d4ed8]" />
             ডাটাবেইজ লোড হচ্ছে...
           </div>
         ) : filteredRows.length === 0 ? (
-          <div className="py-16 px-6 text-center bg-white">
+          <div className="py-12 px-6 text-center bg-white">
             {tripTypeFilter === 'PENDING' ? (
-              <div className="max-w-md mx-auto p-6 bg-[#eff6ff] rounded-2xl border border-[#bfdbfe]">
-                <CheckCircle2 className="w-10 h-10 text-[#1d4ed8] mx-auto mb-2" />
+              <div className="max-w-md mx-auto p-5 bg-[#eff6ff] rounded-2xl border border-[#bfdbfe]">
+                <CheckCircle2 className="w-9 h-9 text-[#1d4ed8] mx-auto mb-2" />
                 <h4 className="text-sm font-bold text-[#1e3a8a]">কোনো ট্রিপ অপেক্ষমাণ নেই!</h4>
                 <p className="text-xs text-[#1d4ed8] mt-1">
                   আজকের সকল গাড়ির আপ ও ডাউন ট্রিপ সফলভাবে সমন্বয় করা হয়েছে।
@@ -1756,8 +1805,8 @@ export const DatabasePage: React.FC = () => {
               </div>
             ) : (
               <div>
-                <div className="w-14 h-14 rounded-2xl bg-[#f8fafc] text-[#1d4ed8] border border-slate-200 flex items-center justify-center mx-auto mb-3">
-                  <Database className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-2xl bg-[#f8fafc] text-[#1d4ed8] border border-slate-200 flex items-center justify-center mx-auto mb-2">
+                  <Database className="w-6 h-6" />
                 </div>
                 <h4 className="text-sm font-bold text-slate-800">ডাটাবেইজে কোনো ট্রিপ এন্ট্রি নেই</h4>
                 <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
@@ -1767,45 +1816,95 @@ export const DatabasePage: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            {/* Compact Excel Register Table */}
-            <table className="w-full text-xs text-left border-collapse border border-slate-200">
-              <thead className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af] sticky top-0 z-10">
-                <tr>
-                  <th className="px-2 py-2.5 text-center w-10 border-r border-blue-600/60">ক্র.</th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[105px]">তারিখ</th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[115px]">গাড়ি ও আসন</th>
-                  <th className="px-2 py-2.5 text-center border-r border-blue-600/60 min-w-[70px]">নাইট হোল্ড</th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[135px]">আপ সময় - ডাউন সময়</th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[165px]">রুট সমূহ</th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[175px] bg-[#1e40af]">
-                    {isDriver
-                      ? 'দুরত্ব / মোট কিমি / ফুয়েল (লিটার)'
-                      : 'দুরত্ব / মোট কিমি / লিটার / মূল্য (+/-)'}
-                  </th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[110px] bg-[#1e40af]">
-                    {isDriver ? 'আপ (সিট)' : 'আপ (সিট / যাত্রী / মাল)'}
-                  </th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[110px] bg-[#1e40af]">
-                    {isDriver ? 'ডাউন (সিট)' : 'ডাউন (সিট / যাত্রী / মাল)'}
-                  </th>
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[110px] bg-[#1e3a8a] font-black">
-                    {isDriver ? 'মোট (সিট)' : 'মোট (সিট / যাত্রী / মাল)'}
-                  </th>
-                  {!isDriver && (
-                    <>
-                      <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[95px] text-right bg-[#1e40af]">গাড়ি ভাড়া</th>
-                      <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[125px] text-right bg-[#1e40af]">ট্রিপ খরচ</th>
-                      <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[135px] text-right bg-[#1e40af]">অফিস হিসাব</th>
-                      <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[130px] text-right bg-[#1e3a8a] font-black">নিট উদ্বৃত্ত ও ১০০%</th>
-                    </>
-                  )}
-                  <th className="px-2 py-2.5 border-r border-blue-600/60 min-w-[160px] bg-[#1e40af]">চেকার এক্টিভিটি (আপ / ডাউন)</th>
-                  <th className="px-2 py-2.5 min-w-[125px]">সুপারভাইজার / ড্রাইভার</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 font-medium">
-                {filteredRows.map((row) => {
+          <div className="p-2 space-y-1.5">
+            {dbRouteGroups.map((group, gIdx) => {
+              const isOpen =
+                expandedDbRoutes[group.routeLabel] !== undefined
+                  ? expandedDbRoutes[group.routeLabel]
+                  : gIdx === 0;
+              const groupSeats = group.items.reduce((s, r) => s + r.combinedSeats, 0);
+              const groupFare = group.items.reduce((s, r) => s + r.combinedFare, 0);
+              const groupNet = group.items.reduce((s, r) => s + r.netBalance, 0);
+
+              return (
+                <div
+                  key={group.routeLabel}
+                  className="border border-slate-200 rounded-lg overflow-hidden bg-white"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedDbRoutes((prev) => ({
+                        ...prev,
+                        [group.routeLabel]: !isOpen,
+                      }))
+                    }
+                    className="w-full px-3 py-2 bg-[#eff6ff] hover:bg-[#dbeafe] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-[#1d4ed8] shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-[#1d4ed8] shrink-0" />
+                      )}
+                      <span className="text-xs font-extrabold text-[#1e3a8a] truncate">
+                        {group.routeLabel}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10.5px] font-bold shrink-0 whitespace-nowrap tabular-nums">
+                      <span className="text-[#1d4ed8]">
+                        {toBengaliDigits(group.items.length)} গাড়ি · {toBengaliDigits(groupSeats)} সিট
+                      </span>
+                      {!isDriver && (
+                        <>
+                          <span className="text-[#16a34a]">আয় {formatTaka(groupFare)}</span>
+                          <span className={groupNet >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
+                            নিট {formatTaka(groupNet)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="overflow-x-auto border-t border-slate-200">
+                      <table className="w-full text-xs text-left border-collapse border-t border-slate-200">
+                        <thead className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af] sticky top-0 z-10">
+                          <tr>
+                            <th className="px-2 py-2 text-center w-10 border-r border-blue-600/60">ক্র.</th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[100px]">তারিখ</th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[110px]">গাড়ি ও আসন</th>
+                            <th className="px-2 py-2 text-center border-r border-blue-600/60 min-w-[65px]">নাইট হোল্ড</th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[130px]">আপ - ডাউন সময়</th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[155px]">রুট সমূহ</th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[165px] bg-[#1e40af]">
+                              {isDriver
+                                ? 'দুরত্ব / মোট কিমি / ফুয়েল (লিটার)'
+                                : 'দুরত্ব / মোট কিমি / লিটার / মূল্য (+/-)'}
+                            </th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[105px] bg-[#1e40af]">
+                              {isDriver ? 'আপ (সিট)' : 'আপ (সিট / যাত্রী / মাল)'}
+                            </th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[105px] bg-[#1e40af]">
+                              {isDriver ? 'ডাউন (সিট)' : 'ডাউন (সিট / যাত্রী / মাল)'}
+                            </th>
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[105px] bg-[#1e3a8a] font-black">
+                              {isDriver ? 'মোট (সিট)' : 'মোট (সিট / যাত্রী / মাল)'}
+                            </th>
+                            {!isDriver && (
+                              <>
+                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[90px] text-right bg-[#1e40af]">গাড়ি ভাড়া</th>
+                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[115px] text-right bg-[#1e40af]">ট্রিপ খরচ</th>
+                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[125px] text-right bg-[#1e40af]">অফিস হিসাব</th>
+                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[120px] text-right bg-[#1e3a8a] font-black">নিট উদ্বৃত্ত ও ১০০%</th>
+                              </>
+                            )}
+                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[150px] bg-[#1e40af]">চেকার এক্টিভিটি (আপ / ডাউন)</th>
+                            <th className="px-2 py-2 min-w-[120px]">সুপারভাইজার / ড্রাইভার</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 font-medium">
+                          {group.items.map((row) => {
                   const fuelTone = getFuelDiffTone(row.fuelLiterDiff, isDriver ? null : row.fuelCostDiff);
                   const fuelBadgeClass =
                     fuelTone === 'MORE'
@@ -2087,116 +2186,36 @@ export const DatabasePage: React.FC = () => {
                         </div>
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-
-              {/* Table Summary Footer */}
-              <tfoot className="bg-[#eff6ff] text-[#1e3a8a] font-black border-t-2 border-[#bfdbfe] text-xs">
-                <tr>
-                  <td colSpan={3} className="px-3 py-2.5 border-r border-[#bfdbfe] text-left font-bold">
-                    সর্বমোট: {toBengaliDigits(filteredRows.length)} টি রেকর্ড
-                    {!isDriver && ` | ১০০% পূর্ণাঙ্গ: ${toBengaliDigits(filteredTotals.complete100Count)} টি`}
-                  </td>
-                  <td colSpan={3} className="px-2 py-2.5 border-r border-[#bfdbfe] text-right">
-                    সর্বমোট হিসাব
-                  </td>
-                  <td
-                    className={`px-2 py-2.5 border-r border-[#bfdbfe] font-black tabular-nums ${
-                      filteredTotals.hasFuelData
-                        ? getFuelDiffTone(filteredTotals.fuelLiterDiff, isDriver ? null : filteredTotals.fuelDiff) === 'MORE'
-                          ? 'text-[#dc2626]'
-                          : getFuelDiffTone(filteredTotals.fuelLiterDiff, isDriver ? null : filteredTotals.fuelDiff) === 'LESS'
-                          ? 'text-[#16a34a]'
-                          : 'text-[#1d4ed8]'
-                        : 'text-[#1e3a8a]'
-                    }`}
-                  >
-                    <div className="font-mono text-[#1e3a8a] text-[11px]">{toBengaliDigits(filteredTotals.distance)} কিমি</div>
-                    {filteredTotals.hasFuelData && (
-                      <>
-                        <div className="text-[10px] text-slate-700">
-                          {toBengaliDigits(Math.round(filteredTotals.fuelActualLiters * 10) / 10)} লিঃ
-                          {!isDriver && ` · ${formatTaka(filteredTotals.fuelActualCost)}`}
-                        </div>
-                        <div className="text-[10.5px] font-extrabold">
-                          {isDriver
-                            ? formatSignedFuelLitersDiff(filteredTotals.fuelLiterDiff)
-                            : `${formatSignedFuelLitersDiff(filteredTotals.fuelLiterDiff)} / ${formatSignedFuelCostDiff(filteredTotals.fuelDiff)}`}
-                        </div>
-                      </>
-                    )}
-                  </td>
-                  <td className="px-2 py-2.5 border-r border-[#bfdbfe] tabular-nums whitespace-nowrap text-[10.5px]">
-                    <div className="text-[#1e3a8a]">সিট: {toBengaliDigits(filteredTotals.upSeats)} টি</div>
-                    {!isDriver && (
-                      <>
-                        <div className="text-[#16a34a]">যাত্রী: {formatTaka(filteredTotals.upSeatFare)}</div>
-                        <div className="text-[#1d4ed8]">মাল: {formatTaka(filteredTotals.upCargoFare)}</div>
-                      </>
-                    )}
-                  </td>
-                  <td className="px-2 py-2.5 border-r border-[#bfdbfe] tabular-nums whitespace-nowrap text-[10.5px]">
-                    <div className="text-[#1e3a8a]">সিট: {toBengaliDigits(filteredTotals.downSeats)} টি</div>
-                    {!isDriver && (
-                      <>
-                        <div className="text-[#16a34a]">যাত্রী: {formatTaka(filteredTotals.downSeatFare)}</div>
-                        <div className="text-[#1d4ed8]">মাল: {formatTaka(filteredTotals.downCargoFare)}</div>
-                      </>
-                    )}
-                  </td>
-                  <td className="px-2 py-2.5 border-r border-[#bfdbfe] tabular-nums whitespace-nowrap text-[10.5px]">
-                    <div className="text-[#1e3a8a]">সিট: {toBengaliDigits(filteredTotals.totalSeats)} টি</div>
-                    {!isDriver && (
-                      <>
-                        <div className="text-[#16a34a]">যাত্রী: {formatTaka(filteredTotals.totalSeatFare)}</div>
-                        <div className="text-[#1d4ed8]">মাল: {formatTaka(filteredTotals.totalCargoFare)}</div>
-                        <div className="text-[#0f172a] dark:text-white border-t border-[#bfdbfe] dark:border-[#1e40af] mt-0.5 pt-0.5">
-                          মোট: {formatTaka(filteredTotals.totalFare)}
-                        </div>
-                      </>
-                    )}
-                  </td>
-                  {!isDriver && (
-                    <>
-                      <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-right text-[#1d4ed8] font-black tabular-nums whitespace-nowrap">
-                        {formatTaka(filteredTotals.totalVehicleRent)}
-                      </td>
-                      <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-right text-[#d97706] font-black tabular-nums whitespace-nowrap">
-                        {formatTaka(filteredTotals.operationalExpense)}
-                      </td>
-                      <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-right font-black tabular-nums whitespace-nowrap">
-                        <div
-                          className={
-                            filteredTotals.officeAccountResult > 0
-                              ? 'text-[#16a34a]'
-                              : filteredTotals.officeAccountResult < 0
-                              ? 'text-[#dc2626]'
-                              : 'text-[#1e3a8a]'
-                          }
-                        >
-                          {formatSignedTaka(filteredTotals.officeAccountResult)}
-                        </div>
-                        <div className="text-[9px] text-slate-600 font-bold">
-                          জমা {formatTaka(filteredTotals.totalOfficeCredit)} · খরচ {formatTaka(filteredTotals.officeExtraDebit)}
-                        </div>
-                      </td>
-                      <td className="px-2 py-2.5 border-r border-[#bfdbfe] text-right font-black tabular-nums whitespace-nowrap">
-                        <div className={filteredTotals.netBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
-                          {formatTaka(filteredTotals.netBalance)}
-                        </div>
-                        <div className="text-[9.5px] text-slate-600 font-bold">
-                          ব্যয়: {formatTaka(filteredTotals.totalExpense)}
-                        </div>
-                      </td>
-                    </>
+                          );
+                        })}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
-                  <td colSpan={2} className="px-2 py-2.5 text-center text-[11px] text-[#1e3a8a]">
-                    সমন্বয় সম্পন্ন
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
+                </div>
+              );
+            })}
+
+            {/* Grand Totals Bar across all visible routes */}
+            <div className="px-3 py-2 bg-[#eff6ff] border border-[#bfdbfe] rounded-lg flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold text-[#1e3a8a] tabular-nums">
+              <span>
+                সর্বমোট ({toBengaliDigits(filteredRows.length)} টি এন্ট্রি · {toBengaliDigits(filteredTotals.fullTrips)} পূর্ণাঙ্গ):
+              </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <span>সিট {toBengaliDigits(filteredTotals.totalSeats)} টি</span>
+                <span>দূরত্ব {toBengaliDigits(filteredTotals.distance)} কিমি</span>
+                {!isDriver && (
+                  <>
+                    <span className="text-[#16a34a]">আয় {formatTaka(filteredTotals.totalFare)}</span>
+                    <span className="text-[#1d4ed8]">ভাড়া {formatTaka(filteredTotals.totalVehicleRent)}</span>
+                    <span className="text-[#d97706]">খরচ {formatTaka(filteredTotals.operationalExpense)}</span>
+                    <span className={filteredTotals.netBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}>
+                      নিট {formatTaka(filteredTotals.netBalance)}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </div>

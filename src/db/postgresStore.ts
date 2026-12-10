@@ -212,7 +212,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
     ]);
 
     let settings: SystemSettings = {
-      companyName: 'Vehicles Management System',
+      companyName: 'Transport Organization Management System',
       subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
       hotline: '01711-000000',
       defaultFare: 550,

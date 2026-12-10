@@ -88,7 +88,7 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
 }) => {
   const { user } = useAuth();
   const brandLogoUrl = useBrandLogoUrl();
-  const companyName = user?.company?.name || 'Vehicles Management System';
+  const companyName = user?.company?.name || 'Transport Organization Management System';
   const companyLogo = user?.company?.logoUrl || brandLogoUrl;
 
   const [chartDate, setChartDate] = useState<string>(initialDate || getTodayDhakaDate());

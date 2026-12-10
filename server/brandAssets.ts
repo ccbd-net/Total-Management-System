@@ -45,15 +45,15 @@ export function getDynamicManifest(version: number | string) {
   const v = encodeURIComponent(String(version || '2026112701'));
   return {
     id: '/',
-    name: 'Vehicles Management System',
-    short_name: 'VMS',
-    description: 'Vehicles Management System - Powered by Data&Code',
+    name: 'Transport Organization Management System',
+    short_name: 'Transport Org',
+    description: 'Transport Organization Management System - Powered by Data&Code',
     start_url: '/',
     scope: '/',
     display: 'standalone',
     orientation: 'portrait-primary',
-    background_color: '#1d4ed8',
-    theme_color: '#1d4ed8',
+    background_color: '#f8fafc',
+    theme_color: '#f8fafc',
     categories: ['business', 'travel', 'productivity'],
     icons: [
       {
@@ -133,7 +133,7 @@ function buildIcoFromPngBuffers(frames: Array<{ size: number; data: Buffer }>): 
 async function detectCornerColor(
   rotatedInputBuffer: Buffer
 ): Promise<{ opaque: { r: number; g: number; b: number }; transparent: boolean }> {
-  const fallback = { r: 3, g: 11, b: 26 };
+  const fallback = { r: 248, g: 250, b: 252 };
   try {
     const { data, info } = await sharp(rotatedInputBuffer)
       .ensureAlpha()

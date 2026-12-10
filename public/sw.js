@@ -1,7 +1,7 @@
 // Progressive Web App Service Worker with Live Brand Asset & Icon Sync
 const RAW_BRAND_TOKEN = '__BRAND_ASSET_VERSION__';
 const BRAND_VERSION = RAW_BRAND_TOKEN.indexOf('__') === 0 ? '2026112701' : RAW_BRAND_TOKEN;
-const CACHE_NAME = `vms-pwa-v5-${BRAND_VERSION}`;
+const CACHE_NAME = `toms-pwa-v6-${BRAND_VERSION}`;
 
 const BRAND_ASSET_PATHS = new Set([
   '/manifest.json',
