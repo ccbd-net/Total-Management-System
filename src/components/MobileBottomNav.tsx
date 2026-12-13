@@ -9,7 +9,6 @@ import {
   Fuel,
   Navigation,
   NotebookPen,
-  BookOpen,
   Building2,
   Settings,
   Clock,
@@ -29,6 +28,7 @@ interface BottomNavItem {
   label: string;
   icon: React.ElementType;
   iconColorClass: string;
+  glowClass: string;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -45,25 +45,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           id: 'dashboard',
           label: 'ড্যাশবোর্ড',
           icon: BarChart3,
-          iconColorClass: 'text-[#0ea5e9] dark:text-[#00f0ff]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'time_management',
           label: 'সময়সূচি',
           icon: Clock,
-          iconColorClass: 'text-[#1d4ed8] dark:text-[#5ceeff]',
+          iconColorClass: 'text-[#1d63ff] dark:text-[#2b95ff]',
+          glowClass: 'vms-glow-blue',
         },
         {
           id: 'team_messaging',
           label: 'মেসেজ',
           icon: MessageSquare,
-          iconColorClass: 'text-rose-600 dark:text-[#ff4d6d]',
+          iconColorClass: 'text-[#e11d48] dark:text-[#ff2e6a]',
+          glowClass: 'vms-glow-rose',
         },
         {
           id: 'database',
           label: 'ডাটাবেইজ',
           icon: Database,
-          iconColorClass: 'text-violet-600 dark:text-[#c084fc]',
+          iconColorClass: 'text-[#9333ea] dark:text-[#c875ff]',
+          glowClass: 'vms-glow-violet',
         },
       ];
     }
@@ -74,25 +78,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           id: 'dashboard',
           label: 'ড্যাশবোর্ড',
           icon: BarChart3,
-          iconColorClass: 'text-[#0ea5e9] dark:text-[#00f0ff]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'switchboard',
           label: 'সুইচবোর্ড',
           icon: LayoutGrid,
-          iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'road_booking',
           label: 'রোড বুকিং',
           icon: Navigation,
-          iconColorClass: 'text-[#15803d] dark:text-[#22ff66]',
+          iconColorClass: 'text-[#00a854] dark:text-[#00ff7f]',
+          glowClass: 'vms-glow-emerald',
         },
         {
           id: 'team_messaging',
           label: 'মেসেজ',
           icon: MessageSquare,
-          iconColorClass: 'text-rose-600 dark:text-[#ff4d6d]',
+          iconColorClass: 'text-[#e11d48] dark:text-[#ff2e6a]',
+          glowClass: 'vms-glow-rose',
         },
       ];
     }
@@ -103,25 +111,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           id: 'dashboard',
           label: 'ড্যাশবোর্ড',
           icon: BarChart3,
-          iconColorClass: 'text-[#0ea5e9] dark:text-[#00f0ff]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'company_admin',
           label: 'কোম্পানি',
           icon: Building2,
-          iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
+          iconColorClass: 'text-[#00a854] dark:text-[#00ff7f]',
+          glowClass: 'vms-glow-emerald',
         },
         {
           id: 'admin_notes',
           label: 'নোটপ্যাড',
           icon: NotebookPen,
-          iconColorClass: 'text-violet-600 dark:text-[#c084fc]',
+          iconColorClass: 'text-[#9333ea] dark:text-[#c875ff]',
+          glowClass: 'vms-glow-violet',
         },
         {
           id: 'settings',
           label: 'সেটিংস',
           icon: Settings,
-          iconColorClass: 'text-amber-600 dark:text-[#ff9f1c]',
+          iconColorClass: 'text-[#d97706] dark:text-[#ffd000]',
+          glowClass: 'vms-glow-amber',
         },
       ];
     }
@@ -132,25 +144,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           id: 'dashboard',
           label: 'ড্যাশবোর্ড',
           icon: BarChart3,
-          iconColorClass: 'text-[#0ea5e9] dark:text-[#00f0ff]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'road_booking',
           label: 'রোড বুকিং',
           icon: Navigation,
-          iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
+          iconColorClass: 'text-[#00a854] dark:text-[#00ff7f]',
+          glowClass: 'vms-glow-emerald',
         },
         {
           id: 'reconciliation',
           label: 'সমন্বয়',
           icon: Scale,
-          iconColorClass: 'text-amber-600 dark:text-[#ff9f1c]',
+          iconColorClass: 'text-[#d97706] dark:text-[#ffd000]',
+          glowClass: 'vms-glow-amber',
         },
         {
           id: 'database',
           label: 'ডাটাবেইজ',
           icon: Database,
-          iconColorClass: 'text-violet-600 dark:text-[#c084fc]',
+          iconColorClass: 'text-[#9333ea] dark:text-[#c875ff]',
+          glowClass: 'vms-glow-violet',
         },
       ];
     }
@@ -161,25 +177,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           id: 'dashboard',
           label: 'ড্যাশবোর্ড',
           icon: BarChart3,
-          iconColorClass: 'text-[#0ea5e9] dark:text-[#00f0ff]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'switchboard',
           label: 'সুইচবোর্ড',
           icon: LayoutGrid,
-          iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
+          iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+          glowClass: 'vms-glow-cyan',
         },
         {
           id: 'fuel_management',
           label: 'ফুয়েল লগ',
           icon: Fuel,
-          iconColorClass: 'text-amber-600 dark:text-[#ff9f1c]',
+          iconColorClass: 'text-[#d97706] dark:text-[#ffd000]',
+          glowClass: 'vms-glow-amber',
         },
         {
           id: 'database',
           label: 'ডাটাবেইজ',
           icon: Database,
-          iconColorClass: 'text-violet-600 dark:text-[#c084fc]',
+          iconColorClass: 'text-[#9333ea] dark:text-[#c875ff]',
+          glowClass: 'vms-glow-violet',
         },
       ];
     }
@@ -189,25 +209,29 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         id: 'dashboard',
         label: 'ড্যাশবোর্ড',
         icon: BarChart3,
-        iconColorClass: 'text-[#0ea5e9] dark:text-[#00f0ff]',
+        iconColorClass: 'text-[#1d63ff] dark:text-[#2b95ff]',
+        glowClass: 'vms-glow-blue',
       },
       {
         id: 'switchboard',
         label: 'সুইচবোর্ড',
         icon: LayoutGrid,
-        iconColorClass: 'text-emerald-600 dark:text-[#00ff88]',
+        iconColorClass: 'text-[#0091d5] dark:text-[#00f0ff]',
+        glowClass: 'vms-glow-cyan',
       },
       {
         id: 'seat_booking',
         label: 'বুকিং',
         icon: Armchair,
-        iconColorClass: 'text-amber-600 dark:text-[#ff9f1c]',
+        iconColorClass: 'text-[#00a854] dark:text-[#00ff7f]',
+        glowClass: 'vms-glow-emerald',
       },
       {
         id: 'daily_schedules',
         label: 'ট্রিপ লগ',
         icon: CalendarDays,
-        iconColorClass: 'text-violet-600 dark:text-[#c084fc]',
+        iconColorClass: 'text-[#9333ea] dark:text-[#c875ff]',
+        glowClass: 'vms-glow-violet',
       },
     ];
   })();
@@ -236,8 +260,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-all cursor-pointer min-w-0 ${
-                isActive ? 'vms-bevel-btn-active' : 'vms-bevel-btn'
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-[6px] transition-all cursor-pointer min-w-0 ${
+                isActive
+                  ? `vms-bevel-btn vms-bevel-btn-active ${item.glowClass} vms-glow-active`
+                  : `vms-bevel-btn ${item.glowClass}`
               }`}
             >
               {item.id === 'team_messaging' && unreadMessagesCount > 0 && (
@@ -245,16 +271,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
                 </span>
               )}
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  isActive ? 'text-[#1d4ed8] dark:text-[#00e5ff]' : item.iconColorClass
-                }`}
-              />
+              <Icon className={`w-4 h-4 shrink-0 ${item.iconColorClass}`} />
               <span
-                className={`text-[10.5px] leading-tight truncate max-w-full ${
-                  isActive
-                    ? 'font-extrabold text-[#1e3a8a] dark:text-white'
-                    : 'font-bold text-slate-700 dark:text-slate-300'
+                className={`text-[10.5px] leading-tight truncate max-w-full vms-neon-label ${
+                  isActive ? 'font-extrabold' : 'font-bold'
                 }`}
               >
                 {item.label}

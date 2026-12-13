@@ -150,7 +150,6 @@ export const RoutesPage: React.FC = () => {
       .filter(
         (c) =>
           c.status === 'active' &&
-          !c.isSystemFixed &&
           c.tripDirection === rDir &&
           Array.isArray(c.routeIds) &&
           c.routeIds.includes(r.id)
@@ -278,7 +277,7 @@ export const RoutesPage: React.FC = () => {
 
       const dirAllowedSet = new Set(
         counters
-          .filter((c) => c.status === 'active' && !c.isSystemFixed && c.tripDirection === direction)
+          .filter((c) => c.status === 'active' && c.tripDirection === direction)
           .map((c) => c.id)
       );
       const finalCounterIds = selectedCounterIds.filter((id) => dirAllowedSet.has(id));
@@ -553,7 +552,6 @@ export const RoutesPage: React.FC = () => {
                     counters.filter(
                       (c) =>
                         c.status === 'active' &&
-                        !c.isSystemFixed &&
                         c.tripDirection === r.direction &&
                         Array.isArray(c.routeIds) &&
                         c.routeIds.includes(r.id)
@@ -790,7 +788,6 @@ export const RoutesPage: React.FC = () => {
                     counters.filter(
                       (c) =>
                         c.status === 'active' &&
-                        !c.isSystemFixed &&
                         c.tripDirection === direction
                     )
                   );

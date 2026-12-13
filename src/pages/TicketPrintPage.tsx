@@ -113,7 +113,7 @@ export const TicketPrintPage: React.FC = () => {
         </div>
 
         {/* Compact Search Strip */}
-        <div className="p-2 bg-[#f8fafc] flex items-center gap-2">
+        <div className="p-2 bg-[#f8fafc] flex items-center gap-1.5">
           <div className="relative flex-1">
             <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-[#1d4ed8]">
               <Search className="w-3.5 h-3.5" />
@@ -123,14 +123,14 @@ export const TicketPrintPage: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="টিকিট নম্বর, যাত্রীর নাম, মোবাইল নম্বর অথবা সিট নম্বর দিয়ে খুঁজুন..."
-              className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-950 focus:ring-2 focus:ring-[#1d4ed8] outline-none"
+              className="w-full h-8 pl-8 pr-2.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-950 focus:ring-2 focus:ring-[#1d4ed8] outline-none"
             />
           </div>
           {searchTerm && (
             <button
               type="button"
               onClick={() => setSearchTerm('')}
-              className="text-[11px] text-[#1e3a8a] hover:bg-[#eff6ff] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold cursor-pointer"
+              className="h-8 text-[11px] text-[#1e3a8a] hover:bg-[#eff6ff] px-2.5 bg-white border border-slate-200 rounded-lg font-bold cursor-pointer shrink-0"
             >
               ক্লিয়ার
             </button>
@@ -158,16 +158,16 @@ export const TicketPrintPage: React.FC = () => {
             <table className="w-full text-left text-[11px] border-collapse">
               <thead>
                 <tr className="bg-[#1d4ed8] text-white border-b border-[#1e40af]">
-                  <th className="py-2 px-2.5 font-bold border-r border-blue-600/60">টিকিট নং</th>
-                  <th className="py-2 px-2.5 font-bold border-r border-blue-600/60">কাউন্টার ও অপারেটর</th>
-                  <th className="py-2 px-2.5 font-bold border-r border-blue-600/60">ট্রিপ ও সময়</th>
-                  <th className="py-2 px-2.5 font-bold border-r border-blue-600/60">যাত্রী ও ফোন</th>
-                  <th className="py-2 px-2.5 font-bold border-r border-blue-600/60">আসন</th>
-                  <th className="py-2 px-2.5 font-bold text-right border-r border-blue-600/60">সিট ভাড়া</th>
-                  <th className="py-2 px-2.5 font-bold text-right border-r border-blue-600/60">মালের ভাড়া</th>
-                  <th className="py-2 px-2.5 font-bold text-right border-r border-blue-600/60">মোট টাকা</th>
-                  <th className="py-2 px-2.5 font-bold text-center border-r border-blue-600/60">প্রিন্ট</th>
-                  <th className="py-2 px-2.5 font-bold text-right">অ্যাকশন</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">টিকিট নং</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">কাউন্টার ও অপারেটর</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">ট্রিপ ও সময়</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">যাত্রী ও ফোন</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">আসন</th>
+                  <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60">সিট ভাড়া</th>
+                  <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60">মালের ভাড়া</th>
+                  <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60">মোট টাকা</th>
+                  <th className="py-1.5 px-2 font-bold text-center border-r border-blue-600/60">প্রিন্ট</th>
+                  <th className="py-1.5 px-2 font-bold text-center">অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -175,12 +175,12 @@ export const TicketPrintPage: React.FC = () => {
                   const parts = getBookingTicketPrintParts(b);
                   return (
                     <tr key={b.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="font-mono font-bold text-slate-900">{b.ticketNo}</div>
                         <div className="text-[10px] text-slate-500">{formatBengaliDateTime(b.bookedAt)}</div>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="flex items-center gap-1.5">
                           <span
                             className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -191,17 +191,17 @@ export const TicketPrintPage: React.FC = () => {
                         <div className="text-[10px] text-slate-500">{b.bookedByUserName}</div>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="font-bold text-slate-800">{b.tripNo} ({formatTime12Hour(b.tripTime)})</div>
                         <div className="text-[10px] text-slate-500 truncate max-w-[150px]">{stripRouteNumberPrefix(b.routeName)}</div>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="font-bold text-slate-800">{b.passengerName}</div>
                         <div className="text-[11px] text-slate-500 font-mono">{b.passengerPhone || 'নেই'}</div>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         {b.seatNumbers.length > 0 ? (
                           <>
                             <div className="flex flex-wrap gap-1">
@@ -226,7 +226,7 @@ export const TicketPrintPage: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-right font-bold text-slate-900 border-r border-slate-200 tabular-nums whitespace-nowrap">
                         <div>{formatTaka(parts.grossSeatFare)}</div>
                         {parts.commissionAmount > 0 && (
                           <div className="text-[9.5px] font-semibold text-slate-500">
@@ -235,11 +235,11 @@ export const TicketPrintPage: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 text-right font-bold text-[#1e3a8a] border-r border-slate-200 tabular-nums whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-right font-bold text-[#1e3a8a] border-r border-slate-200 tabular-nums whitespace-nowrap">
                         {formatTaka(parts.cargoFare)}
                       </td>
 
-                      <td className="py-2.5 px-3 text-right font-black text-[#1d4ed8] border-r border-slate-200 text-xs sm:text-sm tabular-nums whitespace-nowrap">
+                      <td className="py-1.5 px-2 text-right font-black text-[#1d4ed8] border-r border-slate-200 text-xs sm:text-sm tabular-nums whitespace-nowrap">
                         <div>{formatTaka(parts.grossTotalFare)}</div>
                         {parts.commissionAmount > 0 && (
                           <div className="text-[9.5px] font-bold text-slate-600">
@@ -248,7 +248,7 @@ export const TicketPrintPage: React.FC = () => {
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 text-center border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center border-r border-slate-200">
                         <span
                           className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                             b.printedCount > 0
@@ -260,7 +260,7 @@ export const TicketPrintPage: React.FC = () => {
                         </span>
                       </td>
 
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-1.5 px-2 text-right">
                         <button
                           type="button"
                           onClick={() => setSelectedBookingForPrint(b)}
@@ -276,22 +276,22 @@ export const TicketPrintPage: React.FC = () => {
               </tbody>
               <tfoot className="bg-[#eff6ff] border-t-2 border-[#bfdbfe] font-black text-xs text-[#1e3a8a]">
                 <tr>
-                  <td colSpan={5} className="py-2.5 px-3 text-right border-r border-[#bfdbfe]">
+                  <td colSpan={5} className="py-1.5 px-2 text-right border-r border-[#bfdbfe]">
                     সর্বমোট ({toBengaliDigits(filteredBookings.length)} টি ভাউচার):
                   </td>
-                  <td className="py-2.5 px-3 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                  <td className="py-1.5 px-2 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).grossSeatFare, 0))}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                  <td className="py-1.5 px-2 text-right text-[#1e3a8a] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).cargoFare, 0))}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
+                  <td className="py-1.5 px-2 text-right text-[#1d4ed8] border-r border-[#bfdbfe] tabular-nums whitespace-nowrap">
                     <div>{formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).grossTotalFare, 0))}</div>
                     <div className="text-[9.5px] font-bold text-slate-600">
                       নিট জমা: {formatTaka(filteredBookings.reduce((sum, b) => sum + getBookingTicketPrintParts(b).netTotalFare, 0))}
                     </div>
                   </td>
-                  <td colSpan={2} className="py-2.5 px-3 text-center text-[10px] text-slate-600">
+                  <td colSpan={2} className="py-1.5 px-2 text-center text-[10px] text-slate-600">
                     প্রদানকৃত / নিট জমা
                   </td>
                 </tr>

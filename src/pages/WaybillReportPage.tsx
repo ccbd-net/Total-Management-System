@@ -41,7 +41,7 @@ import {
 } from '../utils/sortUtils.ts';
 import { normalizeRegNo } from '../utils/whatsapp.ts';
 import { combineRouteNames, downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
-import { useBrandLogoUrl } from '../utils/brandAssets.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import { DateInput } from '../components/DateInput.tsx';
 import { ExpenseCategoryManagerModal } from '../components/ExpenseCategoryManagerModal.tsx';
 import { WaybillPresetManagerModal } from '../components/WaybillPresetManagerModal.tsx';
@@ -964,7 +964,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
   // Lock handlers (Admin-Only Unlock!)
   const warnUnlockAdminOnly = () => {
     setErrorMsg(
-      'লকড করা খাতের অ্যামাউন্ট বা তালা শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) আনলক বা পরিবর্তন করতে পারবেন।'
+      'লকড করা খাতের অ্যামাউন্ট বা তালা শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর আনলক বা পরিবর্তন করতে পারবেন।'
     );
   };
 
@@ -1202,8 +1202,23 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
   );
 
   const companyName = user?.company?.name || 'Transport Organization Management System';
-  const brandLogoUrl = useBrandLogoUrl();
-  const activeCompanyLogoUrl = user?.company?.logoUrl || brandLogoUrl;
+  const activeCompanyLogoUrl = resolveCompanyPrintLogoUrl(user?.company);
+
+  const formatTripCheckerSummary = (trip?: {
+    checkerCounterSeats?: number | null;
+    checkerRoadSeats?: number | null;
+  }) => {
+    if (!trip) return '—';
+    const hasCounter = typeof trip.checkerCounterSeats === 'number';
+    const hasRoad = typeof trip.checkerRoadSeats === 'number';
+    if (!hasCounter && !hasRoad) return '—';
+    const cnt = Number(trip.checkerCounterSeats || 0);
+    const rd = Number(trip.checkerRoadSeats || 0);
+    return `(${toBengaliDigits(cnt)}+${toBengaliDigits(rd)}=${toBengaliDigits(cnt + rd)})`;
+  };
+  const upCheckerText = formatTripCheckerSummary(activeRow?.upTrip);
+  const downCheckerText = formatTripCheckerSummary(activeRow?.downTrip);
+  const combinedCheckerBannerText = `আপ: ${upCheckerText} · ডাউন: ${downCheckerText}`;
 
   const upExpRowCount = activeCategories.length + liveUpCustomItems.length + 1;
   const downExpRowCount = activeCategories.length + liveDownCustomItems.length + 1;
@@ -1257,29 +1272,29 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               type="button"
               onClick={loadData}
               disabled={loading}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg vms-bevel-btn vms-glow-cyan text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>রিফ্রেশ</span>
+              <RefreshCw className={`w-3.5 h-3.5 text-[#0284c7] dark:text-[#00f0ff] ${loading ? 'animate-spin' : ''}`} />
+              <span className="vms-neon-label">রিফ্রেশ</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowPresetManager(true)}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#eff6ff] dark:bg-[#0b162c] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg vms-bevel-btn vms-glow-blue text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>অফিস প্রিসেট</span>
+              <Lock className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff]" />
+              <span className="vms-neon-label">অফিস প্রিসেট</span>
             </button>
 
             {canEdit && (
               <button
                 type="button"
                 onClick={() => setShowCatManager(true)}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-700 dark:text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg vms-bevel-btn vms-glow-emerald text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>খাত ও এমাউন্ট</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#00a854] dark:text-[#00ff7f]" />
+                <span className="vms-neon-label">খাত ও এমাউন্ট</span>
               </button>
             )}
 
@@ -1287,29 +1302,29 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenExpenseFactory}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg vms-bevel-btn vms-glow-amber text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Lock className="w-3.5 h-3.5" />
-                <span>ডাটা ফ্যাক্টরী</span>
+                <Lock className="w-3.5 h-3.5 text-[#d97706] dark:text-[#ffd000]" />
+                <span className="vms-neon-label">ডাটা ফ্যাক্টরী</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handlePrint}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-[#0b162c] border border-slate-300 dark:border-[#1e3358] text-slate-800 dark:text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg vms-bevel-btn vms-glow-blue text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Printer className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <span>প্রিন্ট</span>
+              <Printer className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff]" />
+              <span className="vms-neon-label">প্রিন্ট</span>
             </button>
 
             <button
               type="button"
               onClick={handleDownloadPDF}
-              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[32px] px-2.5 py-1 rounded-lg vms-bevel-btn vms-glow-rose text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>PDF</span>
+              <Download className="w-3.5 h-3.5 text-[#e11d48] dark:text-[#ff4769]" />
+              <span className="vms-neon-label">PDF</span>
             </button>
           </div>
         </div>
@@ -1367,16 +1382,18 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
             </select>
           </div>
 
-          <div className="md:col-span-4 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300 md:justify-end">
-            <span>তারিখ: {formatBengaliDate(date)}</span>
+          <div className="md:col-span-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 md:justify-end">
+            <span className="px-2 py-0.5 vms-info-chip text-[11px] font-bold">
+              তারিখ: {formatBengaliDate(date)}
+            </span>
             {activeRow && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-bold text-slate-800 dark:text-slate-100 truncate max-w-[230px]">
-                  {activeRow.routeLabel}
-                </span>
-              </>
+              <span className="px-2 py-0.5 vms-info-chip text-[11px] font-bold truncate max-w-[230px]">
+                {activeRow.routeLabel}
+              </span>
             )}
+            <span className="px-2 py-0.5 vms-info-chip vms-glow-cyan text-[11px] font-extrabold tabular-nums">
+              চেকার: {combinedCheckerBannerText}
+            </span>
           </div>
         </div>
       </div>
@@ -1412,9 +1429,9 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                   });
                   setExpandedWaybillRoutes(next);
                 }}
-                className="px-2 py-1 rounded bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] text-[10px] font-bold whitespace-nowrap cursor-pointer"
+                className="px-2 py-1 rounded vms-bevel-btn vms-glow-blue text-[10px] font-bold whitespace-nowrap cursor-pointer"
               >
-                সব খুলুন
+                <span className="vms-neon-label">সব খুলুন</span>
               </button>
               <button
                 type="button"
@@ -1425,9 +1442,9 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                   });
                   setExpandedWaybillRoutes(next);
                 }}
-                className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap cursor-pointer"
+                className="px-2 py-1 rounded vms-bevel-btn text-[10px] font-bold whitespace-nowrap cursor-pointer"
               >
-                সব বন্ধ করুন
+                <span className="vms-neon-label">সব বন্ধ করুন</span>
               </button>
             </div>
           </div>
@@ -1622,7 +1639,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                   — {activeRow?.upTrip?.routeName || activeRow?.routeLabel || 'আপ রুট'}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 <span>গাড়ি নং: {selectedVehicleRegNo}</span>
                 <span>
                   ছাড়ার সময়:{' '}
@@ -1632,6 +1649,9 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                 </span>
                 <span>
                   সুপারভাইজার: {activeRow?.upTrip?.supervisor || selectedSupervisor || '—'}
+                </span>
+                <span className="px-2 py-0.5 vms-info-chip vms-glow-blue text-[10.5px] font-extrabold tabular-nums">
+                  চেকার: {upCheckerText}
                 </span>
               </div>
             </div>
@@ -1709,10 +1729,10 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddTripCustomRow('UP')}
-                        className="px-2 py-0.5 rounded bg-white text-[#1e3a8a] hover:bg-slate-100 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        className="px-2 py-0.5 rounded vms-bevel-btn vms-glow-cyan text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
-                        <Plus className="w-3 h-3" />
-                        <span>অতিরিক্ত খাত</span>
+                        <Plus className="w-3 h-3 text-[#0284c7] dark:text-[#00f0ff]" />
+                        <span className="vms-neon-label">অতিরিক্ত খাত</span>
                       </button>
                     )}
                   </div>
@@ -1754,7 +1774,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                                     }`}
                                     title={
                                       isLocked
-                                        ? 'লকড (শুধু মাস্টার এডমিন আনলক করতে পারবেন)'
+                                        ? 'লকড (শুধু সিস্টেম এডমিন আনলক করতে পারবেন)'
                                         : 'লক করুন'
                                     }
                                   >
@@ -1952,7 +1972,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                   — {activeRow?.downTrip?.routeName || activeRow?.routeLabel || 'ডাউন রুট'}
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 <span>গাড়ি নং: {selectedVehicleRegNo}</span>
                 <span>
                   ছাড়ার সময়:{' '}
@@ -1962,6 +1982,9 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                 </span>
                 <span>
                   সুপারভাইজার: {activeRow?.downTrip?.supervisor || selectedSupervisor || '—'}
+                </span>
+                <span className="px-2 py-0.5 vms-info-chip vms-glow-emerald text-[10.5px] font-extrabold tabular-nums">
+                  চেকার: {downCheckerText}
                 </span>
               </div>
             </div>
@@ -2039,10 +2062,10 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddTripCustomRow('DOWN')}
-                        className="px-2 py-0.5 rounded bg-white text-[#1e3a8a] hover:bg-slate-100 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        className="px-2 py-0.5 rounded vms-bevel-btn vms-glow-cyan text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
-                        <Plus className="w-3 h-3" />
-                        <span>অতিরিক্ত খাত</span>
+                        <Plus className="w-3 h-3 text-[#0284c7] dark:text-[#00f0ff]" />
+                        <span className="vms-neon-label">অতিরিক্ত খাত</span>
                       </button>
                     )}
                   </div>
@@ -2084,7 +2107,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                                     }`}
                                     title={
                                       isLocked
-                                        ? 'লকড (শুধু মাস্টার এডমিন আনলক করতে পারবেন)'
+                                        ? 'লকড (শুধু সিস্টেম এডমিন আনলক করতে পারবেন)'
                                         : 'লক করুন'
                                     }
                                   >
@@ -2285,7 +2308,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                 </span>
               </div>
               <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                তালা আইকনে ক্লিক করে অপরিবর্তনীয় খাত লক করুন (আনলক কেবল মাস্টার এডমিন)
+                তালা আইকনে ক্লিক করে অপরিবর্তনীয় খাত লক করুন (আনলক কেবল সিস্টেম এডমিন)
               </span>
             </div>
 
@@ -2424,7 +2447,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                               ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
                               : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500 dark:text-slate-300'
                           }`}
-                          title={row.isLocked ? 'লকড (শুধু মাস্টার এডমিন)' : 'লক করুন'}
+                          title={row.isLocked ? 'লকড (শুধু সিস্টেম এডমিন)' : 'লক করুন'}
                         >
                           {row.isLocked ? (
                             <Lock className="w-3.5 h-3.5" />
@@ -2569,7 +2592,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                               ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
                               : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-500 dark:text-slate-300'
                           }`}
-                          title={row.isLocked ? 'লকড (শুধু মাস্টার এডমিন)' : 'লক করুন'}
+                          title={row.isLocked ? 'লকড (শুধু সিস্টেম এডমিন)' : 'লক করুন'}
                         >
                           {row.isLocked ? (
                             <Lock className="w-3.5 h-3.5" />
@@ -2681,6 +2704,19 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               <span className="wb-meta-blue">সুপারভাইজার: {selectedSupervisor || '—'}</span>
               <span className="wb-meta-slate">ড্রাইভার: {activeRow?.driver || '—'}</span>
             </div>
+            <div
+              className="wb-meta-row"
+              style={{
+                marginTop: '4px',
+                padding: '3px 10px 7px 10px',
+                justifyContent: 'center',
+                fontSize: '12px',
+              }}
+            >
+              <span className="wb-meta-blue">
+                চেকার ইনফো — আপ: {upCheckerText} &nbsp;|&nbsp; ডাউন: {downCheckerText}
+              </span>
+            </div>
           </div>
 
           {/* UPPER SPLIT: LEFT = ১ম অংশ (আপ ট্রিপ) | RIGHT = ২য় অংশ (ডাউন ট্রিপ) */}
@@ -2706,7 +2742,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                   </div>
                   <div className="wb-part-sub-row">
                     <span>সুপারভাইজার: {activeRow?.upTrip?.supervisor || selectedSupervisor || '—'}</span>
-                    <span>গাড়ি: {selectedVehicleRegNo || '—'}</span>
+                    <span>চেকার: {upCheckerText}</span>
                   </div>
                 </div>
 
@@ -2872,7 +2908,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
                     <span>
                       সুপারভাইজার: {activeRow?.downTrip?.supervisor || selectedSupervisor || '—'}
                     </span>
-                    <span>গাড়ি: {selectedVehicleRegNo || '—'}</span>
+                    <span>চেকার: {downCheckerText}</span>
                   </div>
                 </div>
 

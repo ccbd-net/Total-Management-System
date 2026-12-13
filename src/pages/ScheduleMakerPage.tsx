@@ -263,14 +263,12 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
             <button
               type="button"
               onClick={() => setDirection('UP')}
-              className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
-                direction === 'UP'
-                  ? 'bg-[#1e3a8a] border-[#1e3a8a] text-white shadow-xs'
-                  : 'bg-[#f8fafc] border-slate-200 text-slate-900 hover:bg-[#eff6ff]'
+              className={`vms-bevel-btn vms-glow-blue p-2.5 rounded-[6px] text-center transition-all cursor-pointer ${
+                direction === 'UP' ? 'vms-bevel-btn-active vms-glow-active' : ''
               }`}
             >
-              <div className="font-black text-xs">১. আপ ট্রিপ (UP TRIP)</div>
-              <div className={`text-[10px] mt-0.5 ${direction === 'UP' ? 'text-[#dbeafe]' : 'text-slate-600'}`}>
+              <div className="font-black text-xs vms-neon-label">১. আপ ট্রিপ (UP TRIP)</div>
+              <div className="text-[10px] mt-0.5 text-slate-600 dark:text-slate-300">
                 প্রান্তিক পয়েন্ট ➔ ঢাকা অভিমুখী
               </div>
             </button>
@@ -278,14 +276,12 @@ export const ScheduleMakerPage: React.FC<{ onScheduleCreated?: () => void }> = (
             <button
               type="button"
               onClick={() => setDirection('DOWN')}
-              className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
-                direction === 'DOWN'
-                  ? 'bg-[#1d4ed8] border-[#1d4ed8] text-white shadow-xs'
-                  : 'bg-[#f8fafc] border-slate-200 text-slate-900 hover:bg-[#eff6ff]'
+              className={`vms-bevel-btn vms-glow-emerald p-2.5 rounded-[6px] text-center transition-all cursor-pointer ${
+                direction === 'DOWN' ? 'vms-bevel-btn-active vms-glow-active' : ''
               }`}
             >
-              <div className="font-black text-xs">২. ডাউন ট্রিপ (DOWN TRIP)</div>
-              <div className={`text-[10px] mt-0.5 ${direction === 'DOWN' ? 'text-[#dbeafe]' : 'text-slate-600'}`}>
+              <div className="font-black text-xs vms-neon-label">২. ডাউন ট্রিপ (DOWN TRIP)</div>
+              <div className="text-[10px] mt-0.5 text-slate-600 dark:text-slate-300">
                 ঢাকা ➔ প্রান্তিক (ফিরতি ট্রিপ)
               </div>
             </button>

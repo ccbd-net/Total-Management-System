@@ -130,7 +130,7 @@ function getBengaliDayName(dateStr: string): string {
 export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> = ({
   onNavigateTo,
 }) => {
-  const { user } = useAuth();
+  const { user, canDeleteTrips } = useAuth();
   const { sendMessage } = useRealtime();
   const brandLogoUrl = useBrandLogoUrl();
   const companyName = user?.company?.name || 'Transport Organization Management System';
@@ -1585,188 +1585,204 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
           </div>
         </div>
 
-        {/* Operational Date + Filter + Template Controls Bar */}
-        <div className="px-3 py-2 bg-[#f8fafc] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          {/* Date Selector (Defaults to Tomorrow) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap max-w-full">
-            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 shrink-0 whitespace-nowrap">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
-              <span className="text-[11px] font-bold text-slate-600">তারিখ:</span>
-              <DateInput
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-                className="text-xs font-extrabold text-[#1e3a8a] font-mono tabular-nums"
-              />
+        {/* Compact Operational Date + 3-Tab Quick Bar + Tight Control Grid */}
+        <div className="p-2 bg-[#f8fafc] dark:bg-[#070d18] border-b border-slate-200 dark:border-[#1e3358] space-y-1.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+            {/* Row 1 (Date) + Row 2 (Tomorrow / Today / Yesterday's Vehicles 3-Tab Bar) */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 w-full lg:w-auto">
+              {/* Line 1: Date Picker Strip */}
+              <div className="flex items-center justify-between gap-2 vms-bevel-btn vms-glow-blue rounded-lg px-2.5 h-8 w-full sm:w-auto shrink-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Calendar className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
+                  <span className="text-[11px] font-bold vms-neon-label whitespace-nowrap">তারিখ:</span>
+                  <DateInput
+                    value={targetDate}
+                    onChange={(e) => setTargetDate(e.target.value)}
+                    className="text-xs font-extrabold text-[#1e3a8a] dark:text-white bg-transparent outline-none font-mono tabular-nums"
+                  />
+                </div>
+                <span className="text-[10.5px] font-bold text-[#0091d5] dark:text-[#00f0ff] whitespace-nowrap">
+                  {getBengaliDayName(targetDate)}
+                </span>
+              </div>
+
+              {/* Line 2: 3 Tabs — আগামীকাল / আজ / গতকালের গাড়ি */}
+              <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-0.5 rounded-lg vms-tab-group w-full sm:w-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTargetDate(tomorrowDate)}
+                  className={`h-7 px-2 rounded-md text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap text-center ${
+                    targetDate === tomorrowDate ? 'vms-tab-selected vms-glow-blue' : 'vms-tab-idle vms-glow-blue'
+                  }`}
+                >
+                  <span className="vms-neon-label">আগামীকাল</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTargetDate(todayDate)}
+                  className={`h-7 px-2 rounded-md text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap text-center ${
+                    targetDate === todayDate ? 'vms-tab-selected vms-glow-cyan' : 'vms-tab-idle vms-glow-cyan'
+                  }`}
+                >
+                  <span className="vms-neon-label">আজ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFillFromPreviousDay}
+                  disabled={fillingYesterday || loadingDaySchedules}
+                  className="h-7 px-1.5 rounded-md text-[10.5px] sm:text-[11px] font-bold cursor-pointer transition-all whitespace-nowrap vms-tab-idle vms-glow-emerald inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                  title="গতকালের আপ ট্রিপ অনুযায়ী ফাঁকা সারিতে গাড়ি ও সুপারভাইজার বসিয়ে নিন"
+                >
+                  <Copy className="w-3 h-3 text-[#1d63ff] dark:text-[#00ff7f] shrink-0" />
+                  <span className="truncate vms-neon-label">{fillingYesterday ? 'আনা হচ্ছে...' : 'গতকালের গাড়ি'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="inline-flex items-center gap-1 p-0.5 rounded-lg vms-tab-group shrink-0 whitespace-nowrap">
-              <button
-                type="button"
-                onClick={() => setTargetDate(tomorrowDate)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-all ${
-                  targetDate === tomorrowDate ? 'vms-tab-selected' : 'vms-tab-idle'
-                }`}
-              >
-                আগামীকাল
-              </button>
-              <button
-                type="button"
-                onClick={() => setTargetDate(todayDate)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-all ${
-                  targetDate === todayDate ? 'vms-tab-selected' : 'vms-tab-idle'
-                }`}
-              >
-                আজ
-              </button>
+            {/* Rows 3-5: Compact Section Filter, Search, Template Edit, New Section, Title & Save */}
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-1.5 w-full lg:w-auto">
+              {/* Row 3: Route Filter + Search */}
+              <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
+                <select
+                  value={selectedSectionFilter}
+                  onChange={(e) => setSelectedSectionFilter(e.target.value)}
+                  className="h-8 px-2 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg text-[11px] font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] w-full sm:w-auto min-w-0"
+                >
+                  <option value="ALL">সকল রুট ({toBengaliDigits(sections.length)})</option>
+                  {sections.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.title} ({toBengaliDigits(sec.rows.length)})
+                    </option>
+                  ))}
+                </select>
+
+                <div className="relative min-w-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-300 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="সময় / গাড়ি / সুভা..."
+                    className="h-8 pl-6 pr-2 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg text-[11px] font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] w-full sm:w-36"
+                  />
+                </div>
+              </div>
+
+              {/* Row 4: Template Edit + New Section */}
+              <div className="grid grid-cols-2 sm:flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditTemplateMode((v) => !v)}
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    editTemplateMode
+                      ? 'vms-tab-selected vms-glow-amber'
+                      : 'vms-bevel-btn vms-glow-amber'
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#d97706] dark:text-[#ffd000] shrink-0" />
+                  <span className="truncate vms-neon-label">{editTemplateMode ? 'এডিট চালু' : 'টেমপ্লেট এডিট'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewSectionRouteId(upRoutes[0]?.id || '');
+                    setNewSectionModalOpen(true);
+                  }}
+                  className="h-8 px-2.5 vms-bevel-btn vms-glow-blue rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
+                  <span className="vms-neon-label">নতুন সেকশন</span>
+                </button>
+              </div>
+
+              {/* Row 5: Chart Title + Save Template */}
+              <div className="grid grid-cols-[1fr_auto] sm:flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={chartTitle}
+                  onChange={(e) => {
+                    setChartTitle(e.target.value);
+                    setChartDirty(true);
+                  }}
+                  placeholder="চার্টের শিরোনাম/নোট..."
+                  className="h-8 px-2.5 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg text-[11px] font-medium text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] w-full sm:w-40 min-w-0"
+                />
+
+                <button
+                  type="button"
+                  onClick={handleSaveTemplate}
+                  disabled={savingTemplate}
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                    templateDirty
+                      ? 'vms-tab-selected vms-glow-emerald'
+                      : 'vms-bevel-btn vms-glow-blue'
+                  }`}
+                >
+                  <Save className="w-3.5 h-3.5 text-[#00a854] dark:text-[#00ff7f] shrink-0" />
+                  <span className="vms-neon-label">
+                    {savingTemplate
+                      ? 'সেভ...'
+                      : templateDirty
+                      ? 'টেমপ্লেট সেভ *'
+                      : 'টেমপ্লেট সংরক্ষণ'}
+                  </span>
+                </button>
+              </div>
             </div>
-
-            <button
-              type="button"
-              onClick={handleFillFromPreviousDay}
-              disabled={fillingYesterday || loadingDaySchedules}
-              className="min-h-[34px] px-2.5 py-1.5 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="গতকালের আপ ট্রিপ অনুযায়ী ফাঁকা সারিতে গাড়ি ও সুপারভাইজার বসিয়ে নিন"
-            >
-              <Copy className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <span>{fillingYesterday ? 'আনা হচ্ছে...' : 'আগের দিনের গাড়ি বসান'}</span>
-            </button>
-          </div>
-
-          {/* Section Filter, Search & Template Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={selectedSectionFilter}
-              onChange={(e) => setSelectedSectionFilter(e.target.value)}
-              className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
-            >
-              <option value="ALL">সকল রুট চার্ট ({toBengaliDigits(sections.length)})</option>
-              {sections.map((sec) => (
-                <option key={sec.id} value={sec.id}>
-                  {sec.title} ({toBengaliDigits(sec.rows.length)})
-                </option>
-              ))}
-            </select>
-
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="সময় / গাড়ি / সুভা খুঁজুন..."
-                className="min-h-[34px] pl-7 pr-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] w-44"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setEditTemplateMode((v) => !v)}
-              className={`min-h-[34px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${
-                editTemplateMode
-                  ? 'bg-[#1e3a8a] text-white border-[#1e3a8a]'
-                  : 'bg-white text-slate-800 border-slate-200 hover:bg-[#eff6ff]'
-              }`}
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>{editTemplateMode ? 'এডিট মোড চালু' : 'টেমপ্লেট এডিট'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setNewSectionRouteId(upRoutes[0]?.id || '');
-                setNewSectionModalOpen(true);
-              }}
-              className="min-h-[34px] px-2.5 py-1.5 bg-white hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <span>নতুন সেকশন</span>
-            </button>
-
-            <input
-              type="text"
-              value={chartTitle}
-              onChange={(e) => {
-                setChartTitle(e.target.value);
-                setChartDirty(true);
-              }}
-              placeholder="চার্টের শিরোনাম/নোট (ঐচ্ছিক)..."
-              className="min-h-[34px] px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-medium text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8] w-44"
-            />
-
-            <button
-              type="button"
-              onClick={handleSaveTemplate}
-              disabled={savingTemplate}
-              className={`min-h-[34px] px-3 py-1.5 rounded-lg text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                templateDirty
-                  ? 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white shadow-sm'
-                  : 'bg-white hover:bg-[#eff6ff] text-slate-800 border border-slate-200'
-              }`}
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>
-                {savingTemplate
-                  ? 'সংরক্ষণ হচ্ছে...'
-                  : templateDirty
-                  ? 'টেমপ্লেট সেভ *'
-                  : 'টেমপ্লেট সংরক্ষণ'}
-              </span>
-            </button>
           </div>
         </div>
 
-        {/* Clean Unboxed Status Strip (Zero Pill Sandwiches) */}
-        <div className="px-3.5 py-2 bg-white flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 font-semibold">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
-            <span className="text-slate-900 font-bold">
-              তারিখ: {formatBengaliDate(targetDate)} ({getBengaliDayName(targetDate)})
+        {/* Ultra-Compact Status Strip */}
+        <div className="px-2.5 py-1.5 bg-white dark:bg-[#0b1424] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10.5px] text-slate-700 dark:text-slate-200 font-semibold leading-snug">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+            <span className="text-slate-900 dark:text-white font-bold">
+              {formatBengaliDate(targetDate)} ({getBengaliDayName(targetDate)})
             </span>
-            <span className="text-slate-300">·</span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
             {activeSavedChart ? (
-              <span className="text-emerald-700 font-bold">
-                চার্ট সেভ অবস্থা: সংরক্ষিত ✓
+              <span className="text-[#00a854] dark:text-[#00ff7f] font-bold">
+                সংরক্ষিত ✓
               </span>
             ) : (
-              <span className="text-amber-700 font-bold">
-                চার্ট সেভ অবস্থা: অসংরক্ষিত
+              <span className="text-[#d97706] dark:text-[#ffd000] font-bold">
+                অসংরক্ষিত
               </span>
             )}
-            <span className="text-slate-300">·</span>
-            <span>মোট স্লট: {toBengaliDigits(summaryCounts.total)}</span>
-            <span className="text-slate-300">·</span>
-            <span className="text-[#1d4ed8] font-bold">
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span>স্লট: {toBengaliDigits(summaryCounts.total)}</span>
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-[#1d63ff] dark:text-[#2b95ff] font-bold">
               প্রস্তুত: {toBengaliDigits(summaryCounts.ready)}
             </span>
-            <span className="text-slate-300">·</span>
-            <span className="text-emerald-700 font-bold">
-              ইতিমধ্যে তৈরি: {toBengaliDigits(summaryCounts.created)}
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-[#00a854] dark:text-[#00ff7f] font-bold">
+              তৈরি: {toBengaliDigits(summaryCounts.created)}
             </span>
-            <span className="text-slate-300">·</span>
-            <span className="text-slate-500">
-              ফাঁকা (স্কিপ হবে): {toBengaliDigits(summaryCounts.empty)}
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-slate-500 dark:text-slate-400">
+              ফাঁকা: {toBengaliDigits(summaryCounts.empty)}
             </span>
-            <span className="text-slate-300">·</span>
-            <span className="text-[#0f594d] font-bold">
-              এভেইলেবল গাড়ি: {toBengaliDigits(Math.max(0, vehicles.length - nightHoldVehicleIds.size))}
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-[#00a854] dark:text-[#00ff7f] font-bold">
+              এভেইলেবল: {toBengaliDigits(Math.max(0, vehicles.length - nightHoldVehicleIds.size))}
             </span>
-            <span className="text-slate-300">·</span>
-            <span className="text-[#7c3f06] font-bold">
-              নাইট হোল্ড: {toBengaliDigits(nightHoldVehicleIds.size)}
+            <span className="text-slate-300 dark:text-slate-600">·</span>
+            <span className="text-[#d97706] dark:text-[#ffd000] font-bold">
+              হোল্ড: {toBengaliDigits(nightHoldVehicleIds.size)}
             </span>
             {summaryCounts.incomplete + summaryCounts.duplicate > 0 && (
               <>
-                <span className="text-slate-300">·</span>
-                <span className="text-red-600 font-bold">
-                  সতর্কতা/অসম্পূর্ণ:{' '}
-                  {toBengaliDigits(summaryCounts.incomplete + summaryCounts.duplicate)}
+                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span className="text-red-600 dark:text-[#ff4769] font-bold">
+                  সতর্কতা: {toBengaliDigits(summaryCounts.incomplete + summaryCounts.duplicate)}
                 </span>
               </>
             )}
           </div>
-          <div className="text-[10px] text-slate-500 tabular-nums">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
             {activeSavedChart?.updatedAt
-              ? `চার্ট সেভ: ${formatBengaliDate(activeSavedChart.updatedAt)} ${formatTime12Hour(
+              ? `সেভ: ${formatBengaliDate(activeSavedChart.updatedAt)} ${formatTime12Hour(
                   activeSavedChart.updatedAt
                 )}`
               : templateUpdatedAt
@@ -1779,45 +1795,47 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       </div>
 
       {/* Saved Date-Wise Charts Discovery Panel */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs print:hidden">
-        <div className="px-3.5 py-2 bg-[#f8fafc] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-white dark:bg-[#0d182b] border border-slate-200 dark:border-[#1e3358] rounded-xl overflow-hidden shadow-2xs print:hidden">
+        <div className="px-2.5 py-1.5 bg-[#f8fafc] dark:bg-[#070d18] border-b border-slate-200 dark:border-[#1e3358] flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
           <button
             type="button"
             onClick={() => setSavedListExpanded((v) => !v)}
-            className="flex items-center gap-2 text-left cursor-pointer"
+            className="no-bevel flex items-center gap-1.5 text-left cursor-pointer"
           >
-            <FolderOpen className="w-4 h-4 text-[#1d4ed8] shrink-0" />
-            <span className="text-xs font-extrabold text-[#1e3a8a]">
+            <FolderOpen className="w-4 h-4 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
+            <span className="text-xs font-extrabold text-[#1e3a8a] dark:text-white">
               তারিখ অনুযায়ী সংরক্ষিত চার্ট তালিকা ({toBengaliDigits(savedChartSummaries.length)})
             </span>
             {savedListExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
+              <ChevronUp className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
             ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
             )}
           </button>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {savedListExpanded && savedChartSummaries.length > 0 && (
-              <div className="relative">
-                <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="grid grid-cols-[1fr_auto] sm:flex items-center gap-1.5 w-full sm:w-auto">
+            {savedListExpanded && savedChartSummaries.length > 0 ? (
+              <div className="relative min-w-0">
+                <Search className="w-3 h-3 text-slate-400 dark:text-slate-300 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={savedListQuery}
                   onChange={(e) => setSavedListQuery(e.target.value)}
-                  placeholder="তারিখ বা শিরোনাম খুঁজুন..."
-                  className="min-h-[30px] pl-6 pr-2 py-0.5 bg-white border border-slate-200 rounded-md text-[11px] font-medium text-slate-800 outline-none focus:ring-2 focus:ring-[#1d4ed8] w-44"
+                  placeholder="তারিখ বা শিরোনাম..."
+                  className="h-7 pl-6 pr-2 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-md text-[11px] font-medium text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-[#1d4ed8] w-full sm:w-40"
                 />
               </div>
+            ) : (
+              <div className="sm:hidden" />
             )}
             <button
               type="button"
               onClick={() => handleSaveDatedChart(false)}
               disabled={savingDatedChart}
-              className="min-h-[30px] px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              className="h-7 px-2.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-md text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
-              <Save className="w-3 h-3" />
-              <span>বর্তমান তারিখ ({formatBengaliDate(targetDate)}) সেভ করুন</span>
+              <Save className="w-3 h-3 shrink-0" />
+              <span>বর্তমান ({formatBengaliDate(targetDate)}) সেভ</span>
             </button>
           </div>
         </div>
@@ -1828,15 +1846,15 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               এখনো কোনো তারিখের চার্ট সেভ করা হয়নি। উপরে গাড়ি বা সুপারভাইজার দিয়ে &ldquo;তারিখসহ চার্ট সেভ&rdquo; বা &ldquo;সব প্রস্তুত ট্রিপ তৈরি করুন&rdquo; চাপলে তারিখ অনুযায়ী এখানে তালিকা দেখা যাবে।
             </div>
           ) : (
-            <div className="overflow-x-auto max-h-56 overflow-y-auto">
+            <div className="overflow-x-auto max-h-64 overflow-y-auto">
               <table className="w-full border-collapse text-left">
-                <thead className="sticky top-0 z-10 bg-[#eff6ff] border-b border-slate-200 text-[11px] font-extrabold text-[#1e3a8a]">
+                <thead className="sticky top-0 z-10 bg-[#eff6ff] border-b border-slate-200 text-[10.5px] font-extrabold text-[#1e3a8a]">
                   <tr>
-                    <th className="py-1.5 px-3 border-r border-slate-200">তারিখ ও বার</th>
-                    <th className="py-1.5 px-3 border-r border-slate-200">চার্টের বিবরণ</th>
-                    <th className="py-1.5 px-3 border-r border-slate-200 text-center">এন্ট্রি / তৈরি ট্রিপ</th>
-                    <th className="py-1.5 px-3 border-r border-slate-200">সর্বশেষ আপডেট</th>
-                    <th className="py-1.5 px-3 text-center w-44">অ্যাকশন</th>
+                    <th className="py-1.5 px-2 border-r border-slate-200">তারিখ ও বার</th>
+                    <th className="py-1.5 px-2 border-r border-slate-200">বিবরণ</th>
+                    <th className="py-1.5 px-2 border-r border-slate-200 text-center">এন্ট্রি / ট্রিপ</th>
+                    <th className="py-1.5 px-2 border-r border-slate-200">সর্বশেষ আপডেট</th>
+                    <th className="py-1.5 px-1.5 text-center w-[76px]">অ্যাকশন</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1860,51 +1878,72 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                             isCurrent ? 'bg-[#eff6ff]' : 'hover:bg-[#f8fafc]'
                           }`}
                         >
-                          <td className="py-1.5 px-3 border-r border-slate-100 font-bold text-slate-900 whitespace-nowrap">
-                            <span>{formatBengaliDate(item.date)}</span>
-                            <span className="text-[11px] font-semibold text-slate-600 ml-1.5">
-                              ({getBengaliDayName(item.date)})
-                            </span>
+                          {/* 1. তারিখ / বার / খোলা আছে (৩ লাইন) */}
+                          <td className="py-1.5 px-2 border-r border-slate-100 align-middle whitespace-nowrap">
+                            <div className="font-extrabold text-slate-900 text-[11px] leading-tight">
+                              {formatBengaliDate(item.date)}
+                            </div>
+                            <div className="text-[10px] font-semibold text-slate-600 leading-tight mt-0.5">
+                              {getBengaliDayName(item.date)}
+                            </div>
                             {isCurrent && (
-                              <span className="ml-2 text-[10px] font-extrabold text-[#1d4ed8]">
-                                · খোলা আছে
+                              <span className="inline-block mt-0.5 px-1.5 py-0 vms-info-chip text-[9.5px] font-extrabold leading-tight">
+                                খোলা আছে
                               </span>
                             )}
                           </td>
-                          <td className="py-1.5 px-3 border-r border-slate-100 text-slate-700 font-semibold">
-                            <span>{item.title || (item.hasSavedChart ? 'সংরক্ষিত ডিজিটাল চার্ট' : 'তৈরিকৃত আপ ট্রিপ')}</span>
-                            <span className="text-[10px] text-slate-500 ml-1.5">
+
+                          {/* 2. চার্টের বিবরণ */}
+                          <td className="py-1.5 px-2 border-r border-slate-100 align-middle text-slate-700 font-semibold">
+                            <div className="text-[11px] font-bold leading-tight">
+                              {item.title || (item.hasSavedChart ? 'সংরক্ষিত ডিজিটাল চার্ট' : 'তৈরিকৃত আপ ট্রিপ')}
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5 leading-tight tabular-nums">
                               ({toBengaliDigits(item.totalSlots)} স্লট)
-                            </span>
+                            </div>
                           </td>
-                          <td className="py-1.5 px-3 border-r border-slate-100 text-center tabular-nums font-bold">
-                            <span className="text-[#1d4ed8]">
+
+                          {/* 3. এন্ট্রি / ট্রিপ */}
+                          <td className="py-1.5 px-2 border-r border-slate-100 text-center align-middle tabular-nums font-bold whitespace-nowrap">
+                            <div className="text-[10.5px] text-[#1d63ff] dark:text-[#2b95ff] leading-tight">
                               এন্ট্রি: {toBengaliDigits(item.filledCount)}
-                            </span>
-                            <span className="text-slate-300 mx-1.5">·</span>
-                            <span className="text-emerald-700">
+                            </div>
+                            <div className="text-[10.5px] text-[#00a854] dark:text-[#00ff7f] leading-tight mt-0.5">
                               ট্রিপ: {toBengaliDigits(item.createdCount)}
-                            </span>
+                            </div>
                           </td>
-                          <td className="py-1.5 px-3 border-r border-slate-100 text-[11px] text-slate-600 tabular-nums whitespace-nowrap">
-                            {item.updatedAt
-                              ? `${formatBengaliDate(item.updatedAt)} ${formatTime12Hour(item.updatedAt)}`
-                              : '-'}
-                            {item.updatedBy ? ` · ${item.updatedBy}` : ''}
+
+                          {/* 4. সর্বশেষ আপডেট (তারিখ / সময় / নাম - ৩ লাইন) */}
+                          <td className="py-1.5 px-2 border-r border-slate-100 align-middle text-[10.5px] text-slate-600 tabular-nums whitespace-nowrap">
+                            <div className="font-bold text-slate-800 leading-tight">
+                              {item.updatedAt ? formatBengaliDate(item.updatedAt) : '-'}
+                            </div>
+                            {item.updatedAt && (
+                              <div className="text-[10px] font-semibold text-slate-600 leading-tight mt-0.5">
+                                {formatTime12Hour(item.updatedAt)}
+                              </div>
+                            )}
+                            {item.updatedBy && (
+                              <div className="text-[10px] font-bold text-[#0091d5] dark:text-[#00f0ff] leading-tight mt-0.5 truncate max-w-[100px]">
+                                {item.updatedBy}
+                              </div>
+                            )}
                           </td>
-                          <td className="py-1.5 px-3 text-center">
-                            <div className="inline-flex items-center gap-1">
+
+                          {/* 5. অ্যাকশন (৩ লাইনে বাটন: খুলুন / এডিট / ডিলিট) */}
+                          <td className="py-1.5 px-1.5 text-center align-middle w-[76px]">
+                            <div className="flex flex-col items-stretch gap-1 w-full">
                               <button
                                 type="button"
                                 onClick={() => setTargetDate(item.date)}
-                                className={`px-2 py-1 rounded text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                                className={`w-full px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer leading-tight ${
                                   isCurrent
                                     ? 'bg-[#1d4ed8] text-white'
                                     : 'bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1e3a8a]'
                                 }`}
                                 title="এই তারিখের চার্ট খুলুন"
                               >
-                                <FolderOpen className="w-3 h-3" />
+                                <FolderOpen className="w-2.5 h-2.5 shrink-0" />
                                 <span>খুলুন</span>
                               </button>
                               <button
@@ -1913,26 +1952,28 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                                   setTargetDate(item.date);
                                   setEditTemplateMode(true);
                                 }}
-                                className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                className="w-full px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer leading-tight"
                                 title="এই তারিখের চার্ট এডিট করুন"
                               >
-                                <Edit3 className="w-3 h-3" />
+                                <Edit3 className="w-2.5 h-2.5 shrink-0" />
                                 <span>এডিট</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDeleteChartModal({
-                                    summary: item,
-                                    deleteSchedules: false,
-                                  })
-                                }
-                                className="px-2 py-1 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                                title="এই তারিখের চার্ট ডিলিট করুন"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>ডিলিট</span>
-                              </button>
+                              {canDeleteTrips && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteChartModal({
+                                      summary: item,
+                                      deleteSchedules: false,
+                                    })
+                                  }
+                                  className="w-full px-1.5 py-0.5 rounded bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer leading-tight"
+                                  title="এই তারিখের চার্ট ডিলিট করুন"
+                                >
+                                  <Trash2 className="w-2.5 h-2.5 shrink-0" />
+                                  <span>ডিলিট</span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2107,7 +2148,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                 className="bg-white border border-slate-200 rounded-xl overflow-hidden"
               >
                 {/* Section Header Strip (Collapsible Route Drawer) */}
-                <div className="px-3 py-2 bg-[#eff6ff] border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+                <div className="px-2.5 py-1.5 bg-[#eff6ff] border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-1">
                   <div className="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
@@ -2252,27 +2293,27 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                   <table className="w-full border-collapse text-left">
                     <thead>
                       <tr className="bg-[#f8fafc] border-b border-slate-200 text-[11px] font-extrabold text-slate-700">
-                        <th className="py-2 px-2.5 border-r border-slate-200 w-14 text-center">
+                        <th className="py-1.5 px-2 border-r border-slate-200 w-12 text-center">
                           ক্রম
                         </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 w-36">
+                        <th className="py-1.5 px-2 border-r border-slate-200 w-32">
                           সময়
                         </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[160px]">
+                        <th className="py-1.5 px-2 border-r border-slate-200 min-w-[155px]">
                           গাড়ি নাম্বার
                         </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[150px]">
+                        <th className="py-1.5 px-2 border-r border-slate-200 min-w-[140px]">
                           সুপারভাইজার
                         </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[170px]">
+                        <th className="py-1.5 px-2 border-r border-slate-200 min-w-[160px]">
                           রুটের নাম
                         </th>
-                        <th className="py-2 px-2.5 border-r border-slate-200 min-w-[140px]">
+                        <th className="py-1.5 px-2 border-r border-slate-200 min-w-[130px]">
                           ড্রাইভার
                         </th>
-                        <th className="py-2 px-2.5 min-w-[150px]">অবস্থা</th>
+                        <th className="py-1.5 px-2 min-w-[135px]">অবস্থা</th>
                         {editTemplateMode && (
-                          <th className="py-2 px-2 border-l border-slate-200 w-24 text-center">
+                          <th className="py-1.5 px-2 border-l border-slate-200 w-24 text-center">
                             সারি নিয়ন্ত্রণ
                           </th>
                         )}
@@ -2481,20 +2522,22 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                                         >
                                           <Edit3 className="w-3.5 h-3.5" />
                                         </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setDeleteCreatedRowModal({
-                                              sectionId: sec.id,
-                                              rowId: row.id,
-                                              schedule: info.createdSchedule!,
-                                            })
-                                          }
-                                          title="এই ট্রিপ ডিলিট করুন"
-                                          className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                        {canDeleteTrips && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setDeleteCreatedRowModal({
+                                                sectionId: sec.id,
+                                                rowId: row.id,
+                                                schedule: info.createdSchedule!,
+                                              })
+                                            }
+                                            title="এই ট্রিপ ডিলিট করুন"
+                                            className="p-1 rounded hover:bg-red-100 text-red-600 cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
                                       </div>
                                     </>
                                   )

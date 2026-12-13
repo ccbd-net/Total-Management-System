@@ -23,7 +23,6 @@ import {
   RefreshCw,
   X,
   Trash2,
-  Lock,
   Navigation,
   Clock,
 } from 'lucide-react';
@@ -237,10 +236,6 @@ export const CountersPage: React.FC = () => {
   };
 
   const handleDeleteCounter = (cnt: Counter) => {
-    if (cnt.isSystemFixed) {
-      setErrorMsg('স্থায়ী রোড বুকিং কাউন্টার মুছে ফেলা যাবে না।');
-      return;
-    }
     setErrorMsg('');
     setSuccessMsg('');
     setConfirmDeleteTarget(cnt);
@@ -407,12 +402,6 @@ export const CountersPage: React.FC = () => {
                       </span>
                     )}
                     <h3 className="font-bold text-xs truncate text-slate-900 dark:text-white">{cnt.name}</h3>
-                    {cnt.isSystemFixed && (
-                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-[9px] font-extrabold text-[#15803d] dark:text-[#22ff66] shrink-0">
-                        <Lock className="w-2.5 h-2.5" />
-                        <span>স্থায়ী</span>
-                      </span>
-                    )}
                   </div>
                   <span className="px-1.5 py-0.5 rounded bg-white/75 dark:bg-[#0f1f3d] border border-[#b6c5d8] dark:border-[#496dad] text-[10px] font-mono font-bold text-slate-900 dark:text-[#ccf8ff] shrink-0">
                     {cnt.code}
@@ -421,8 +410,8 @@ export const CountersPage: React.FC = () => {
 
                 {/* Excel Sheet Rows */}
                 <div className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] text-[11px]">
-                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[#f1f5f9]">
-                    <span className="font-bold text-slate-700">
+                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-[#f1f5f9] dark:bg-[#0f1c33]">
+                    <span className="font-bold text-slate-700 dark:text-slate-200">
                       {cnt.tripDirection === 'UP'
                         ? 'আপ ট্রিপ'
                         : cnt.tripDirection === 'DOWN'
@@ -431,54 +420,54 @@ export const CountersPage: React.FC = () => {
                       · {cnt.counterType === 'master_booking' ? 'মাষ্টার' : 'রোড'}
                     </span>
                     <span
-                      className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                      className={`px-1.5 py-0.2 rounded text-[10px] font-bold vms-info-chip ${
                         cnt.status === 'active'
-                          ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
-                          : 'bg-[#f8fafc] text-slate-600 border border-slate-200'
+                          ? 'vms-glow-blue'
+                          : ''
                       }`}
                     >
                       {cnt.status === 'active' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
                     </span>
                   </div>
 
-                  <div className="px-3 py-1.5 flex items-start gap-1.5 text-slate-700 bg-white">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-[#1d4ed8] mt-0.5" />
+                  <div className="px-3 py-1.5 flex items-start gap-1.5 text-slate-700 dark:text-slate-200 bg-white dark:bg-[#0b1424]">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 text-[#1d4ed8] dark:text-[#38bdf8] mt-0.5" />
                     <span className="line-clamp-1">{cnt.address || 'ঠিকানা দেওয়া হয়নি'}</span>
                   </div>
 
-                  <div className="px-3 py-1.5 flex items-center justify-between text-slate-700 bg-[#f1f5f9]">
+                  <div className="px-3 py-1.5 flex items-center justify-between text-slate-700 dark:text-slate-200 bg-[#f1f5f9] dark:bg-[#0f1c33]">
                     <span className="flex items-center gap-1.5 font-mono">
-                      <Phone className="w-3 h-3 text-[#1d4ed8]" />
+                      <Phone className="w-3 h-3 text-[#1d4ed8] dark:text-[#38bdf8]" />
                       <span>{cnt.phone || 'ফোন নেই'}</span>
                     </span>
-                    <span className="font-bold text-slate-800">
+                    <span className="font-bold text-slate-800 dark:text-white">
                       অপারেটর: {toBengaliDigits(cnt.assignedUsers?.length || 0)} জন
                     </span>
                   </div>
 
-                  <div className="px-3 py-1.5 flex items-center justify-between bg-white">
-                    <span className="text-slate-600">সিট রঙ:</span>
+                  <div className="px-3 py-1.5 flex items-center justify-between bg-white dark:bg-[#0b1424]">
+                    <span className="text-slate-600 dark:text-slate-300">সিট রঙ:</span>
                     <div className="flex items-center gap-1.5">
                       <span
-                        className="w-3.5 h-3.5 rounded border border-slate-200"
+                        className="w-3.5 h-3.5 rounded border border-slate-200 dark:border-[#1e3358]"
                         style={{ backgroundColor: cnt.seatColor }}
                       />
-                      <span className="font-mono font-bold text-slate-800">{cnt.seatColor}</span>
+                      <span className="font-mono font-bold text-slate-800 dark:text-white">{cnt.seatColor}</span>
                     </div>
                   </div>
 
-                  <div className="px-3 py-1.5 flex items-center justify-between bg-[#f1f5f9]">
-                    <span className="text-slate-700 font-semibold">
+                  <div className="px-3 py-1.5 flex items-center justify-between bg-[#f1f5f9] dark:bg-[#0f1c33]">
+                    <span className="text-slate-700 dark:text-slate-200 font-semibold">
                       যাত্রী ভাড়া: {cnt.passengerFare && cnt.passengerFare > 0 ? formatTaka(cnt.passengerFare) : 'নির্ধারিত নয়'}
                     </span>
-                    <span className="font-bold text-[#1d4ed8]">
+                    <span className="font-bold text-[#1d4ed8] dark:text-[#38bdf8]">
                       কমিশন: {toBengaliDigits(cnt.commissionPercent || 0)}%
                     </span>
                   </div>
 
-                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-white text-[10.5px]">
+                  <div className="px-3 py-1.5 flex items-center justify-between gap-2 bg-white dark:bg-[#0b1424] text-[10.5px]">
                     {typeof cnt.lat === 'number' && typeof cnt.lng === 'number' ? (
-                      <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700">
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 dark:text-[#00ff7f]">
                         <Navigation className="w-3 h-3 shrink-0" />
                         <span>
                           GPS: {cnt.lat.toFixed(4)}, {cnt.lng.toFixed(4)}
@@ -491,23 +480,23 @@ export const CountersPage: React.FC = () => {
                       </span>
                     )}
                     {typeof cnt.estimatedMinutesFromOrigin === 'number' && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1d4ed8] font-mono font-extrabold">
-                        <Clock className="w-2.5 h-2.5" />
-                        +{toBengaliDigits(cnt.estimatedMinutesFromOrigin)} মি.
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 vms-info-chip vms-glow-blue font-mono font-extrabold">
+                        <Clock className="w-2.5 h-2.5 text-[#1d4ed8] dark:text-[#38bdf8]" />
+                        <span>+{toBengaliDigits(cnt.estimatedMinutesFromOrigin)} মি.</span>
                       </span>
                     )}
                   </div>
 
-                  {!cnt.isSystemFixed && Array.isArray(cnt.routeIds) && cnt.routeIds.length > 0 && (
-                    <div className="px-3 py-1 bg-[#f8fafc] flex items-center gap-1 flex-wrap text-[10px]">
-                      <span className="font-bold text-slate-500">রুট:</span>
+                  {Array.isArray(cnt.routeIds) && cnt.routeIds.length > 0 && (
+                    <div className="px-3 py-1 bg-[#f8fafc] dark:bg-[#09111f] flex items-center gap-1 flex-wrap text-[10px]">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">রুট:</span>
                       {cnt.routeIds.map((rid) => {
                         const r = routes.find((rt) => rt.id === rid);
                         if (!r) return null;
                         return (
                           <span
                             key={rid}
-                            className="px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] font-bold"
+                            className="px-1.5 py-0.5 vms-info-chip font-bold"
                           >
                             {r.routeNumber ? `#${toBengaliDigits(r.routeNumber)} ` : ''}
                             {r.name}
@@ -521,15 +510,7 @@ export const CountersPage: React.FC = () => {
 
               {/* Actions */}
               {isMasterAdmin && (
-                <div className="px-3 py-1.5 border-t border-[#b6c5d8] dark:border-[#4163a1] bg-[#f8fafc] flex items-center justify-between gap-1.5">
-                  {cnt.isSystemFixed ? (
-                    <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
-                      <Lock className="w-3 h-3 text-[#15803d]" />
-                      <span>সিস্টেম স্থায়ী কাউন্টার</span>
-                    </span>
-                  ) : (
-                    <span />
-                  )}
+                <div className="px-3 py-1.5 border-t border-[#b6c5d8] dark:border-[#4163a1] bg-[#f8fafc] dark:bg-[#09111f] flex items-center justify-end gap-1.5">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -540,17 +521,15 @@ export const CountersPage: React.FC = () => {
                       <Edit className="w-3 h-3" />
                       <span>এডিট</span>
                     </button>
-                    {!cnt.isSystemFixed && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCounter(cnt)}
-                        className="px-2 py-1 text-red-600 bg-white hover:bg-red-50 border border-slate-200 rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                        title="মুছে ফেলুন"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>ডিলিট</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCounter(cnt)}
+                      className="px-2 py-1 text-red-600 bg-white hover:bg-red-50 border border-slate-200 rounded-md transition-colors text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                      title="মুছে ফেলুন"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>ডিলিট</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -585,15 +564,6 @@ export const CountersPage: React.FC = () => {
                   </div>
                 )}
 
-                {editingCounter?.isSystemFixed && (
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-[#15803d] flex items-center gap-2">
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <span>
-                      এটি সিস্টেমের স্থায়ী রোড বুকিং কাউন্টার। এর নাম, ধরন, ট্রিপ দিক ও সক্রিয় অবস্থা লক করা আছে; তবে রঙ, ভাড়া ও কমিশন পরিবর্তন করা যাবে।
-                    </span>
-                  </div>
-                )}
-
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1.5">
                     কাউন্টারের ধরণ (Counter Category) *
@@ -601,11 +571,8 @@ export const CountersPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
                       type="button"
-                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setCounterType('master_booking')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-                      } ${
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                         counterType === 'master_booking'
                           ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -622,11 +589,8 @@ export const CountersPage: React.FC = () => {
 
                     <button
                       type="button"
-                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setCounterType('road_booking')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-                      } ${
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                         counterType === 'road_booking'
                           ? 'bg-[#eff6ff] border-[#1e3a8a] text-slate-900 ring-2 ring-[#1e3a8a]/20'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -651,11 +615,8 @@ export const CountersPage: React.FC = () => {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setTripDirection('UP')}
-                      className={`p-2.5 rounded-xl border text-center transition-all ${
-                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-                      } ${
+                      className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
                         tripDirection === 'UP'
                           ? 'bg-[#eff6ff] border-[#1d4ed8] text-slate-900 ring-2 ring-[#1d4ed8]/20 font-bold'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -666,11 +627,8 @@ export const CountersPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onClick={() => setTripDirection('DOWN')}
-                      className={`p-2.5 rounded-xl border text-center transition-all ${
-                        editingCounter?.isSystemFixed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-                      } ${
+                      className={`p-2.5 rounded-xl border text-center transition-all cursor-pointer ${
                         tripDirection === 'DOWN'
                           ? 'bg-[#eff6ff] border-[#1e3a8a] text-slate-900 ring-2 ring-[#1e3a8a]/20 font-bold'
                           : 'bg-[#f8fafc] border-slate-200 text-slate-700 hover:bg-[#eff6ff]/50'
@@ -692,10 +650,9 @@ export const CountersPage: React.FC = () => {
                   <input
                     type="text"
                     value={name ?? ''}
-                    disabled={Boolean(editingCounter?.isSystemFixed)}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="যেমন: মাদারীপুর নতুন বাস টার্মিনাল কাউন্টার"
-                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-65 disabled:cursor-not-allowed"
+                    className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     required
                   />
                 </div>
@@ -833,7 +790,7 @@ export const CountersPage: React.FC = () => {
                 </div>
 
                 {/* Specific Route Binding (prevents mixing UP/DOWN counters across routes in Maps) */}
-                {!editingCounter?.isSystemFixed && routes.length > 0 && (
+                {routes.length > 0 && (
                   <div className="p-2.5 rounded-xl bg-[#f8fafc] border border-slate-200 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-800">
@@ -933,9 +890,8 @@ export const CountersPage: React.FC = () => {
                     <label className="block text-xs font-bold text-slate-800 mb-1">স্ট্যাটাস</label>
                     <select
                       value={status ?? 'active'}
-                      disabled={Boolean(editingCounter?.isSystemFixed)}
                       onChange={(e) => setStatus(e.target.value as any)}
-                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 disabled:opacity-65 disabled:cursor-not-allowed"
+                      className="w-full px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900"
                     >
                       <option value="active">সক্রিয় (Active)</option>
                       <option value="inactive">নিষ্ক্রিয় (Inactive)</option>

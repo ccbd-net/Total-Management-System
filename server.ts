@@ -43,9 +43,20 @@ async function startServer() {
   const cliPortRaw = getCliArgValue('port');
   const cliPort = cliPortRaw && !isNaN(Number(cliPortRaw)) ? Number(cliPortRaw) : undefined;
   const cliHost = getCliArgValue('host');
-  const isProduction = process.env.NODE_ENV === 'production';
+  const distPath = path.resolve(__dirname, 'dist');
+  const hasBuiltDist = fs.existsSync(path.join(distPath, 'index.html'));
+  const isDevContainer =
+    process.env.NODE_ENV === 'development' || Boolean(process.env.DEFAULT_APP_PORT);
+  const isProduction =
+    process.env.NODE_ENV === 'production' || (!isDevContainer && hasBuiltDist);
   const PORT = cliPort ?? (isProduction ? Number(process.env.PORT) || 3000 : 3000);
   const HOST = cliHost || '0.0.0.0';
+
+  const quickSqlSync = () =>
+    Promise.race([
+      db.ensureSqlSynced().catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]);
 
   // JSON Body Parser with 50MB limit for high-res logo and image uploads
   app.use(express.json({ limit: '50mb' }));
@@ -58,7 +69,7 @@ async function startServer() {
 
   // Explicitly serve /sw.js with dynamic brand version so SW updates propagate automatically
   app.get('/sw.js', async (_req, res) => {
-    await db.ensureSqlSynced().catch(() => {});
+    await quickSqlSync();
     const version = db.getBrandAssetVersion();
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
     res.setHeader('Service-Worker-Allowed', '/');
@@ -77,7 +88,7 @@ async function startServer() {
 
   // Explicitly serve dynamic manifest with current brand asset version (?v=...) and optional company portal (?company=slug)
   app.get(['/manifest.json', '/manifest.webmanifest'], async (req, res) => {
-    await db.ensureSqlSynced().catch(() => {});
+    await quickSqlSync();
     const version = db.getBrandAssetVersion();
     const baseManifest = getDynamicManifest(version);
     const rawCompany = typeof req.query.company === 'string' ? req.query.company.trim() : '';
@@ -85,7 +96,9 @@ async function startServer() {
     if (rawCompany) {
       const lower = rawCompany.toLowerCase();
       const upper = rawCompany.toUpperCase();
-      const matchedCompany = db
+      const demoCfg = db.getDemoPortalConfig();
+      const demoSlug = (demoCfg.demoSlug || 'transport-org').toLowerCase();
+      let matchedCompany = db
         .getCompanies()
         .find(
           (c) =>
@@ -93,6 +106,9 @@ async function startServer() {
             c.id === rawCompany ||
             c.companyCode?.toUpperCase() === upper
         );
+      if (!matchedCompany && demoCfg.enabled && (lower === demoSlug || lower === 'transport-org')) {
+        matchedCompany = db.ensureDemoCompanySeeded(lower);
+      }
       if (matchedCompany) {
         const portalSlug = matchedCompany.slug || matchedCompany.id;
         baseManifest.name = matchedCompany.name;
@@ -230,10 +246,12 @@ async function startServer() {
     });
   } else {
     // Production mode: Serve built client assets
-    const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distPath, 'index.html'));
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        return res.status(404).json({ error: 'API endpoint not found' });
+      }
+      return res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }
 
@@ -244,7 +262,21 @@ async function startServer() {
 
   httpServer.listen(PORT, HOST, () => {
     console.log(`🚌 ZB SYSTEM Server running on http://${HOST}:${PORT}`);
+    // Warm up SQL snapshot sync in background without blocking container startup probe
+    void db.ensureSqlSynced().catch(() => {});
   });
+
+  const gracefulShutdown = () => {
+    httpServer.close(() => {
+      db.flushToSql()
+        .catch(() => {})
+        .finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', gracefulShutdown);
+  process.on('SIGINT', gracefulShutdown);
 }
 
 startServer().catch((err) => {

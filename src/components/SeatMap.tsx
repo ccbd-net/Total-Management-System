@@ -72,6 +72,22 @@ export const SeatMap: React.FC<SeatMapProps> = ({
     return map;
   }, [bookedSeats, counters]);
 
+  const bookedCountersLegend = React.useMemo(() => {
+    const groups = new Map<string, { key: string; counterName: string; color: string; count: number }>();
+    for (const info of seatBookingMap.values()) {
+      const key = info.booking.counterId || info.counterName;
+      const existing = groups.get(key) || {
+        key,
+        counterName: info.counterName,
+        color: info.color,
+        count: 0,
+      };
+      existing.count += 1;
+      groups.set(key, existing);
+    }
+    return Array.from(groups.values()).sort((a, b) => b.count - a.count);
+  }, [seatBookingMap]);
+
   const standardRowLetters = getStandardRowLetters(normalizedCapacity);
   const rearRowConfig = getRearRowConfig(normalizedCapacity);
 
@@ -122,7 +138,9 @@ export const SeatMap: React.FC<SeatMapProps> = ({
     const fareTooltip = perSeatAmount > 0 ? ` | ভাড়া: ${toBengaliDigits(perSeatAmount)} টাকা` : '';
     const tooltipText =
       isBooked && isBookedInfo
-        ? `সিট: ${seatId}${fareTooltip} | কাউন্টার: ${isBookedInfo.counterName} | যাত্রী: ${isBookedInfo.booking.passengerName} (${isBookedInfo.booking.passengerPhone || 'ফোন নেই'}) | টিকিট: ${isBookedInfo.booking.ticketNo}`
+        ? isBookedInfo.booking.passengerName
+          ? `সিট: ${seatId}${fareTooltip} | কাউন্টার: ${isBookedInfo.counterName} | যাত্রী: ${isBookedInfo.booking.passengerName} (${isBookedInfo.booking.passengerPhone || 'ফোন নেই'}) | টিকিট: ${isBookedInfo.booking.ticketNo}`
+          : `সিট: ${seatId} | কাউন্টার: ${isBookedInfo.counterName} (বুকড)`
         : `সিট: ${seatId}${fareTooltip} (বুকিং করতে ক্লিক করুন)`;
 
     const sizeClasses =
@@ -302,7 +320,9 @@ export const SeatMap: React.FC<SeatMapProps> = ({
         <div className="grid grid-cols-2 gap-2 text-xs">
           <div className="flex items-center gap-2">
             <div className="w-4 h-4 rounded border vms-seat-idle no-dark-surface"></div>
-            <span className="text-slate-600 dark:text-slate-300">খালি আসন</span>
+            <span className="text-slate-600 dark:text-slate-300">
+              খালি আসন ({toBengaliDigits(Math.max(0, effectiveTotalSeats - seatBookingMap.size))})
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <div
@@ -312,6 +332,24 @@ export const SeatMap: React.FC<SeatMapProps> = ({
             <span className="text-slate-600 dark:text-slate-200 font-medium">আপনার নির্বাচিত সিট</span>
           </div>
         </div>
+
+        {bookedCountersLegend.length > 0 && (
+          <div className="mt-2 pt-2 border-t border-slate-200 dark:border-[#1e3358] flex flex-wrap gap-1.5">
+            {bookedCountersLegend.map((item) => (
+              <span
+                key={item.key}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md vms-info-chip text-[10.5px] font-bold text-slate-800 dark:text-slate-100"
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/40"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span className="truncate max-w-[140px]">{item.counterName}</span>
+                <span className="tabular-nums opacity-80">({toBengaliDigits(item.count)})</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

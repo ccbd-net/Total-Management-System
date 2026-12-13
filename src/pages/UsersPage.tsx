@@ -34,14 +34,29 @@ export const UsersPage: React.FC<{
   subTab?: UsersSubTab;
   onSubTabChange?: (tab: UsersSubTab) => void;
 }> = ({ subTab, onSubTabChange }) => {
-  const { user: currentUser, isManager1Only, isSystemDeveloper, activeCompanyId } = useAuth();
-  const [activeTab, setActiveTabState] = useState<UsersSubTab>(subTab || 'users');
+  const {
+    user: currentUser,
+    isManager1Only,
+    canManageUsers,
+    canManageStaffDirectory,
+    isSystemDeveloper,
+    activeCompanyId,
+  } = useAuth();
+  const [activeTab, setActiveTabState] = useState<UsersSubTab>(
+    subTab || (canManageUsers ? 'users' : 'supervisors')
+  );
 
   useEffect(() => {
     if (subTab && subTab !== activeTab) {
-      setActiveTabState(subTab);
+      if (!canManageUsers && (subTab === 'users' || subTab === 'create_user')) {
+        setActiveTabState('supervisors');
+      } else {
+        setActiveTabState(subTab);
+      }
+    } else if (!canManageUsers && (activeTab === 'users' || activeTab === 'create_user')) {
+      setActiveTabState('supervisors');
     }
-  }, [subTab]);
+  }, [subTab, canManageUsers]);
 
   const setActiveTab = (tab: UsersSubTab) => {
     setActiveTabState(tab);
@@ -99,7 +114,9 @@ export const UsersPage: React.FC<{
     setLoading(true);
     try {
       const [uRes, cRes, sRes, dRes] = await Promise.all([
-        api.getUsers(),
+        canManageUsers
+          ? api.getUsers().catch(() => ({ users: [] as User[] }))
+          : Promise.resolve({ users: [] as User[] }),
         api.getCounters(),
         api.getSupervisors(),
         api.getDrivers(),
@@ -117,7 +134,7 @@ export const UsersPage: React.FC<{
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [canManageUsers]);
 
   // USER CRUD
   const openAddUserModal = () => {
@@ -145,8 +162,8 @@ export const UsersPage: React.FC<{
     const normalizedEditRole: User['role'] =
       u.role === 'company_admin' || u.role === 'master_admin'
         ? 'manager_1'
-        : u.role === 'moderator'
-        ? 'manager_2'
+        : u.role === 'moderator' || u.role === 'manager_2'
+        ? 'md_1'
         : u.role === 'down_counter_head'
         ? 'coordinator'
         : u.role || 'booking_point';
@@ -500,7 +517,7 @@ export const UsersPage: React.FC<{
                   : activeTab === 'drivers'
                   ? `ড্রাইভার (Mobile for WhatsApp) (${toBengaliDigits(drivers.length)} জন)`
                   : activeTab === 'create_user'
-                  ? 'ইউজার ক্রিয়েটর (ম্যানেজার-০১ অনলী)'
+                  ? 'ইউজার ক্রিয়েটর (সিস্টেম এডমিন অনলী)'
                   : `ইউজার ডাটা (${toBengaliDigits(users.length)} জন)`}
               </h2>
               <p className="hidden sm:block text-[10px] text-slate-600 dark:text-slate-300 leading-tight truncate">
@@ -509,7 +526,7 @@ export const UsersPage: React.FC<{
                   : activeTab === 'drivers'
                   ? 'ড্রাইভারের নাম, WhatsApp মোবাইল নম্বর ও ট্রিপ তালিকা'
                   : activeTab === 'create_user'
-                  ? 'নতুন কাউন্টার অপারেটর, সুপারভাইজার, ড্রাইভার, সমন্বয়ক, এ্যাডভাইজার, চেকার, ফুয়েল ও ম্যানেজার একাউন্ট তৈরি'
+                  ? 'নতুন কাউন্টার অপারেটর, সুপারভাইজার, ড্রাইভার, সমন্বয়ক, পরিচালক, চেকার, ফুয়েল, ম্যানেজার ও এমডি একাউন্ট তৈরি'
                   : 'সকল নিবন্ধিত ইউজার, রোল, কাউন্টার ও নিরাপত্তা পরিচালনা'}
               </p>
             </div>
@@ -525,34 +542,40 @@ export const UsersPage: React.FC<{
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
 
-            {isManager1Only && activeTab !== 'create_user' && (
+            {activeTab !== 'create_user' && (
               activeTab === 'users' ? (
-                <button
-                  type="button"
-                  onClick={openAddUserModal}
-                  className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>নতুন ইউজার</span>
-                </button>
+                canManageUsers && (
+                  <button
+                    type="button"
+                    onClick={openAddUserModal}
+                    className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>নতুন ইউজার</span>
+                  </button>
+                )
               ) : activeTab === 'supervisors' ? (
-                <button
-                  type="button"
-                  onClick={openAddSupModal}
-                  className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>নতুন সুপারভাইজার</span>
-                </button>
+                canManageStaffDirectory && (
+                  <button
+                    type="button"
+                    onClick={openAddSupModal}
+                    className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>নতুন সুপারভাইজার</span>
+                  </button>
+                )
               ) : (
-                <button
-                  type="button"
-                  onClick={openAddDriverModal}
-                  className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>নতুন ড্রাইভার</span>
-                </button>
+                canManageStaffDirectory && (
+                  <button
+                    type="button"
+                    onClick={openAddDriverModal}
+                    className="px-2.5 py-1 vms-seatplan-btn text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>নতুন ড্রাইভার</span>
+                  </button>
+                )
               )
             )}
           </div>
@@ -562,27 +585,31 @@ export const UsersPage: React.FC<{
       {/* Render internal tabs ONLY when not controlled externally by Sidebar tree */}
       {!subTab && (
         <div className="vms-tab-group p-1.5 rounded-xl shadow-2xs flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('create_user')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'create_user' ? 'vms-tab-selected' : 'vms-tab-idle'
-            }`}
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>ইউজার ক্রিয়েটর</span>
-          </button>
+          {canManageUsers && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab('create_user')}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'create_user' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>ইউজার ক্রিয়েটর</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('users')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'users' ? 'vms-tab-selected' : 'vms-tab-idle'
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>ইউজার ডাটা ({toBengaliDigits(users.length)})</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('users')}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  activeTab === 'users' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>ইউজার ডাটা ({toBengaliDigits(users.length)})</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -624,7 +651,7 @@ export const UsersPage: React.FC<{
       )}
 
       {/* TAB 0: DEDICATED INLINE USER CREATOR */}
-      {activeTab === 'create_user' && isManager1Only && (
+      {activeTab === 'create_user' && canManageUsers && (
         <form
           onSubmit={handleSaveUser}
           className="vms-seatplan-route-card rounded-xl overflow-hidden max-w-2xl"
@@ -684,12 +711,14 @@ export const UsersPage: React.FC<{
                   <option value="supervisor">সুপারভাইজার (রোড বুকিং অ্যাক্সেস)</option>
                   <option value="driver">ড্রাইভার (শুধুমাত্র ড্যাশবোর্ড ও ট্রিপ চার্ট)</option>
                   <option value="coordinator">সমন্বয়ক (ট্রিপ তৈরি ও ফিরতি ট্রিপ)</option>
-                  <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ)</option>
+                  <option value="advisor">পরিচালক / এ্যাডভাইজার (ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ)</option>
                   <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
                   <option value="checker">চেকার (Checker ও রোড বুকিং)</option>
-                  <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
-                  <option value="manager_2">ম্যানেজার-২ (অপারেশনাল ম্যানেজার)</option>
-                  <option value="manager_3">ম্যানেজার-৩ (অপারেশনাল ম্যানেজার)</option>
+                  <option value="manager_3">ম্যানেজার</option>
+                  <option value="md_1">ব্যবস্থাপনা পরিচালক-১</option>
+                  <option value="md_2">ব্যবস্থাপনা পরিচালক-২</option>
+                  <option value="md_3">ব্যবস্থাপনা পরিচালক-৩</option>
+                  <option value="manager_1">সিস্টেম এডমিনিস্ট্রেটর (পূর্ণ ক্ষমতা)</option>
                 </select>
               </div>
               <div>
@@ -776,9 +805,9 @@ export const UsersPage: React.FC<{
 
       {/* Search Input (for directory tabs) */}
       {activeTab !== 'create_user' && (
-        <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-2">
+        <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs flex items-center gap-1.5">
           <div className="relative flex-1">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
               <Search className="w-3.5 h-3.5" />
             </div>
             <input
@@ -792,26 +821,26 @@ export const UsersPage: React.FC<{
                   ? 'সুপারভাইজারের নাম বা WhatsApp মোবাইল দিয়ে খুঁজুন...'
                   : 'ড্রাইভারের নাম বা WhatsApp মোবাইল দিয়ে খুঁজুন...'
               }
-              className="w-full pl-8 pr-3 py-1.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-xs text-slate-900 focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none"
+              className="w-full h-8 pl-8 pr-2.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-[11px] text-slate-900 focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none"
             />
           </div>
         </div>
       )}
 
       {/* TAB 1: USERS TABLE */}
-      {activeTab === 'users' && (
+      {activeTab === 'users' && canManageUsers && (
         <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse border border-[#b6c5d8] dark:border-[#4163a1] text-xs">
               <thead>
                 <tr className="font-bold text-[11px]">
-                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">ব্যবহারকারী</th>
-                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">লগইন আইডি</th>
-                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">ভূমিকা (Role)</th>
-                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">নিযুক্ত কাউন্টার</th>
-                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">মোবাইল</th>
-                  <th className="py-2.5 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center">স্ট্যাটাস</th>
-                  {isManager1Only && <th className="py-2.5 px-3 text-right">একশন</th>}
+                  <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1]">ব্যবহারকারী</th>
+                  <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1]">লগইন আইডি</th>
+                  <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1]">ভূমিকা (Role)</th>
+                  <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1]">নিযুক্ত কাউন্টার</th>
+                  <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1]">মোবাইল</th>
+                  <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center">স্ট্যাটাস</th>
+                  {isManager1Only && <th className="py-1.5 px-2 text-center w-[76px]">একশন</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] font-medium">
@@ -824,17 +853,17 @@ export const UsersPage: React.FC<{
                 ) : (
                   filteredUsers.map((u) => (
                     <tr key={u.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="font-bold text-slate-900">{u.name}</div>
                         <div className="text-[10px] text-slate-400 font-mono">
                           তৈরি: {formatBengaliDateTime(u.createdAt)}
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-700">
+                      <td className="py-1.5 px-2 border-r border-slate-200 font-mono font-bold text-slate-700">
                         {u.isCredentialHidden || u.loginId === '••••••••' ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#eff6ff] border border-[#bfdbfe] text-[#1d4ed8] text-[11px] font-sans font-bold">
-                            <Lock className="w-3 h-3" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 vms-info-chip text-[11px] font-sans font-bold">
+                            <Lock className="w-3 h-3 text-[#1d63ff] dark:text-[#2b95ff]" />
                             <span>গোপন (সুরক্ষিত)</span>
                           </span>
                         ) : (
@@ -849,7 +878,7 @@ export const UsersPage: React.FC<{
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
                             u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
@@ -862,13 +891,17 @@ export const UsersPage: React.FC<{
                           }`}
                         >
                           {u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
-                            ? 'ম্যানেজার-১'
-                            : u.role === 'manager_2' || u.role === 'moderator'
-                            ? 'ম্যানেজার-২'
+                            ? 'সিস্টেম এডমিনিস্ট্রেটর'
+                            : u.role === 'md_1' || u.role === 'manager_2' || u.role === 'moderator'
+                            ? 'ব্যবস্থাপনা পরিচালক-১'
+                            : u.role === 'md_2'
+                            ? 'ব্যবস্থাপনা পরিচালক-২'
+                            : u.role === 'md_3'
+                            ? 'ব্যবস্থাপনা পরিচালক-৩'
                             : u.role === 'manager_3'
-                            ? 'ম্যানেজার-৩'
+                            ? 'ম্যানেজার'
                             : u.role === 'advisor'
-                            ? 'এ্যাডভাইজার (শেয়ারহোল্ডার)'
+                            ? 'পরিচালক (এ্যাডভাইজার)'
                             : u.role === 'coordinator' || u.role === 'down_counter_head'
                             ? 'সমন্বয়ক'
                             : u.role === 'supervisor'
@@ -883,7 +916,7 @@ export const UsersPage: React.FC<{
                         </span>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="space-y-0.5">
                           {u.counterName ? (
                             <div className="flex items-center gap-1.5 font-bold text-slate-800">
@@ -896,12 +929,15 @@ export const UsersPage: React.FC<{
                             </div>
                           ) : (
                             <span className="text-slate-600 font-semibold text-[11px]">
-                              {u.role === 'manager_1' ||
-                              u.role === 'manager_2' ||
-                              u.role === 'manager_3' ||
-                              u.role === 'master_admin' ||
-                              u.role === 'company_admin' ||
-                              u.role === 'moderator'
+                              {u.role === 'manager_1' || u.role === 'master_admin' || u.role === 'company_admin'
+                                ? 'সিস্টেম এডমিনিস্ট্রেটর (পূর্ণ ক্ষমতা)'
+                                : u.role === 'md_1' ||
+                                  u.role === 'md_2' ||
+                                  u.role === 'md_3' ||
+                                  u.role === 'manager_2' ||
+                                  u.role === 'moderator'
+                                ? 'ব্যবস্থাপনা পরিচালক'
+                                : u.role === 'manager_3'
                                 ? 'কোম্পানি ম্যানেজার'
                                 : u.role === 'advisor'
                                 ? 'ভিউ, রোড বুকিং ও পিডিএফ'
@@ -927,16 +963,16 @@ export const UsersPage: React.FC<{
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-slate-600">
+                      <td className="py-1.5 px-2 border-r border-slate-200 font-mono text-slate-600">
                         {u.phone || 'ফোন নেই'}
                       </td>
 
-                      <td className="py-2.5 px-3 border-r border-slate-200 text-center">
+                      <td className="py-1.5 px-2 border-r border-slate-200 text-center">
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          className={`px-2 py-0.5 vms-info-chip text-[10px] font-bold ${
                             u.status === 'active'
-                              ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
-                              : 'bg-[#f8fafc] text-slate-600 border border-slate-200'
+                              ? 'dark:!border-[#00ff7f]/45'
+                              : ''
                           }`}
                         >
                           {u.status === 'active' ? 'সক্রিয়' : 'নিষ্ক্রিয়'}
@@ -944,23 +980,25 @@ export const UsersPage: React.FC<{
                       </td>
 
                       {isManager1Only && (
-                        <td className="py-2.5 px-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <td className="py-1.5 px-1.5 text-center w-[76px]">
+                          <div className="flex flex-col gap-1 items-stretch">
                             <button
                               type="button"
                               onClick={() => openEditUserModal(u)}
-                              className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-xl transition-colors font-semibold cursor-pointer"
+                              className="w-full px-1.5 py-0.5 text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                               title="সম্পাদনা ও পিন পরিবর্তন"
                             >
-                              <Edit className="w-3.5 h-3.5" />
+                              <Edit className="w-2.5 h-2.5" />
+                              <span>এডিট</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteUser(u)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded-xl transition-colors font-semibold cursor-pointer"
+                              className="w-full px-1.5 py-0.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                               title="মুছে ফেলুন"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-2.5 h-2.5" />
+                              <span>ডিলিট</span>
                             </button>
                           </div>
                         </td>
@@ -977,7 +1015,7 @@ export const UsersPage: React.FC<{
       {/* TAB 2: SUPERVISORS DIRECTORY (NAME & WHATSAPP MOBILE) */}
       {activeTab === 'supervisors' && (
         <div className="space-y-4">
-          {isManager1Only && (
+          {canManageStaffDirectory && (
             <form
               onSubmit={handleQuickAddSupervisors}
               className="bg-[#eff6ff] border border-[#bfdbfe] rounded-2xl p-4 space-y-2.5"
@@ -988,7 +1026,7 @@ export const UsersPage: React.FC<{
                   <span>সুপারভাইজার ও WhatsApp মোবাইল নম্বর যুক্ত করুন (কমা দিয়ে একাধিক নাম দেয়া যাবে)</span>
                 </label>
                 {quickSupNames.trim() && (
-                  <span className="text-[11px] font-bold text-[#1d4ed8] bg-white px-2.5 py-0.5 rounded-full border border-[#bfdbfe]">
+                  <span className="text-[11px] font-bold vms-info-chip px-2.5 py-0.5">
                     {toBengaliDigits(parseCommaNames(quickSupNames).length)} টি নাম পাওয়া গেছে
                   </span>
                 )}
@@ -1027,13 +1065,13 @@ export const UsersPage: React.FC<{
               <table className="w-full text-left border-collapse border border-[#b6c5d8] dark:border-[#4163a1] text-xs">
                 <thead>
                   <tr className="font-bold text-[11px]">
-                    <th className="py-2 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center w-16">ক্রম</th>
-                    <th className="py-2 px-4 border-r border-[#b6c5d8] dark:border-[#4163a1]">সুপারভাইজারের নাম</th>
-                    <th className="py-2 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1]">মোবাইল (WhatsApp)</th>
-                    <th className="py-2 px-3 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center w-40">
+                    <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center w-12">ক্রম</th>
+                    <th className="py-1.5 px-2.5 border-r border-[#b6c5d8] dark:border-[#4163a1]">সুপারভাইজারের নাম</th>
+                    <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1]">মোবাইল (WhatsApp)</th>
+                    <th className="py-1.5 px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center w-32">
                       মোট পূর্ণাঙ্গ ট্রিপ
                     </th>
-                    {isManager1Only && <th className="py-2 px-3 text-right w-24">একশন</th>}
+                    {canManageStaffDirectory && <th className="py-1.5 px-2 text-center w-[76px]">একশন</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-medium">
@@ -1048,15 +1086,15 @@ export const UsersPage: React.FC<{
                       const waPhone = normalizeWhatsAppPhone(s.phone || '');
                       return (
                         <tr key={s.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
+                          <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
                             #{toBengaliDigits(idx + 1)}
                           </td>
-                          <td className="py-2.5 px-4 border-r border-slate-200">
+                          <td className="py-1.5 px-2.5 border-r border-slate-200">
                             <div className="font-bold text-slate-900">{s.name}</div>
                           </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono">
+                          <td className="py-1.5 px-2 border-r border-slate-200 font-mono">
                             {s.phone ? (
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-col items-start gap-0.5">
                                 <a href={`tel:${s.phone}`} className="text-slate-800 font-bold hover:text-[#1d4ed8] inline-flex items-center gap-1">
                                   <Phone className="w-3 h-3 text-slate-400" />
                                   <span>{s.phone}</span>
@@ -1069,10 +1107,10 @@ export const UsersPage: React.FC<{
                                     )}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-sans font-bold"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-sans font-bold"
                                     title="WhatsApp-এ মেসেজ দিন"
                                   >
-                                    <MessageCircle className="w-3 h-3" />
+                                    <MessageCircle className="w-2.5 h-2.5" />
                                     <span>WhatsApp</span>
                                   </a>
                                 )}
@@ -1081,29 +1119,31 @@ export const UsersPage: React.FC<{
                               <span className="text-slate-400 italic text-[11px] font-sans">নম্বর নেই</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] tabular-nums">
+                          <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 vms-info-chip text-[11px] font-black tabular-nums">
                               {toBengaliDigits(s.totalTrips || 0)} টি ট্রিপ
                             </span>
                           </td>
-                          {isManager1Only && (
-                            <td className="py-2.5 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                          {canManageStaffDirectory && (
+                            <td className="py-1.5 px-1.5 text-center w-[76px]">
+                              <div className="flex flex-col gap-1 items-stretch">
                                 <button
                                   type="button"
                                   onClick={() => openEditSupModal(s)}
-                                  className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-lg transition-colors font-semibold cursor-pointer"
+                                  className="w-full px-1.5 py-0.5 text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                   title="নাম ও WhatsApp নম্বর সম্পাদনা"
                                 >
-                                  <Edit className="w-3.5 h-3.5" />
+                                  <Edit className="w-2.5 h-2.5" />
+                                  <span>এডিট</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteSupervisor(s)}
-                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors font-semibold cursor-pointer"
+                                  className="w-full px-1.5 py-0.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                   title="মুছে ফেলুন"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-2.5 h-2.5" />
+                                  <span>ডিলিট</span>
                                 </button>
                               </div>
                             </td>
@@ -1122,7 +1162,7 @@ export const UsersPage: React.FC<{
       {/* TAB 3: DRIVERS DIRECTORY (NAME & WHATSAPP MOBILE) */}
       {activeTab === 'drivers' && (
         <div className="space-y-4">
-          {isManager1Only && (
+          {canManageStaffDirectory && (
             <form
               onSubmit={handleQuickAddDrivers}
               className="bg-[#eff6ff] border border-[#bfdbfe] rounded-2xl p-4 space-y-2.5"
@@ -1133,7 +1173,7 @@ export const UsersPage: React.FC<{
                   <span>ড্রাইভারের নাম ও WhatsApp মোবাইল নম্বর যুক্ত করুন (কমা দিয়ে একাধিক নাম দেয়া যাবে)</span>
                 </label>
                 {quickDriverNames.trim() && (
-                  <span className="text-[11px] font-bold text-[#1d4ed8] bg-white px-2.5 py-0.5 rounded-full border border-[#bfdbfe]">
+                  <span className="text-[11px] font-bold vms-info-chip px-2.5 py-0.5">
                     {toBengaliDigits(parseCommaNames(quickDriverNames).length)} টি নাম পাওয়া গেছে
                   </span>
                 )}
@@ -1172,13 +1212,13 @@ export const UsersPage: React.FC<{
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr>
-                    <th className="py-2 px-3 text-center w-16">ক্রম</th>
-                    <th className="py-2 px-4">ড্রাইভারের নাম</th>
-                    <th className="py-2 px-3">মোবাইল (WhatsApp)</th>
-                    <th className="py-2 px-3 text-center w-40">
+                    <th className="py-1.5 px-2 text-center w-12">ক্রম</th>
+                    <th className="py-1.5 px-2.5">ড্রাইভারের নাম</th>
+                    <th className="py-1.5 px-2">মোবাইল (WhatsApp)</th>
+                    <th className="py-1.5 px-2 text-center w-32">
                       মোট পূর্ণাঙ্গ ট্রিপ
                     </th>
-                    {isManager1Only && <th className="py-2 px-3 text-right w-24">একশন</th>}
+                    {canManageStaffDirectory && <th className="py-1.5 px-2 text-center w-[76px]">একশন</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-medium">
@@ -1193,15 +1233,15 @@ export const UsersPage: React.FC<{
                       const waPhone = normalizeWhatsAppPhone(d.phone || '');
                       return (
                         <tr key={d.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
+                          <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-700 tabular-nums">
                             #{toBengaliDigits(idx + 1)}
                           </td>
-                          <td className="py-2.5 px-4 border-r border-slate-200">
+                          <td className="py-1.5 px-2.5 border-r border-slate-200">
                             <div className="font-bold text-slate-900">{d.name}</div>
                           </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono">
+                          <td className="py-1.5 px-2 border-r border-slate-200 font-mono">
                             {d.phone ? (
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-col items-start gap-0.5">
                                 <a href={`tel:${d.phone}`} className="text-slate-800 font-bold hover:text-[#1d4ed8] inline-flex items-center gap-1">
                                   <Phone className="w-3 h-3 text-slate-400" />
                                   <span>{d.phone}</span>
@@ -1214,10 +1254,10 @@ export const UsersPage: React.FC<{
                                     )}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-sans font-bold"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-sans font-bold"
                                     title="WhatsApp-এ মেসেজ দিন"
                                   >
-                                    <MessageCircle className="w-3 h-3" />
+                                    <MessageCircle className="w-2.5 h-2.5" />
                                     <span>WhatsApp</span>
                                   </a>
                                 )}
@@ -1226,29 +1266,31 @@ export const UsersPage: React.FC<{
                               <span className="text-slate-400 italic text-[11px] font-sans">নম্বর নেই</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 border-r border-slate-200 text-center font-bold">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-black bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] tabular-nums">
+                          <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 vms-info-chip text-[11px] font-black tabular-nums">
                               {toBengaliDigits(d.totalTrips || 0)} টি ট্রিপ
                             </span>
                           </td>
-                          {isManager1Only && (
-                            <td className="py-2.5 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                          {canManageStaffDirectory && (
+                            <td className="py-1.5 px-1.5 text-center w-[76px]">
+                              <div className="flex flex-col gap-1 items-stretch">
                                 <button
                                   type="button"
                                   onClick={() => openEditDriverModal(d)}
-                                  className="p-1.5 text-[#1d4ed8] hover:bg-[#eff6ff] rounded-lg transition-colors font-semibold cursor-pointer"
+                                  className="w-full px-1.5 py-0.5 text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                   title="নাম ও WhatsApp নম্বর সম্পাদনা"
                                 >
-                                  <Edit className="w-3.5 h-3.5" />
+                                  <Edit className="w-2.5 h-2.5" />
+                                  <span>এডিট</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteDriver(d)}
-                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors font-semibold cursor-pointer"
+                                  className="w-full px-1.5 py-0.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                   title="মুছে ফেলুন"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-2.5 h-2.5" />
+                                  <span>ডিলিট</span>
                                 </button>
                               </div>
                             </td>
@@ -1331,12 +1373,14 @@ export const UsersPage: React.FC<{
                     <option value="supervisor">সুপারভাইজার (রোড বুকিং অ্যাক্সেস)</option>
                     <option value="driver">ড্রাইভার (শুধুমাত্র ড্যাশবোর্ড ও ট্রিপ চার্ট)</option>
                     <option value="coordinator">সমন্বয়ক (ট্রিপ তৈরি ও ফিরতি ট্রিপ)</option>
-                    <option value="advisor">এ্যাডভাইজার / শেয়ারহোল্ডার (ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ)</option>
+                    <option value="advisor">পরিচালক / এ্যাডভাইজার (ভিউ, রোড বুকিং, প্রিন্ট ও পিডিএফ)</option>
                     <option value="fuel_manager">ফুয়েল ম্যানেজার (Fuel Manager)</option>
                     <option value="checker">চেকার (Checker ও রোড বুকিং)</option>
-                    <option value="manager_1">ম্যানেজার-১ (পূর্ণ ক্ষমতা)</option>
-                    <option value="manager_2">ম্যানেজার-২ (অপারেশনাল ম্যানেজার)</option>
-                    <option value="manager_3">ম্যানেজার-৩ (অপারেশনাল ম্যানেজার)</option>
+                    <option value="manager_3">ম্যানেজার</option>
+                    <option value="md_1">ব্যবস্থাপনা পরিচালক-১</option>
+                    <option value="md_2">ব্যবস্থাপনা পরিচালক-২</option>
+                    <option value="md_3">ব্যবস্থাপনা পরিচালক-৩</option>
+                    <option value="manager_1">সিস্টেম এডমিনিস্ট্রেটর (পূর্ণ ক্ষমতা)</option>
                   </select>
                 </div>
 

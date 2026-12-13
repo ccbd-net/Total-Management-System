@@ -46,7 +46,7 @@ export const VehiclesPage: React.FC<{
   subTab?: VehiclesSubTab;
   onSubTabChange?: (tab: VehiclesSubTab) => void;
 }> = ({ subTab, onSubTabChange }) => {
-  const { isMasterAdmin, isModerator, activeCompanyId, user } = useAuth();
+  const { canManageVehicles, activeCompanyId, user } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [routes, setRoutes] = useState<RouteItem[]>([]);
@@ -193,7 +193,7 @@ export const VehiclesPage: React.FC<{
       return;
     }
     if (!ownerName.trim()) {
-      setErrorMsg('শেয়ারহোল্ডারের নাম আবশ্যক!');
+      setErrorMsg('পরিচালকের নাম আবশ্যক!');
       return;
     }
 
@@ -226,8 +226,8 @@ export const VehiclesPage: React.FC<{
             : '';
         setSuccessMsg(
           createdCount > 1
-            ? `শেয়ারহোল্ডার "${ownerName.trim()}" এর নামে একসাথে ${toBengaliDigits(createdCount)}টি গাড়ি যুক্ত হয়েছে!${skippedNote}`
-            : `নতুন গাড়ি "${res.vehicle?.regNo || regNo.trim()}" (শেয়ারহোল্ডার: ${ownerName.trim()}) সফলভাবে যুক্ত হয়েছে!${skippedNote}`
+            ? `পরিচালক "${ownerName.trim()}" এর নামে একসাথে ${toBengaliDigits(createdCount)}টি গাড়ি যুক্ত হয়েছে!${skippedNote}`
+            : `নতুন গাড়ি "${res.vehicle?.regNo || regNo.trim()}" (পরিচালক: ${ownerName.trim()}) সফলভাবে যুক্ত হয়েছে!${skippedNote}`
         );
       }
       setIsModalOpen(false);
@@ -277,7 +277,7 @@ export const VehiclesPage: React.FC<{
 
   // Index vehicles by shareholder
     for (const v of vehicles) {
-      const oName = v.ownerName?.trim() || 'অনির্দিষ্ট শেয়ারহোল্ডার';
+      const oName = v.ownerName?.trim() || 'অনির্দিষ্ট পরিচালক';
       if (!map.has(oName)) {
         map.set(oName, {
           ownerName: oName,
@@ -295,11 +295,11 @@ export const VehiclesPage: React.FC<{
       }
     }
 
-    // Index schedules to shareholder's vehicles
+    // Index schedules to director's vehicles
     const vehicleToOwner = new Map<string, string>();
     for (const v of vehicles) {
-      vehicleToOwner.set(v.id, v.ownerName?.trim() || 'অনির্দিষ্ট শেয়ারহোল্ডার');
-      vehicleToOwner.set(v.regNo, v.ownerName?.trim() || 'অনির্দিষ্ট শেয়ারহোল্ডার');
+      vehicleToOwner.set(v.id, v.ownerName?.trim() || 'অনির্দিষ্ট পরিচালক');
+      vehicleToOwner.set(v.regNo, v.ownerName?.trim() || 'অনির্দিষ্ট পরিচালক');
     }
 
     for (const s of schedules) {
@@ -326,13 +326,13 @@ export const VehiclesPage: React.FC<{
   // Export Shareholder Trip Report to Excel/CSV
   const exportOwnerReportToExcel = () => {
     if (ownerStats.length === 0) {
-      setErrorMsg('এক্সপোর্ট করার মতো শেয়ারহোল্ডার তথ্য নেই!');
+      setErrorMsg('এক্সপোর্ট করার মতো পরিচালকের তথ্য নেই!');
       return;
     }
 
     const headers = [
       'ক্রমিক',
-      'শেয়ারহোল্ডারের নাম',
+      'পরিচালকের নাম',
       'মোবাইল',
       'মোট গাড়ি',
       'গাড়ির নম্বরসমূহ',
@@ -382,7 +382,7 @@ export const VehiclesPage: React.FC<{
     const csvContent =
       '\uFEFF' +
       [
-        `"Transport Organization Management System — শেয়ারহোল্ডারভিত্তিক গাড়ির বহর, আয় ও গাড়ি ভাড়া রিপোর্ট"`,
+        `"Transport Organization Management System — পরিচালকভিত্তিক গাড়ির বহর, আয় ও গাড়ি ভাড়া রিপোর্ট"`,
         `"তারিখ: ${formatBengaliDate(reportDate)} | মাস: ${reportMonth} | প্রিন্ট সময়: ${formatBengaliDateTime(new Date().toISOString())}"`,
         headers.join(','),
         ...rows,
@@ -392,7 +392,7 @@ export const VehiclesPage: React.FC<{
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Shareholder-Report-${reportMonth}.csv`);
+    link.setAttribute('download', `Director-Report-${reportMonth}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -408,10 +408,10 @@ export const VehiclesPage: React.FC<{
             <Bus className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#5ceeff]" />
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-bold leading-tight truncate text-slate-900 dark:text-white">
-                গাড়ি ও শেয়ারহোল্ডার ব্যবস্থাপনা (Fleet &amp; Shareholders)
+                গাড়ি ও পরিচালক ব্যবস্থাপনা (Fleet &amp; Directors)
               </h2>
               <p className="hidden sm:block text-[10px] text-slate-600 dark:text-slate-300 leading-tight truncate">
-                শেয়ারহোল্ডার গ্রুপ, গাড়ির বহর, ট্রিপ আয় ও আপ-ডাউন গাড়ি ভাড়া হিসাব
+                পরিচালক গ্রুপ, গাড়ির বহর, ট্রিপ আয় ও আপ-ডাউন গাড়ি ভাড়া হিসাব
               </p>
             </div>
           </div>
@@ -435,7 +435,7 @@ export const VehiclesPage: React.FC<{
                   viewTab === 'owners' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
-                শেয়ারহোল্ডারভিত্তিক ({toBengaliDigits(ownerStats.length)})
+                পরিচালকভিত্তিক ({toBengaliDigits(ownerStats.length)})
               </button>
             </div>
 
@@ -448,7 +448,7 @@ export const VehiclesPage: React.FC<{
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
 
-            {(isMasterAdmin || isModerator) && (
+            {canManageVehicles && (
               <button
                 type="button"
                 onClick={openAddModal}
@@ -479,8 +479,8 @@ export const VehiclesPage: React.FC<{
 
       {/* Tab 1: Standard Vehicles List View with Owner Names */}
       {viewTab === 'fleet' && (
-        <div className="space-y-2.5">
-          <div className="bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2">
+        <div className="space-y-2">
+          <div className="bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold text-slate-800">
               মোট নিবন্ধিত গাড়ি: <strong className="text-[#1d4ed8]">{toBengaliDigits(vehicles.length)}</strong> টি
             </span>
@@ -514,23 +514,23 @@ export const VehiclesPage: React.FC<{
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr>
-                      <th className="py-2 px-3 text-center w-12">নং</th>
-                      <th className="py-2 px-3">গাড়ির নম্বর (Reg No)</th>
-                      <th className="py-2 px-3">শেয়ারহোল্ডার</th>
-                      <th className="py-2 px-3">ড্রাইভারের নাম</th>
-                      <th className="py-2 px-3">মোবাইল</th>
-                      <th className="py-2 px-3 text-center">আসন সংখ্যা</th>
-                      <th className="py-2 px-3 text-center">আজকের ট্রিপ</th>
-                      <th className="py-2 px-3 text-center">চলতি মাসের ট্রিপ</th>
-                      <th className="py-2 px-3 text-center w-24">স্ট্যাটাস</th>
-                      <th className="py-2 px-3 text-right">একশন</th>
+                      <th className="py-1.5 px-2 text-center w-10">নং</th>
+                      <th className="py-1.5 px-2">গাড়ির নম্বর (Reg No)</th>
+                      <th className="py-1.5 px-2">পরিচালক</th>
+                      <th className="py-1.5 px-2">ড্রাইভারের নাম</th>
+                      <th className="py-1.5 px-2">মোবাইল</th>
+                      <th className="py-1.5 px-2 text-center">আসন সংখ্যা</th>
+                      <th className="py-1.5 px-2 text-center">আজকের ট্রিপ</th>
+                      <th className="py-1.5 px-2 text-center">চলতি মাসের ট্রিপ</th>
+                      <th className="py-1.5 px-2 text-center w-20">স্ট্যাটাস</th>
+                      <th className="py-1.5 px-2 text-center w-[86px]">একশন</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] font-medium">
                     {vehicles.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-12 text-center text-slate-400 border border-slate-200">
-                          কোনো গাড়ি নিবন্ধিত নেই। "+ নতুন গাড়ি যুক্ত" বাটনে ক্লিক করে একসাথে গাড়ি ও শেয়ারহোল্ডার যুক্ত করুন।
+                          কোনো গাড়ি নিবন্ধিত নেই। "+ নতুন গাড়ি যুক্ত" বাটনে ক্লিক করে একসাথে গাড়ি ও পরিচালক যুক্ত করুন।
                         </td>
                       </tr>
                     ) : (
@@ -548,21 +548,21 @@ export const VehiclesPage: React.FC<{
 
                         return (
                           <tr key={v.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-mono font-bold text-slate-500">
+                            <td className="py-1.5 px-2 border-r border-slate-200 text-center font-mono font-bold text-slate-500">
                               {toBengaliDigits(idx + 1)}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-slate-900 font-mono">
-                              <div className="flex items-center gap-1.5">
+                            <td className="py-1.5 px-2 border-r border-slate-200 font-bold text-slate-900 font-mono whitespace-nowrap">
+                              <div className="flex items-center gap-1">
                                 <Bus className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
                                 <span>{v.regNo}</span>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-slate-800">
+                            <td className="py-1.5 px-2 border-r border-slate-200 font-bold text-slate-800">
                               {v.ownerName || 'সাধারণ'}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-[#1e3a8a]">
+                            <td className="py-1.5 px-2 border-r border-slate-200 font-bold text-[#1e3a8a]">
                               {v.driverName ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[11px]">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#eff6ff] border border-[#bfdbfe] text-[11px] whitespace-nowrap">
                                   <Truck className="w-3 h-3 text-[#1d4ed8] shrink-0" />
                                   <span>{v.driverName}</span>
                                 </span>
@@ -570,10 +570,10 @@ export const VehiclesPage: React.FC<{
                                 <span className="text-slate-400 font-normal italic">নির্ধারিত নয়</span>
                               )}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-slate-700">
+                            <td className="py-1.5 px-2 border-r border-slate-200 font-mono text-slate-700">
                               {v.ownerPhone ? (
-                                <div className="flex items-center gap-2">
-                                  <a href={`tel:${v.ownerPhone}`} className="hover:text-[#1d4ed8] flex items-center gap-1">
+                                <div className="flex flex-col items-start gap-0.5">
+                                  <a href={`tel:${v.ownerPhone}`} className="hover:text-[#1d4ed8] flex items-center gap-1 whitespace-nowrap">
                                     <Phone className="w-3 h-3 text-slate-400" />
                                     <span>{v.ownerPhone}</span>
                                   </a>
@@ -581,14 +581,14 @@ export const VehiclesPage: React.FC<{
                                     <a
                                       href={buildWhatsAppUrl(
                                         v.ownerPhone,
-                                        `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nশেয়ারহোল্ডার: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
+                                        `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nপরিচালক: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
                                       )}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded text-[10px] font-sans font-bold"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded text-[10px] font-sans font-bold"
                                       title="হোয়াটসঅ্যাপে বার্তা পাঠান"
                                     >
-                                      <MessageCircle className="w-3 h-3" />
+                                      <MessageCircle className="w-2.5 h-2.5" />
                                       <span>WA</span>
                                     </a>
                                   )}
@@ -597,25 +597,25 @@ export const VehiclesPage: React.FC<{
                                 <span className="text-slate-400 italic">প্রযোজ্য নয়</span>
                               )}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#f8fafc] text-[#1e3a8a] border border-slate-200 tabular-nums">
+                            <td className="py-1.5 px-2 border-r border-slate-200 text-center">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#f8fafc] text-[#1e3a8a] border border-slate-200 tabular-nums whitespace-nowrap">
                                 {toBengaliDigits(v.seatCapacity)} সিট
                                 {v.hasEngineCoverSeats && supportsEngineCover(v.seatCapacity)
                                   ? ` + ৬ ইঞ্জিন (${toBengaliDigits(getEffectiveSeatCapacity(v.seatCapacity, true))})`
                                   : ''}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-center font-bold text-[#1e3a8a] dark:text-[#5ceeff] tabular-nums">
+                            <td className="py-1.5 px-2 text-center font-bold text-[#1e3a8a] dark:text-[#5ceeff] tabular-nums whitespace-nowrap">
                               {toBengaliDigits(todayCount)} টি
                             </td>
-                            <td className="py-2.5 px-3 text-center tabular-nums">
+                            <td className="py-1.5 px-2 text-center tabular-nums whitespace-nowrap">
                               <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/60 dark:text-[#22ff66] dark:border-emerald-700 font-extrabold">
                                 {toBengaliDigits(monthCount)} টি
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-center">
+                            <td className="py-1.5 px-2 text-center">
                               <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${
                                   v.status === 'active'
                                     ? 'bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]'
                                     : v.status === 'maintenance'
@@ -626,34 +626,36 @@ export const VehiclesPage: React.FC<{
                                 {v.status === 'active' ? 'সক্রিয়' : v.status === 'maintenance' ? 'সার্ভিসিং' : 'নিষ্ক্রিয়'}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                            <td className="py-1.5 px-1.5 text-center w-[86px]">
+                              <div className="flex flex-col gap-1 items-stretch">
                                 <button
                                   type="button"
                                   onClick={() => setPreviewVehicle(v)}
-                                  className="px-2 py-1 bg-[#f8fafc] hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200 rounded text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                                  className="w-full px-1.5 py-0.5 bg-[#f8fafc] hover:bg-[#eff6ff] text-[#1e3a8a] border border-slate-200 rounded text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                                   title="সিট ম্যাপ"
                                 >
-                                  <Eye className="w-3.5 h-3.5" />
+                                  <Eye className="w-2.5 h-2.5" />
                                   <span>সিট ম্যাপ</span>
                                 </button>
-                                {(isMasterAdmin || isModerator) && (
+                                {canManageVehicles && (
                                   <>
                                     <button
                                       type="button"
                                       onClick={() => openEditModal(v)}
-                                      className="p-1 text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
+                                      className="w-full px-1.5 py-0.5 text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                       title="সম্পাদনা"
                                     >
-                                      <Edit className="w-3.5 h-3.5" />
+                                      <Edit className="w-2.5 h-2.5" />
+                                      <span>এডিট</span>
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteVehicle(v)}
-                                      className="p-1 text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                                      className="w-full px-1.5 py-0.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                       title="মুছে ফেলুন"
                                     >
-                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <Trash2 className="w-2.5 h-2.5" />
+                                      <span>ডিলিট</span>
                                     </button>
                                   </>
                                 )}
@@ -706,7 +708,7 @@ export const VehiclesPage: React.FC<{
                       <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] pb-1.5 border-b border-slate-200">
                         <span className="font-bold text-[#1e3a8a] flex items-center gap-1">
                           <User className="w-3 h-3 text-[#1d4ed8]" />
-                          <span>শেয়ারহোল্ডার: {v.ownerName || 'সাধারণ'}</span>
+                          <span>পরিচালক: {v.ownerName || 'সাধারণ'}</span>
                         </span>
                         {v.driverName && (
                           <span className="font-bold text-[#1d4ed8] flex items-center gap-1">
@@ -740,7 +742,7 @@ export const VehiclesPage: React.FC<{
                               <a
                                 href={buildWhatsAppUrl(
                                   v.ownerPhone,
-                                  `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nশেয়ারহোল্ডার: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
+                                  `*${user?.company?.name || 'কাউন্টার টিকেটিং'}*\nপরিচালক: ${v.ownerName || 'সাধারণ'}\nগাড়ি: ${v.regNo}\nআজ (${reportDate}) ট্রিপ: ${toBengaliDigits(todayCount)} টি\nচলতি মাস (${reportMonth}) ট্রিপ: ${toBengaliDigits(monthCount)} টি`
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -787,7 +789,7 @@ export const VehiclesPage: React.FC<{
                         <span>সিট ম্যাপ</span>
                       </button>
 
-                      {(isMasterAdmin || isModerator) && (
+                      {canManageVehicles && (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -1027,7 +1029,7 @@ export const VehiclesPage: React.FC<{
                             o.ownerPhone,
                             buildOwnerWhatsAppMessage(
                               user?.company?.name || 'কাউন্টার টিকেটিং',
-                              'শেয়ারহোল্ডারভিত্তিক গাড়ির ট্রিপ ও আয় রিপোর্ট',
+                              'পরিচালকভিত্তিক গাড়ির ট্রিপ ও আয় রিপোর্ট',
                               formatBengaliDate(reportDate),
                               {
                                 ownerName: o.ownerName,
@@ -1069,7 +1071,7 @@ export const VehiclesPage: React.FC<{
           <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh] sm:max-h-[88dvh] overflow-hidden">
             <div className="shrink-0 px-4 py-3 vms-seatplan-route-header">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                {editingVehicle ? 'গাড়ি ও শেয়ারহোল্ডার তথ্য সম্পাদনা' : 'নতুন গাড়ি ও শেয়ারহোল্ডার সংযোজন'}
+                {editingVehicle ? 'গাড়ি ও পরিচালকের তথ্য সম্পাদনা' : 'নতুন গাড়ি ও পরিচালক সংযোজন'}
               </h3>
               <button
                 type="button"
@@ -1139,7 +1141,7 @@ export const VehiclesPage: React.FC<{
                 <div className="p-3 rounded-xl bg-[#f8fafc] border border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <label className="block text-xs font-bold text-slate-800">
-                      শেয়ারহোল্ডার গ্রুপ ও নাম *
+                      পরিচালক গ্রুপ ও নাম *
                     </label>
                     {ownerStats.length > 0 && (
                       <span className="text-[10px] font-bold text-[#1d4ed8]">
@@ -1171,7 +1173,7 @@ export const VehiclesPage: React.FC<{
                         }}
                         className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-[#1d4ed8]"
                       >
-                        <option value="__NEW__">+ নতুন শেয়ারহোল্ডার গ্রুপ তৈরি করুন</option>
+                        <option value="__NEW__">+ নতুন পরিচালক গ্রুপ তৈরি করুন</option>
                         {ownerStats.map((o) => (
                           <option key={o.ownerName} value={o.ownerName}>
                             {o.ownerName} ({toBengaliDigits(o.vehicles.length)} টি গাড়ি)
@@ -1184,7 +1186,7 @@ export const VehiclesPage: React.FC<{
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        শেয়ারহোল্ডারের নাম *
+                        পরিচালকের নাম *
                       </label>
                       <div className="relative">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -1468,7 +1470,7 @@ export const VehiclesPage: React.FC<{
               <div className="min-w-0">
                 <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">{previewVehicle.regNo}</h3>
                 <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
-                  শেয়ারহোল্ডার: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা:{' '}
+                  পরিচালক: {previewVehicle.ownerName || 'সাধারণ'} | আসন সংখ্যা:{' '}
                   {toBengaliDigits(getEffectiveSeatCapacity(previewVehicle.seatCapacity, previewVehicle.hasEngineCoverSeats))} সিট
                   {previewVehicle.hasEngineCoverSeats && supportsEngineCover(previewVehicle.seatCapacity)
                     ? ` (${toBengaliDigits(previewVehicle.seatCapacity)} + ৬ ইঞ্জিন)`
@@ -1529,7 +1531,7 @@ export const VehiclesPage: React.FC<{
 
             <div className="p-4 space-y-3 text-xs text-slate-800 dark:text-slate-200">
               <p className="leading-relaxed">
-                আপনি কি নিশ্চিত যে <strong className="font-mono">{confirmDeleteVehicle.regNo}</strong> (শেয়ারহোল্ডার:{' '}
+                আপনি কি নিশ্চিত যে <strong className="font-mono">{confirmDeleteVehicle.regNo}</strong> (পরিচালক:{' '}
                 <strong>{confirmDeleteVehicle.ownerName || 'সাধারণ'}</strong>) গাড়িটি স্থায়ীভাবে মুছে ফেলতে চান?
               </p>
             </div>

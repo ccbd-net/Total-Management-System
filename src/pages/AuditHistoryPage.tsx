@@ -97,17 +97,17 @@ export const AuditHistoryPage: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center gap-2.5">
-        <div className="relative flex-1 w-full">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-            <Search className="w-4 h-4" />
+      <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs grid grid-cols-1 sm:grid-cols-[1fr_auto] items-center gap-1.5">
+        <div className="relative w-full">
+          <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+            <Search className="w-3.5 h-3.5" />
           </div>
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="অপারেটর নাম, অ্যাকশন বা বিবরণ দিয়ে খুঁজুন..."
-            className="w-full pl-9 pr-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none"
+            className="w-full h-8 pl-8 pr-2.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-[11px] focus:ring-2 focus:ring-[#1d4ed8] focus:bg-white outline-none"
           />
         </div>
 
@@ -115,7 +115,7 @@ export const AuditHistoryPage: React.FC = () => {
         <select
           value={actionFilter}
           onChange={(e) => setActionFilter(e.target.value)}
-          className="w-full sm:w-auto px-3 py-2 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:ring-2 focus:ring-[#1d4ed8]"
+          className="w-full sm:w-auto h-8 px-2.5 bg-[#f8fafc] border border-slate-200 rounded-lg text-[11px] font-semibold outline-none focus:ring-2 focus:ring-[#1d4ed8]"
         >
           <option value="">সকল অ্যাকশন (All Actions)</option>
           <option value="CREATE_BOOKING">বুকিং তৈরি (CREATE_BOOKING)</option>
@@ -129,11 +129,11 @@ export const AuditHistoryPage: React.FC = () => {
 
       {/* Audit Log Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="px-3.5 py-2.5 bg-[#1e3a8a] text-white flex items-center justify-between">
+        <div className="px-3 py-2 bg-[#1e3a8a] text-white flex items-center justify-between">
           <h3 className="font-bold text-xs sm:text-sm">
             লিপিবদ্ধ পরিবর্তন সমূহ ({toBengaliDigits(filteredLogs.length)} টি রেকর্ড)
           </h3>
-          <span className="text-[11px] text-[#dbeafe]">অনপনেয় (Immutable Audit History)</span>
+          <span className="text-[10.5px] text-[#dbeafe]">অনপনেয় (Immutable Audit History)</span>
         </div>
 
         {filteredLogs.length === 0 ? (
@@ -145,44 +145,46 @@ export const AuditHistoryPage: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse border border-slate-200">
               <thead>
                 <tr className="bg-[#1d4ed8] text-white text-[11px] font-bold border-b border-[#1e40af]">
-                  <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">সময় ও তারিখ</th>
-                  <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">ব্যবহারকারী</th>
-                  <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">অ্যাকশন টাইপ</th>
-                  <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">বিবরণ</th>
-                  <th className="py-2.5 px-3 font-bold text-right">পূর্বের/নতুন মান</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">সময় ও তারিখ</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">ব্যবহারকারী</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">অ্যাকশন টাইপ</th>
+                  <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">বিবরণ</th>
+                  <th className="py-1.5 px-2 font-bold text-center">পূর্বের/নতুন মান</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {filteredLogs.map((l) => (
                   <tr key={l.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                    <td className="py-2.5 px-3 whitespace-nowrap border-r border-slate-200">
-                      <div className="font-semibold text-slate-800">
-                        {formatBengaliDateTime(l.timestamp)}
+                    <td className="py-1.5 px-2 whitespace-nowrap border-r border-slate-200">
+                      <div className="flex flex-col gap-0.5 leading-tight">
+                        <span className="font-semibold text-slate-800 text-[11px]">
+                          {formatBengaliDateTime(l.timestamp)}
+                        </span>
+                        <span className="text-[9.5px] text-slate-400 font-mono">{l.id}</span>
                       </div>
-                      <div className="text-[10px] text-slate-400 font-mono">{l.id}</div>
                     </td>
 
-                    <td className="py-2.5 px-3 whitespace-nowrap border-r border-slate-200">
+                    <td className="py-1.5 px-2 whitespace-nowrap border-r border-slate-200">
                       <div className="font-bold text-slate-900">{l.userName}</div>
                       <div className="text-[10px] text-slate-400 uppercase font-mono">{l.role}</div>
                     </td>
 
-                    <td className="py-2.5 px-3 whitespace-nowrap border-r border-slate-200">{getActionBadge(l.actionType)}</td>
+                    <td className="py-1.5 px-2 whitespace-nowrap border-r border-slate-200">{getActionBadge(l.actionType)}</td>
 
-                    <td className="py-2.5 px-3 border-r border-slate-200">
-                      <div className="text-slate-800 font-medium leading-relaxed max-w-md">
+                    <td className="py-1.5 px-2 border-r border-slate-200">
+                      <div className="text-slate-800 font-medium leading-snug max-w-md text-[11.5px]">
                         {l.details}
                       </div>
                     </td>
 
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <td className="py-1.5 px-2 text-center whitespace-nowrap">
                       {(l.previousValues || l.newValues) ? (
                         <button
                           type="button"
                           onClick={() => setSelectedLog(l)}
-                          className="px-2.5 py-1 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded-lg text-xs font-semibold flex items-center gap-1 ml-auto cursor-pointer"
+                          className="px-2 py-0.5 bg-[#eff6ff] hover:bg-[#dbeafe] text-[#1d4ed8] border border-[#bfdbfe] rounded text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" />
+                          <Eye className="w-3 h-3" />
                           <span>ডিফ দেখুন</span>
                         </button>
                       ) : (

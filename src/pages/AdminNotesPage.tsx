@@ -140,7 +140,7 @@ export const AdminNotesPage: React.FC = () => {
           প্রবেশাধিকার সংরক্ষিত
         </h2>
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          নোটপ্যাড শুধুমাত্র কোম্পানির মাস্টার এডমিন (ম্যানেজার-০১) অথবা সিস্টেম ডেভেলপার ব্যবহার করতে পারবেন।
+          নোটপ্যাড শুধুমাত্র কোম্পানির সিস্টেম এডমিনিস্ট্রেটর অথবা সিস্টেম ডেভেলপার ব্যবহার করতে পারবেন।
         </p>
       </div>
     );
@@ -406,7 +406,7 @@ export const AdminNotesPage: React.FC = () => {
             <h2 className="text-sm sm:text-base font-extrabold text-slate-950 dark:text-white">
               {isSystemDeveloper
                 ? 'ডেভেলপার নোটপ্যাড ও টু-ডু লিস্ট (System Developer)'
-                : 'এডমিন নোটপ্যাড ও নোটিশ টু-ডু লিস্ট (মাস্টার এডমিন — ম্যানেজার-০১)'}
+                : 'এডমিন নোটপ্যাড ও নোটিশ টু-ডু লিস্ট (সিস্টেম এডমিনিস্ট্রেটর)'}
             </h2>
           </div>
           <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5">

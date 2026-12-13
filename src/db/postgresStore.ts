@@ -40,6 +40,8 @@ import type {
   TeamMessage,
   CounterGeoPoint,
   CounterDepartureLog,
+  DemoPortalConfig,
+  SubscriptionInquiry,
 } from '../types/index.ts';
 
 export interface SqlDatabasePayload {
@@ -87,6 +89,8 @@ export interface SqlDatabasePayload {
   teamMessages?: Record<string, TeamMessage[]>;
   counterGeoMeta?: Record<string, Record<string, CounterGeoPoint>>;
   counterDepartureLogs?: Record<string, CounterDepartureLog[]>;
+  demoPortalConfig?: DemoPortalConfig;
+  subscriptionInquiries?: SubscriptionInquiry[];
 }
 
 const REVISION_KEY = 'db_revision';
@@ -100,6 +104,8 @@ const ROUTE_TIME_SCHEDULES_KEY = 'route_time_schedules';
 const TEAM_MESSAGES_KEY = 'team_messages';
 const COUNTER_GEO_META_KEY = 'counter_geo_metadata';
 const COUNTER_DEPARTURE_LOGS_KEY = 'counter_departure_logs';
+const DEMO_PORTAL_CONFIG_KEY = 'demo_portal_config';
+const SUBSCRIPTION_INQUIRIES_KEY = 'subscription_inquiries';
 const BRAND_ASSET_PREFIX = 'brand_asset:';
 
 let localRevision: string | null = null;
@@ -230,6 +236,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
     let teamMessages: Record<string, TeamMessage[]> = {};
     let counterGeoMeta: Record<string, Record<string, CounterGeoPoint>> = {};
     let counterDepartureLogs: Record<string, CounterDepartureLog[]> = {};
+    let demoPortalConfig: DemoPortalConfig | undefined = undefined;
+    let subscriptionInquiries: SubscriptionInquiry[] = [];
     let revision = 'rev-0';
     const brandAssets: Record<string, string> = {};
 
@@ -254,6 +262,10 @@ export async function loadFullSnapshotFromSql(): Promise<{
         counterGeoMeta = cfg.value as Record<string, Record<string, CounterGeoPoint>>;
       } else if (cfg.key === COUNTER_DEPARTURE_LOGS_KEY && cfg.value) {
         counterDepartureLogs = cfg.value as Record<string, CounterDepartureLog[]>;
+      } else if (cfg.key === DEMO_PORTAL_CONFIG_KEY && cfg.value) {
+        demoPortalConfig = cfg.value as DemoPortalConfig;
+      } else if (cfg.key === SUBSCRIPTION_INQUIRIES_KEY && Array.isArray(cfg.value)) {
+        subscriptionInquiries = cfg.value as SubscriptionInquiry[];
       } else if (cfg.key === REVISION_KEY && cfg.value) {
         revision = (cfg.value as { rev?: string })?.rev || revision;
       } else if (cfg.key.startsWith(BRAND_ASSET_PREFIX) && cfg.value) {
@@ -529,6 +541,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
       teamMessages,
       counterGeoMeta,
       counterDepartureLogs,
+      demoPortalConfig,
+      subscriptionInquiries,
     };
 
     localRevision = revision;
@@ -557,6 +571,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
     lastSectionDigests.set('teamMessages', digest(snapshot.teamMessages || {}));
     lastSectionDigests.set('counterGeoMeta', digest(snapshot.counterGeoMeta || {}));
     lastSectionDigests.set('counterDepartureLogs', digest(snapshot.counterDepartureLogs || {}));
+    lastSectionDigests.set('demoPortalConfig', digest(snapshot.demoPortalConfig || null));
+    lastSectionDigests.set('subscriptionInquiries', digest(snapshot.subscriptionInquiries || []));
 
     return { snapshot, revision, brandAssets };
   } catch (error) {
@@ -982,6 +998,10 @@ export async function persistFullSnapshotToSql(
       await upsertConfig(TEAM_MESSAGES_KEY, snapshot.teamMessages || {}, 'teamMessages');
       await upsertConfig(COUNTER_GEO_META_KEY, snapshot.counterGeoMeta || {}, 'counterGeoMeta');
       await upsertConfig(COUNTER_DEPARTURE_LOGS_KEY, snapshot.counterDepartureLogs || {}, 'counterDepartureLogs');
+      if (snapshot.demoPortalConfig) {
+        await upsertConfig(DEMO_PORTAL_CONFIG_KEY, snapshot.demoPortalConfig, 'demoPortalConfig');
+      }
+      await upsertConfig(SUBSCRIPTION_INQUIRIES_KEY, snapshot.subscriptionInquiries || [], 'subscriptionInquiries');
 
       await tx
         .insert(appConfigs)

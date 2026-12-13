@@ -14,7 +14,9 @@ import {
   formatTime12Hour,
 } from '../utils/formatters.ts';
 import { formatSignedFuelCostDiff } from '../utils/whatsapp.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 import { downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   DEFAULT_TRIP_EXPENSE_CATEGORIES,
   normalizeTripExpenseCategories,
@@ -111,6 +113,7 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
   canEditExpenses,
   onSaved,
 }) => {
+  const { user } = useAuth();
   const [detail, setDetail] = useState<CompleteTripDetailResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>('');
@@ -925,12 +928,29 @@ export const CompleteTripModal: React.FC<CompleteTripModalProps> = ({
             >
               {/* Printable Header */}
               <div className="border-b-2 border-[#0f172a] pb-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-base sm:text-lg font-black text-[#0f172a] leading-tight">
-                    {companyName || 'কাউন্টার টিকেটিং'}
-                  </h4>
-                  <div className="text-xs font-bold text-[#1e3a8a]">
-                    ১০০% পূর্ণাঙ্গ ট্রিপ অডিট ও আয়-ব্যয় বিবরণী
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <img
+                    src={resolveCompanyPrintLogoUrl(user?.company)}
+                    crossOrigin="anonymous"
+                    alt={companyName || 'কাউন্টার টিকেটিং'}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      objectFit: 'contain',
+                      borderRadius: '6px',
+                      backgroundColor: '#ffffff',
+                      padding: '2px',
+                      border: '1px solid #cbd5e1',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <h4 className="text-base sm:text-lg font-black text-[#0f172a] leading-tight" style={{ margin: 0 }}>
+                      {companyName || 'কাউন্টার টিকেটিং'}
+                    </h4>
+                    <div className="text-xs font-bold text-[#1e3a8a]">
+                      ১০০% পূর্ণাঙ্গ ট্রিপ অডিট ও আয়-ব্যয় বিবরণী
+                    </div>
                   </div>
                 </div>
                 <div className="text-xs sm:text-right tabular-nums">

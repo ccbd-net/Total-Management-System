@@ -33,6 +33,7 @@ import { PurgeTripsModal } from '../components/PurgeTripsModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { normalizeRegNo, type OwnerReportSummaryItem } from '../utils/whatsapp.ts';
 import { getEffectiveSeatCapacity } from '../utils/seatPlan.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   WeeklyScheduleTimeline,
   getWeekStartSaturday,
@@ -77,7 +78,7 @@ export const DailySchedulesPage: React.FC<{
   onSubTabChange?: (subTab: DailySchedulesSubTab) => void;
   onSelectTripForBooking?: (tripId: string, direction?: 'UP' | 'DOWN') => void;
 }> = ({ subTab = 'all', onSubTabChange, onSelectTripForBooking }) => {
-  const { user, isMasterAdmin, isModerator, isAdvisor, canManageTrips } = useAuth();
+  const { user, isMasterAdmin, isModerator, isAdvisor, canManageTrips, canDeleteTrips } = useAuth();
   const canBookSeats = !isAdvisor;
 
   // Filter States
@@ -978,18 +979,41 @@ export const DailySchedulesPage: React.FC<{
             marginBottom: '10px',
           }}
         >
-          <h1
-            className="recon-company-name"
+          <div
             style={{
-              fontSize: '19px',
-              fontWeight: 800,
-              color: '#0f172a',
-              lineHeight: 1.35,
-              margin: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
             }}
           >
-            {user?.company?.name || 'কাউন্টার টিকেটিং'}
-          </h1>
+            <img
+              src={resolveCompanyPrintLogoUrl(user?.company)}
+              crossOrigin="anonymous"
+              alt={user?.company?.name || 'লোগো'}
+              style={{
+                width: '32px',
+                height: '32px',
+                objectFit: 'contain',
+                borderRadius: '6px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                flexShrink: 0,
+              }}
+            />
+            <h1
+              className="recon-company-name"
+              style={{
+                fontSize: '19px',
+                fontWeight: 800,
+                color: '#0f172a',
+                lineHeight: 1.35,
+                margin: 0,
+              }}
+            >
+              {user?.company?.name || 'কাউন্টার টিকেটিং'}
+            </h1>
+          </div>
           <div
             className="recon-subtitle"
             style={{
@@ -1102,26 +1126,30 @@ export const DailySchedulesPage: React.FC<{
 
           {/* Global Action Buttons */}
           <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 w-full xl:w-auto xl:shrink-0 min-w-0">
-            {canManageTrips && (
+            {(canManageTrips || canDeleteTrips) && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setShowForwardModal(true)}
-                  className="px-2 sm:px-2.5 py-1 vms-seatplan-btn rounded-lg text-[10.5px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                  title="গতকালের আপ ট্রিপ আজকের বা নির্ধারিত তারিখে ফরোয়ার্ড করুন"
-                >
-                  <Forward className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#5ceeff] shrink-0" />
-                  <span>আপ ট্রিপ ফরোয়ার্ড</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowPurgeModal(true)}
-                  className="px-2 sm:px-2.5 py-1 bg-[#be123c] hover:bg-[#9f1239] text-white border border-rose-400/40 rounded-lg text-[10.5px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
-                  title="নির্দিষ্ট তারিখ পর্যন্ত পুরনো সকল আপ ও ডাউন ট্রিপ মুছে ফেলুন"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>পুরনো ট্রিপ ডিলিট</span>
-                </button>
+                {canManageTrips && (
+                  <button
+                    type="button"
+                    onClick={() => setShowForwardModal(true)}
+                    className="px-2 sm:px-2.5 py-1 vms-seatplan-btn rounded-lg text-[10.5px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    title="গতকালের আপ ট্রিপ আজকের বা নির্ধারিত তারিখে ফরোয়ার্ড করুন"
+                  >
+                    <Forward className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#5ceeff] shrink-0" />
+                    <span>আপ ট্রিপ ফরোয়ার্ড</span>
+                  </button>
+                )}
+                {canDeleteTrips && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPurgeModal(true)}
+                    className="px-2 sm:px-2.5 py-1 bg-[#be123c] hover:bg-[#9f1239] text-white border border-rose-400/40 rounded-lg text-[10.5px] sm:text-[11px] font-bold transition-all flex items-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                    title="নির্দিষ্ট তারিখ পর্যন্ত পুরনো সকল আপ ও ডাউন ট্রিপ মুছে ফেলুন"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>পুরনো ট্রিপ ডিলিট</span>
+                  </button>
+                )}
               </>
             )}
 
@@ -1188,45 +1216,45 @@ export const DailySchedulesPage: React.FC<{
 
         {/* Sub-page Quick Switch Strip (Single-Line Horizontally Scrollable on Mobile) */}
         {onSubTabChange && (
-          <div className="px-2 py-1.5 bg-[#f8fafc] border-t border-slate-200 flex items-center justify-between gap-2">
-            <div className="flex flex-nowrap items-center gap-1 vms-tab-group p-0.5 rounded-lg text-[11px] font-bold overflow-x-auto max-w-full">
+          <div className="px-2 py-1.5 bg-[#f8fafc] dark:bg-[#070d18] border-t border-slate-200 dark:border-[#1e3358] flex items-center justify-between gap-2">
+            <div className="flex flex-nowrap items-center gap-1 vms-tab-group p-1 rounded-[8px] text-[11px] font-bold overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => onSubTabChange('all')}
-                className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  subTab === 'all' ? 'vms-tab-selected' : 'vms-tab-idle'
+                className={`px-2.5 py-1 rounded-[6px] flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  subTab === 'all' ? 'vms-tab-selected vms-glow-blue' : 'vms-tab-idle vms-glow-blue'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5 shrink-0" />
-                <span>দৈনিক শিডিউল (একত্রে)</span>
+                <Layers className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
+                <span className="vms-neon-label">দৈনিক শিডিউল (একত্রে)</span>
               </button>
               <button
                 type="button"
                 onClick={() => onSubTabChange('up')}
-                className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  subTab === 'up' ? 'vms-tab-selected' : 'vms-tab-idle'
+                className={`px-2.5 py-1 rounded-[6px] flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  subTab === 'up' ? 'vms-tab-selected vms-glow-emerald' : 'vms-tab-idle vms-glow-emerald'
                 }`}
               >
-                <ArrowUpCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>আপ ট্রিপ শিডিউল</span>
+                <ArrowUpCircle className="w-3.5 h-3.5 text-[#00a854] dark:text-[#00ff7f] shrink-0" />
+                <span className="vms-neon-label">আপ ট্রিপ শিডিউল</span>
               </button>
               <button
                 type="button"
                 onClick={() => onSubTabChange('down')}
-                className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  subTab === 'down' ? 'vms-tab-selected' : 'vms-tab-idle'
+                className={`px-2.5 py-1 rounded-[6px] flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  subTab === 'down' ? 'vms-tab-selected vms-glow-cyan' : 'vms-tab-idle vms-glow-cyan'
                 }`}
               >
-                <ArrowDownCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>ডাউন ট্রিপ ও ফিরতি লগ</span>
+                <ArrowDownCircle className="w-3.5 h-3.5 text-[#0091d5] dark:text-[#00f0ff] shrink-0" />
+                <span className="vms-neon-label">ডাউন ট্রিপ ও ফিরতি লগ</span>
                 {allPendingReturnTrips.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white shrink-0">
+                  <span className="px-1.5 py-0.2 vms-info-chip text-[10px] font-black shrink-0">
                     {toBengaliDigits(allPendingReturnTrips.length)}
                   </span>
                 )}
               </button>
             </div>
-            <span className="text-[10.5px] font-semibold text-slate-500 hidden lg:inline whitespace-nowrap">
+            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 hidden lg:inline whitespace-nowrap">
               {subTab === 'up'
                 ? 'রুটের নামে ক্লিক করে টেবিল খুলুন / বন্ধ করুন'
                 : subTab === 'down'
@@ -1238,20 +1266,20 @@ export const DailySchedulesPage: React.FC<{
       </div>
 
       {/* Compact Advanced Filter Bar */}
-      <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs space-y-1.5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 pb-1.5 border-b border-slate-200">
+      <div className="bg-white dark:bg-[#0b1424] p-2 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs space-y-1.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5 pb-1.5 border-b border-slate-200 dark:border-[#1e3358]">
           {/* Mode Switch: Single Date vs Date-to-Date */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
-            <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1 whitespace-nowrap shrink-0">
-              <Filter className="w-3.5 h-3.5 text-[#1d4ed8]" />
+            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 whitespace-nowrap shrink-0">
+              <Filter className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff]" />
               তারিখ:
             </span>
-            <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5 shrink-0">
+            <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-[8px] text-[11px] font-bold gap-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setDateMode('single')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  dateMode === 'single' ? 'vms-tab-selected' : 'vms-tab-idle'
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  dateMode === 'single' ? 'vms-tab-selected vms-glow-blue' : 'vms-tab-idle vms-glow-blue'
                 }`}
               >
                 একক তারিখ
@@ -1259,8 +1287,8 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDateMode('range')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                  dateMode === 'range' ? 'vms-tab-selected' : 'vms-tab-idle'
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  dateMode === 'range' ? 'vms-tab-selected vms-glow-cyan' : 'vms-tab-idle vms-glow-cyan'
                 }`}
               >
                 তারিখ টু তারিখ (রেঞ্জ)
@@ -1270,11 +1298,11 @@ export const DailySchedulesPage: React.FC<{
 
           {/* Direction / Sub-view Filter Tabs */}
           {subTab === 'all' ? (
-            <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5 overflow-x-auto max-w-full">
+            <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-[8px] text-[11px] font-bold gap-0.5 overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => setDirectionTab('ALL')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   directionTab === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -1283,7 +1311,7 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDirectionTab('UP')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   directionTab === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -1292,7 +1320,7 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDirectionTab('DOWN')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   directionTab === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -1301,24 +1329,24 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDirectionTab('PENDING_RETURN')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
                   directionTab === 'PENDING_RETURN' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 <span>ফিরতি বাকি</span>
                 {allPendingReturnTrips.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-black bg-amber-500 text-white">
+                  <span className="px-1.5 py-0.2 vms-info-chip text-[9.5px] font-black">
                     {toBengaliDigits(allPendingReturnTrips.length)}
                   </span>
                 )}
               </button>
             </div>
           ) : subTab === 'down' ? (
-            <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-lg text-[11px] font-bold gap-0.5 overflow-x-auto max-w-full">
+            <div className="flex flex-nowrap vms-tab-group p-0.5 rounded-[8px] text-[11px] font-bold gap-0.5 overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => setDownViewFilter('BOTH')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   downViewFilter === 'BOTH' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -1327,13 +1355,13 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDownViewFilter('PENDING_ONLY')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 ${
                   downViewFilter === 'PENDING_ONLY' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
                 <span>শুধু ফিরতি বাকি</span>
                 {allPendingReturnTrips.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-black bg-amber-500 text-white">
+                  <span className="px-1.5 py-0.2 vms-info-chip text-[9.5px] font-black">
                     {toBengaliDigits(allPendingReturnTrips.length)}
                   </span>
                 )}
@@ -1341,7 +1369,7 @@ export const DailySchedulesPage: React.FC<{
               <button
                 type="button"
                 onClick={() => setDownViewFilter('DOWN_ONLY')}
-                className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1 rounded-[6px] transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   downViewFilter === 'DOWN_ONLY' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -1349,50 +1377,50 @@ export const DailySchedulesPage: React.FC<{
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1e3a8a] dark:text-[#00f0ff] bg-[#eff6ff] dark:bg-[#112242] px-2 py-1 rounded-lg border border-[#bfdbfe] dark:border-[#1e3a8a] whitespace-nowrap shrink-0">
-              <ArrowUpCircle className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#00f0ff]" />
+            <div className="flex items-center gap-1.5 text-[11px] font-bold vms-info-chip px-2 py-1 rounded-[6px] whitespace-nowrap shrink-0">
+              <ArrowUpCircle className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#00f0ff]" />
               <span>রুট ড্রয়ার মোড — রুটে ক্লিক করে খুলুন</span>
             </div>
           )}
         </div>
 
         {/* Compact Inputs row: Dates & Vehicle Select & Search */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
-          <div className="sm:col-span-4 flex flex-wrap items-center gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-12 gap-1.5 items-center">
+          <div className={`${dateMode === 'range' ? 'col-span-2' : 'col-span-1'} sm:col-span-4 flex items-center gap-1`}>
             {dateMode === 'single' ? (
-              <div className="flex items-center gap-1.5 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold w-full sm:w-auto">
+              <div className="flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold w-full min-w-0">
                 <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
-                <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap">তারিখ:</span>
+                <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap hidden xs:inline">তারিখ:</span>
                 <DateInput
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
+                  className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white w-full min-w-0"
                 />
               </div>
             ) : (
-              <div className="flex items-center gap-1 overflow-x-auto w-full">
-                <div className="flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold shrink-0">
-                  <span className="text-slate-500 text-[10px]">শুরু:</span>
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1 w-full">
+                <div className="flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold min-w-0">
+                  <span className="text-slate-500 text-[10px] shrink-0">শুরু:</span>
                   <DateInput
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
+                    className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white w-full min-w-0"
                   />
                 </div>
-                <span className="text-[10px] text-slate-400 font-bold shrink-0">-</span>
-                <div className="flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold shrink-0">
-                  <span className="text-slate-500 text-[10px]">শেষ:</span>
+                <span className="text-[10px] text-slate-400 font-bold">-</span>
+                <div className="flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold min-w-0">
+                  <span className="text-slate-500 text-[10px] shrink-0">শেষ:</span>
                   <DateInput
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white"
+                    className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white w-full min-w-0"
                   />
                 </div>
               </div>
             )}
           </div>
 
-          <div className="sm:col-span-4 flex items-center gap-1.5 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold">
+          <div className={`${dateMode === 'range' ? 'col-span-2' : 'col-span-1'} sm:col-span-4 flex items-center gap-1.5 bg-[#f8fafc] dark:bg-[#0b162c] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold min-w-0`}>
             <Bus className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
             <select
               value={selectedVehicle}
@@ -1408,7 +1436,7 @@ export const DailySchedulesPage: React.FC<{
             </select>
           </div>
 
-          <div className="sm:col-span-4 relative">
+          <div className="col-span-2 sm:col-span-4 relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -1424,24 +1452,24 @@ export const DailySchedulesPage: React.FC<{
       {/* Compact KPI Matrix */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5">
         {subTab === 'down' ? (
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs relative overflow-hidden">
+          <div className="bg-white dark:bg-[#0b1424] p-2.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs relative overflow-hidden">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10.5px] font-bold text-[#1e3a8a] truncate">
+              <span className="text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#93c5fd] truncate">
                 ফিরতি বাকি (লগ)
               </span>
-              <span className="w-5 h-5 rounded bg-amber-500 text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+              <span className="w-5 h-5 rounded vms-info-chip flex items-center justify-center font-bold text-[10px] shrink-0">
                 RT
               </span>
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
                 {toBengaliDigits(pendingReturnTrips.length)}
               </span>
-              <span className="text-[10px] text-slate-500 font-semibold truncate">ঢাকায় অপেক্ষমাণ</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">ঢাকায় অপেক্ষমাণ</span>
             </div>
-            <div className="mt-1 pt-1 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
+            <div className="mt-1 pt-1 border-t border-slate-100 dark:border-[#1a2a46] text-[10px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
               <span>নাইটহোল্ড:</span>
-              <strong className="text-[#1e3a8a] font-bold">
+              <strong className="text-[#1e3a8a] dark:text-white font-bold">
                 {toBengaliDigits(
                   pendingReturnTrips.filter(
                     (t) => Boolean(t.isNightHold) || normalizeSortableDate(t.date) < activeReferenceDate
@@ -1452,119 +1480,119 @@ export const DailySchedulesPage: React.FC<{
             </div>
           </div>
         ) : (
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs relative overflow-hidden">
+          <div className="bg-white dark:bg-[#0b1424] p-2.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs relative overflow-hidden">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10.5px] font-bold text-[#1e3a8a] truncate">
+              <span className="text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#93c5fd] truncate">
                 আপ ট্রিপ (UP)
               </span>
-              <span className="w-5 h-5 rounded bg-[#1e3a8a] text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+              <span className="w-5 h-5 rounded vms-info-chip flex items-center justify-center font-bold text-[10px] shrink-0">
                 UP
               </span>
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
                 {toBengaliDigits(countTransportTrips(upTrips).trips)}
               </span>
-              <span className="text-[10px] text-slate-500 font-semibold truncate">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
                 ({toBengaliDigits(upTrips.length)} সিঙ্গেল)
               </span>
             </div>
-            <div className="mt-1 pt-1 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
+            <div className="mt-1 pt-1 border-t border-slate-100 dark:border-[#1a2a46] text-[10px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
               <span>গাড়ি:</span>
-              <strong className="text-[#1e3a8a] font-bold">{toBengaliDigits(uniqueUpVehicles)} টি</strong>
+              <strong className="text-[#1e3a8a] dark:text-white font-bold">{toBengaliDigits(uniqueUpVehicles)} টি</strong>
             </div>
           </div>
         )}
 
         {subTab === 'up' ? (
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs relative overflow-hidden">
+          <div className="bg-white dark:bg-[#0b1424] p-2.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs relative overflow-hidden">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10.5px] font-bold text-[#1d4ed8] truncate">
+              <span className="text-[10.5px] font-bold text-[#1d4ed8] dark:text-[#93c5fd] truncate">
                 সক্রিয় রুট (ড্রয়ার)
               </span>
-              <span className="w-5 h-5 rounded bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+              <span className="w-5 h-5 rounded vms-info-chip flex items-center justify-center font-bold text-[10px] shrink-0">
                 RT
               </span>
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
                 {toBengaliDigits(upRouteGroups.length)}
               </span>
-              <span className="text-[10px] text-slate-500 font-semibold truncate">টি রুট</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">টি রুট</span>
             </div>
-            <div className="mt-1 pt-1 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
+            <div className="mt-1 pt-1 border-t border-slate-100 dark:border-[#1a2a46] text-[10px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
               <span>খোলা:</span>
-              <strong className="text-[#1d4ed8] font-bold">
+              <strong className="text-[#1d4ed8] dark:text-white font-bold">
                 {toBengaliDigits(Object.values(expandedUpRoutes).filter(Boolean).length)} টি
               </strong>
             </div>
           </div>
         ) : (
-          <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs relative overflow-hidden">
+          <div className="bg-white dark:bg-[#0b1424] p-2.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs relative overflow-hidden">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10.5px] font-bold text-[#1d4ed8] truncate">
+              <span className="text-[10.5px] font-bold text-[#1d4ed8] dark:text-[#93c5fd] truncate">
                 ডাউন ট্রিপ (DN)
               </span>
-              <span className="w-5 h-5 rounded bg-[#1d4ed8] text-white flex items-center justify-center font-bold text-[10px] shrink-0">
+              <span className="w-5 h-5 rounded vms-info-chip flex items-center justify-center font-bold text-[10px] shrink-0">
                 DN
               </span>
             </div>
             <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">
+              <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
                 {toBengaliDigits(countTransportTrips(downTrips).trips)}
               </span>
-              <span className="text-[10px] text-slate-500 font-semibold truncate">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
                 ({toBengaliDigits(downTrips.length)} সিঙ্গেল)
               </span>
             </div>
-            <div className="mt-1 pt-1 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
+            <div className="mt-1 pt-1 border-t border-slate-100 dark:border-[#1a2a46] text-[10px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
               <span>গাড়ি:</span>
-              <strong className="text-[#1d4ed8] font-bold">{toBengaliDigits(uniqueDownVehicles)} টি</strong>
+              <strong className="text-[#1d4ed8] dark:text-white font-bold">{toBengaliDigits(uniqueDownVehicles)} টি</strong>
             </div>
           </div>
         )}
 
-        <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs relative overflow-hidden">
+        <div className="bg-white dark:bg-[#0b1424] p-2.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs relative overflow-hidden">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10.5px] font-bold text-[#1e3a8a] truncate">
+            <span className="text-[10.5px] font-bold text-[#1e3a8a] dark:text-[#93c5fd] truncate">
               মোট সক্রিয় ট্রিপ
             </span>
-            <span className="w-5 h-5 rounded bg-[#1e40af] text-[#93c5fd] flex items-center justify-center font-bold text-[10px] shrink-0">
-              <Bus className="w-3 h-3" />
+            <span className="w-5 h-5 rounded vms-info-chip flex items-center justify-center font-bold text-[10px] shrink-0">
+              <Bus className="w-3 h-3 text-[#1d63ff] dark:text-[#2b95ff]" />
             </span>
           </div>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">
+            <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
               {toBengaliDigits(countTransportTrips(filtered).trips)}
             </span>
-            <span className="text-[10px] text-slate-500 font-semibold truncate">
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
               ({toBengaliDigits(filtered.length)} সিঙ্গেল)
             </span>
           </div>
-          <div className="mt-1 pt-1 border-t border-slate-100 text-[10px] text-slate-600 flex items-center justify-between">
+          <div className="mt-1 pt-1 border-t border-slate-100 dark:border-[#1a2a46] text-[10px] text-slate-600 dark:text-slate-400 flex items-center justify-between">
             <span>মোট গাড়ি:</span>
-            <strong className="text-[#1e3a8a] font-bold">{toBengaliDigits(totalUniqueVehicles)} টি</strong>
+            <strong className="text-[#1e3a8a] dark:text-white font-bold">{toBengaliDigits(totalUniqueVehicles)} টি</strong>
           </div>
         </div>
 
-        <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs relative overflow-hidden">
+        <div className="bg-white dark:bg-[#0b1424] p-2.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs relative overflow-hidden">
           <div className="flex items-center justify-between gap-1">
-            <span className="text-[10.5px] font-bold text-[#1d4ed8] truncate">
+            <span className="text-[10.5px] font-bold text-[#1d4ed8] dark:text-[#93c5fd] truncate">
               যাত্রী ও আদায়
             </span>
-            <span className="w-5 h-5 rounded bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] flex items-center justify-center font-bold text-[10px] shrink-0">
-              <TrendingUp className="w-3 h-3" />
+            <span className="w-5 h-5 rounded vms-info-chip flex items-center justify-center font-bold text-[10px] shrink-0">
+              <TrendingUp className="w-3 h-3 text-[#00a854] dark:text-[#00ff7f]" />
             </span>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-1">
-            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">
+            <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white tabular-nums">
               {toBengaliDigits(totalBookedSeats)}
             </span>
-            <strong className="text-xs sm:text-sm text-[#1d4ed8] font-black tabular-nums truncate">
+            <strong className="text-xs sm:text-sm text-[#1d4ed8] dark:text-[#38bdf8] font-black tabular-nums truncate">
               {formatTaka(totalRevenue)}
             </strong>
           </div>
-          <div className="mt-1 pt-1 border-t border-slate-100 text-[9.5px] text-slate-500 flex items-center justify-between tabular-nums">
+          <div className="mt-1 pt-1 border-t border-slate-100 dark:border-[#1a2a46] text-[9.5px] text-slate-500 dark:text-slate-400 flex items-center justify-between tabular-nums">
             <span>সিট: {formatTaka(totalSeatRevenue)}</span>
             <span>মাল: {formatTaka(totalCargoRevenue)}</span>
           </div>
@@ -1874,19 +1902,19 @@ export const DailySchedulesPage: React.FC<{
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr>
-                          <th className="py-2 px-2.5 text-center w-12">সিরিয়াল</th>
-                          <th className="py-2 px-2.5">ট্রিপ নং</th>
-                          <th className="py-2 px-2.5">ছাড়ার সময়</th>
-                          <th className="py-2 px-2.5">গাড়ি নম্বর</th>
-                          <th className="py-2 px-2.5">মালিকের নাম</th>
-                          <th className="py-2 px-2.5">সুপারভাইজার</th>
-                          <th className="py-2 px-2.5">ড্রাইভার</th>
-                          <th className="py-2 px-2.5 text-center">সিট বুকিং</th>
-                          <th className="py-2 px-2.5 text-right">সিট ভাড়া</th>
-                          <th className="py-2 px-2.5 text-right">মালের ভাড়া</th>
-                          <th className="py-2 px-2.5 text-right font-black">মোট টাকা</th>
-                          <th className="py-2 px-2.5 text-center">ফিরতি / সমন্বয়</th>
-                          <th className="py-2 px-2.5 text-right">পদক্ষেপ</th>
+                          <th className="py-1.5 px-2 text-center w-10">সিরিয়াল</th>
+                          <th className="py-1.5 px-2">ট্রিপ নং</th>
+                          <th className="py-1.5 px-2">ছাড়ার সময়</th>
+                          <th className="py-1.5 px-2">গাড়ি নম্বর</th>
+                          <th className="py-1.5 px-2">মালিকের নাম</th>
+                          <th className="py-1.5 px-2">সুপারভাইজার</th>
+                          <th className="py-1.5 px-2">ড্রাইভার</th>
+                          <th className="py-1.5 px-2 text-center">সিট বুকিং</th>
+                          <th className="py-1.5 px-2 text-right">সিট ভাড়া</th>
+                          <th className="py-1.5 px-2 text-right">মালের ভাড়া</th>
+                          <th className="py-1.5 px-2 text-right font-black">মোট টাকা</th>
+                          <th className="py-1.5 px-2 text-center">ফিরতি / সমন্বয়</th>
+                          <th className="py-1.5 px-2 text-center w-[84px]">পদক্ষেপ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1] font-medium text-slate-950 dark:text-slate-100">
@@ -1902,151 +1930,155 @@ export const DailySchedulesPage: React.FC<{
 
                           return (
                             <tr key={sch.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors text-slate-950">
-                              <td className="py-2 px-2 border-r border-slate-200 text-center font-mono font-bold text-slate-950">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-center font-mono font-bold text-slate-950">
                                 {toBengaliDigits(sch.serialInRoute)}
                               </td>
-                              <td className="py-2 px-2 border-r border-slate-200 font-mono font-bold text-slate-950">
+                              <td className="py-1.5 px-2 border-r border-slate-200 font-mono font-bold text-slate-950 whitespace-nowrap">
                                 {sch.tripNo}
                               </td>
-                              <td className="py-2 px-2 border-r border-slate-200">
-                                <span className="font-bold text-slate-950 text-xs px-2 py-0.5 rounded bg-[#f8fafc] border border-slate-200 font-mono whitespace-nowrap">
-                                  {formatTime12Hour(sch.departureTime)}
-                                </span>
-                                {proximityRank && proximityStyle && (
-                                  <span
-                                    className="inline-block mt-0.5 px-1.5 py-0.5 rounded border text-[9.5px] font-extrabold whitespace-nowrap"
-                                    style={{
-                                      background: proximityStyle.badgeBackground,
-                                      color: proximityStyle.badgeTextColor,
-                                      borderColor: proximityStyle.borderColor,
-                                    }}
-                                  >
-                                    আসন্ন #{toBengaliDigits(proximityRank)}
+                              <td className="py-1.5 px-2 border-r border-slate-200">
+                                <div className="flex flex-col items-start gap-0.5 leading-tight">
+                                  <span className="font-bold text-slate-950 text-[11px] px-1.5 py-0.5 rounded bg-[#f8fafc] border border-slate-200 font-mono whitespace-nowrap">
+                                    {formatTime12Hour(sch.departureTime)}
                                   </span>
-                                )}
-                                <span className="text-[10px] text-slate-600 block font-normal mt-0.5">
-                                  {formatBengaliDate(sch.date)}
-                                </span>
+                                  <span className="text-[10px] text-slate-600 font-medium whitespace-nowrap">
+                                    {formatBengaliDate(sch.date)}
+                                  </span>
+                                  {proximityRank && proximityStyle && (
+                                    <span
+                                      className="inline-block px-1.5 py-0.5 rounded border text-[9px] font-extrabold whitespace-nowrap"
+                                      style={{
+                                        background: proximityStyle.badgeBackground,
+                                        color: proximityStyle.badgeTextColor,
+                                        borderColor: proximityStyle.borderColor,
+                                      }}
+                                    >
+                                      আসন্ন #{toBengaliDigits(proximityRank)}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 font-bold text-slate-950">
+                              <td className="py-1.5 px-2 border-r border-slate-200 font-bold text-slate-950">
                                 {!sch.vehicleId || sch.vehicleRegNo === 'অনির্ধারিত' ? (
                                   <div className="space-y-0.5">
-                                    <div className="text-amber-700 font-extrabold">অনির্ধারিত</div>
+                                    <div className="text-amber-700 font-extrabold text-[11px]">অনির্ধারিত</div>
                                     {canManageTrips && (
                                       <button
                                         type="button"
                                         onClick={() => handleOpenEdit(sch)}
-                                        className="text-[10px] font-bold text-[#1d4ed8] hover:underline cursor-pointer"
+                                        className="text-[10px] font-bold text-[#1d4ed8] hover:underline cursor-pointer whitespace-nowrap"
                                       >
                                         + গাড়ি যুক্ত করুন
                                       </button>
                                     )}
                                   </div>
                                 ) : (
-                                  <>
-                                    <div>{sch.vehicleRegNo}</div>
-                                    <span className="text-[10px] text-slate-600 font-normal">
+                                  <div className="leading-tight">
+                                    <div className="whitespace-nowrap">{sch.vehicleRegNo}</div>
+                                    <span className="text-[10px] text-slate-600 font-normal whitespace-nowrap">
                                       {toBengaliDigits(effectiveCap)} সিট · ৳{toBengaliDigits(sch.fare)}
                                     </span>
-                                  </>
+                                  </div>
                                 )}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-slate-950 text-[11px]">
                                 {sch.vehicleOwnerName || 'সাধারণ'}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
-                                <div>{sch.supervisor || 'অনির্ধারিত'}</div>
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-slate-950 leading-tight">
+                                <div className="text-[11px]">{sch.supervisor || 'অনির্ধারিত'}</div>
                                 {sch.supervisorPhone && (
-                                  <div className="text-[10px] text-slate-600">{sch.supervisorPhone}</div>
+                                  <div className="text-[10px] text-slate-600 font-mono">{sch.supervisorPhone}</div>
                                 )}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-slate-950">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-slate-950 text-[11px]">
                                 {sch.driver || 'অনির্ধারিত'}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-center text-slate-950">
-                                <div className="font-bold text-slate-950">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-center text-slate-950 leading-tight">
+                                <div className="font-bold text-slate-950 tabular-nums">
                                   {toBengaliDigits(booked)}/{toBengaliDigits(effectiveCap)}
                                 </div>
-                                <div className="text-[10px] text-slate-600 font-semibold">
+                                <div className="text-[10px] text-slate-600 font-semibold tabular-nums">
                                   {toBengaliDigits(percent)}% পূর্ণ
                                 </div>
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold text-slate-950 tabular-nums whitespace-nowrap">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-right font-bold text-slate-950 tabular-nums whitespace-nowrap">
                                 {formatTaka(fares.seatCol)}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-bold text-slate-950 tabular-nums whitespace-nowrap">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-right font-bold text-slate-950 tabular-nums whitespace-nowrap">
                                 {formatTaka(fares.cargoCol)}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-right font-black text-slate-950 tabular-nums whitespace-nowrap">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-right font-black text-slate-950 tabular-nums whitespace-nowrap">
                                 {formatTaka(fares.totalCol)}
                               </td>
-                              <td className="py-2.5 px-2.5 border-r border-slate-200 text-center">
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-center">
                                 {sch.direction === 'UP' && !sch.returnTripCreated && (
                                   canManageTrips ? (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenReturnModal(sch)}
-                                      className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-extrabold cursor-pointer inline-flex items-center gap-1 hover:underline"
+                                      className="text-[#dc2626] hover:text-[#b91c1c] bg-transparent border-0 shadow-none text-[11px] font-extrabold cursor-pointer inline-flex items-center gap-1 hover:underline whitespace-nowrap"
                                     >
                                       <span>➔ ফিরতি ট্রিপ</span>
                                     </button>
                                   ) : (
-                                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#f8fafc] text-slate-600 border border-slate-200">
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#f8fafc] text-slate-600 border border-slate-200 whitespace-nowrap">
                                       ফিরতি বাকি
                                     </span>
                                   )
                                 )}
                                 {sch.direction === 'UP' && sch.returnTripCreated && (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] inline-flex items-center gap-1">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] inline-flex items-center gap-1 whitespace-nowrap">
                                     <CheckCircle className="w-3 h-3 text-[#1d4ed8]" />
                                     <span>১টি পূর্ণাঙ্গ ট্রিপ সম্পন্ন</span>
                                   </span>
                                 )}
                                 {sch.direction === 'DOWN' && sch.linkedTripId && (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#f8fafc] text-[#1e3a8a] border border-slate-200 inline-flex items-center gap-1">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#f8fafc] text-[#1e3a8a] border border-slate-200 inline-flex items-center gap-1 whitespace-nowrap">
                                     <ArrowRight className="w-3 h-3 text-[#1d4ed8]" />
                                     <span>ফিরতি ডাউন (সমন্বয়কৃত)</span>
                                   </span>
                                 )}
                                 {sch.direction === 'DOWN' && !sch.linkedTripId && (
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#f8fafc] text-slate-600 border border-slate-200">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#f8fafc] text-slate-600 border border-slate-200 whitespace-nowrap">
                                     স্বতন্ত্র ডাউন
                                   </span>
                                 )}
                               </td>
-                              <td className="py-2.5 px-2.5 text-right">
-                                <div className="flex items-center justify-end gap-1.5">
+                              <td className="py-1.5 px-1.5 text-center w-[84px]">
+                                <div className="flex flex-col gap-1 items-stretch">
                                   {canBookSeats && (
                                     <button
                                       type="button"
                                       onClick={() => {
                                         if (onSelectTripForBooking) onSelectTripForBooking(sch.id, sch.direction);
                                       }}
-                                      className="px-2.5 py-1 vms-seatplan-btn rounded text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                      className="w-full px-1.5 py-0.5 vms-seatplan-btn rounded text-[10px] font-bold cursor-pointer inline-flex items-center justify-center gap-1"
                                     >
                                       <Armchair className="w-3 h-3 text-emerald-700 dark:text-[#22ff66]" />
                                       <span>বুকিং</span>
                                     </button>
                                   )}
                                   {canManageTrips && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenEdit(sch)}
-                                        className="p-1 text-[#1d4ed8] dark:text-[#5ceeff] hover:bg-[#eff6ff] dark:hover:bg-[#1b2f57] rounded transition-colors cursor-pointer"
-                                        title="এডিট"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteTrip(sch)}
-                                        className="p-1 text-rose-600 dark:text-[#ff4d6d] hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded transition-colors cursor-pointer"
-                                        title="মুছে ফেলুন"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEdit(sch)}
+                                      className="w-full px-1.5 py-0.5 text-[#1d4ed8] dark:text-[#5ceeff] bg-[#eff6ff]/70 dark:bg-[#102446] hover:bg-[#dbeafe] dark:hover:bg-[#1b2f57] border border-[#bfdbfe] dark:border-[#2a4a82] rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
+                                      title="এডিট"
+                                    >
+                                      <Edit3 className="w-2.5 h-2.5" />
+                                      <span>এডিট</span>
+                                    </button>
+                                  )}
+                                  {canDeleteTrips && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteTrip(sch)}
+                                      className="w-full px-1.5 py-0.5 text-rose-600 dark:text-[#ff4d6d] bg-rose-50/70 dark:bg-rose-950/35 hover:bg-rose-100 dark:hover:bg-rose-950/55 border border-rose-200 dark:border-rose-900/50 rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
+                                      title="মুছে ফেলুন"
+                                    >
+                                      <Trash2 className="w-2.5 h-2.5" />
+                                      <span>ডিলিট</span>
+                                    </button>
                                   )}
                                 </div>
                               </td>
@@ -2364,25 +2396,29 @@ export const DailySchedulesPage: React.FC<{
 
                   {/* Actions */}
                   <div className="mt-4 pt-3 border-t border-slate-200 dark:border-[#254173] flex items-center justify-between gap-2">
-                    {canManageTrips && (
+                    {(canManageTrips || canDeleteTrips) && (
                       <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(sch)}
-                          className="px-2.5 py-1.5 vms-seatplan-btn rounded-xl transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                          title="ট্রিপ তথ্য পরিবর্তন করুন"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#5ceeff]" />
-                          <span>এডিট</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTrip(sch)}
-                          className="p-1.5 text-rose-600 dark:text-[#ff4d6d] hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-xl transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                          title="ট্রিপ মুছে ফেলুন"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canManageTrips && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(sch)}
+                            className="px-2.5 py-1.5 vms-seatplan-btn rounded-xl transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                            title="ট্রিপ তথ্য পরিবর্তন করুন"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#5ceeff]" />
+                            <span>এডিট</span>
+                          </button>
+                        )}
+                        {canDeleteTrips && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTrip(sch)}
+                            className="p-1.5 text-rose-600 dark:text-[#ff4d6d] hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-xl transition-colors text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                            title="ট্রিপ মুছে ফেলুন"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     )}
 

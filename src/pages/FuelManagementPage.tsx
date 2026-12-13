@@ -26,6 +26,7 @@ import {
 } from '../utils/whatsapp.ts';
 import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   Fuel,
   Calendar,
@@ -77,7 +78,7 @@ function formatBengaliTime(timeStr?: string): string {
 }
 
 export const FuelManagementPage: React.FC = () => {
-  const { user, canManageFuel } = useAuth();
+  const { user, canManageFuel, canDeleteFuelEntries } = useAuth();
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
@@ -660,33 +661,33 @@ export const FuelManagementPage: React.FC = () => {
         </div>
 
         {/* Compact Date Filter & Export Bar */}
-        <div className="p-2.5 bg-[#f8fafc] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-900">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
+        <div className="p-2 bg-[#f8fafc] dark:bg-[#09111f] flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
+          <div className="grid grid-cols-[1fr_auto] sm:flex sm:items-center gap-1.5 w-full lg:w-auto">
+            <div className="flex items-center justify-between sm:justify-start gap-1 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg px-2 h-8 text-[11px] text-slate-900 dark:text-white min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
               <DateInput
                 value={startDate}
                 onChange={(e) => {
                   setStartDate(e.target.value);
                   setQuickFilter('custom');
                 }}
-                className="bg-transparent border-none text-[11px] focus:outline-hidden font-bold"
+                className="bg-transparent border-none text-[11px] focus:outline-hidden font-bold min-w-0 w-full sm:w-auto"
               />
-              <span className="text-slate-400 font-bold">–</span>
+              <span className="text-slate-400 font-bold shrink-0">–</span>
               <DateInput
                 value={endDate}
                 onChange={(e) => {
                   setEndDate(e.target.value);
                   setQuickFilter('custom');
                 }}
-                className="bg-transparent border-none text-[11px] focus:outline-hidden font-bold"
+                className="bg-transparent border-none text-[11px] focus:outline-hidden font-bold min-w-0 w-full sm:w-auto"
               />
             </div>
 
             <select
               value={quickFilter}
               onChange={(e) => handleQuickFilterChange(e.target.value)}
-              className="text-[11px] bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-900 font-bold focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8]"
+              className="h-8 text-[11px] bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg px-2 text-slate-900 dark:text-white font-bold focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] shrink-0"
             >
               <option value="today">আজ</option>
               <option value="yesterday">গতকাল</option>
@@ -696,65 +697,65 @@ export const FuelManagementPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5 w-full lg:w-auto">
             <button
               type="button"
               onClick={() => setShowWhatsAppModal(true)}
-              className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-teal-500"
+              className="h-8 px-2 bg-teal-600 hover:bg-teal-700 text-white text-[10.5px] font-bold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer border border-teal-500 whitespace-nowrap"
               title="মালিকদের হোয়াটসঅ্যাপে পাঠান"
             >
-              <MessageCircle className="w-3 h-3" />
+              <MessageCircle className="w-3 h-3 shrink-0" />
               <span>WA মালিক</span>
             </button>
             <button
               type="button"
               onClick={handlePrint}
-              className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[11px] font-bold rounded-lg flex items-center gap-1 border border-[#1e40af] transition-colors cursor-pointer"
+              className="h-8 px-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white text-[10.5px] font-bold rounded-lg flex items-center justify-center gap-1 border border-[#1e40af] transition-colors cursor-pointer whitespace-nowrap"
               title="শুধু টেবিল প্রিন্ট করুন"
             >
-              <Printer className="w-3 h-3" />
+              <Printer className="w-3 h-3 shrink-0" />
               <span>প্রিন্ট</span>
             </button>
             <button
               type="button"
               onClick={handleDownloadPDF}
-              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors cursor-pointer border border-rose-500"
+              className="h-8 px-2 bg-rose-600 hover:bg-rose-700 text-white text-[10.5px] font-bold rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer border border-rose-500 whitespace-nowrap"
               title="শুধু টেবিল পিডিএফ ডাউনলোড"
             >
-              <Download className="w-3 h-3" />
+              <Download className="w-3 h-3 shrink-0" />
               <span>PDF</span>
             </button>
             <button
               type="button"
               onClick={handleShare}
-              className="px-2 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg border border-emerald-500 transition-colors cursor-pointer flex items-center gap-1 text-[11px] font-bold"
+              className="h-8 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg border border-emerald-500 transition-colors cursor-pointer flex items-center justify-center gap-1 text-[10.5px] font-bold whitespace-nowrap"
               title="শেয়ার"
             >
-              <Share2 className="w-3 h-3" />
-              <span className="hidden sm:inline">শেয়ার</span>
+              <Share2 className="w-3 h-3 shrink-0" />
+              <span>শেয়ার</span>
             </button>
           </div>
         </div>
       </div>
 
       {/* "তেলের নির্ধারিত হিসাব" Compact Config Strip */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
-        <div className="p-2.5 sm:px-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-[#f8fafc]">
+      <div className="bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#192944] rounded-xl overflow-hidden shadow-2xs">
+        <div className="p-2 sm:px-3 flex flex-col md:flex-row md:items-center justify-between gap-2 bg-[#f8fafc] dark:bg-[#09111f]">
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-[#1d4ed8] text-white flex items-center justify-center shrink-0">
               <Fuel className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-xs font-bold text-slate-900">তেলের নির্ধারিত হিসাব</h2>
-              <p className="text-[10px] text-slate-600">
+              <h2 className="text-xs font-bold text-slate-900 dark:text-white">তেলের নির্ধারিত হিসাব</h2>
+              <p className="text-[10px] text-slate-600 dark:text-slate-400">
                 সকল সমন্বিত ট্রিপে তেলের প্রাক্কলন ও মূল্য গণনায় ব্যবহৃত
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-end gap-2">
-            <div>
-              <label className="block text-[10px] text-slate-700 font-bold mb-0.5">
+          <div className="grid grid-cols-[1fr_1fr_auto] sm:flex items-end gap-1.5 w-full md:w-auto">
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-700 dark:text-slate-300 font-bold mb-0.5 truncate">
                 মাইলেজ (কিমি/লি.)
               </label>
               <input
@@ -764,12 +765,12 @@ export const FuelManagementPage: React.FC = () => {
                 value={tempMileage}
                 disabled={!canManageFuel}
                 onChange={(e) => setTempMileage(parseFloat(e.target.value) || 0)}
-                className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-70"
+                className="w-full sm:w-24 h-8 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg px-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-70"
               />
             </div>
 
-            <div>
-              <label className="block text-[10px] text-slate-700 font-bold mb-0.5">
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-700 dark:text-slate-300 font-bold mb-0.5 truncate">
                 মূল্য (৳/লি.)
               </label>
               <input
@@ -779,7 +780,7 @@ export const FuelManagementPage: React.FC = () => {
                 value={tempFuelPrice}
                 disabled={!canManageFuel}
                 onChange={(e) => setTempFuelPrice(parseFloat(e.target.value) || 0)}
-                className="w-24 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-70"
+                className="w-full sm:w-24 h-8 bg-white dark:bg-[#0b1424] border border-slate-200 dark:border-[#1e3358] rounded-lg px-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#1d4ed8] disabled:opacity-70"
               />
             </div>
 
@@ -787,7 +788,7 @@ export const FuelManagementPage: React.FC = () => {
               <button
                 onClick={handleSaveSettings}
                 disabled={settingsSaving}
-                className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-[11px] rounded-lg shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                className="h-8 px-3 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-[11px] rounded-lg shadow-2xs transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 {settingsSaving ? (
                   <RefreshCw className="w-3 h-3 animate-spin" />
@@ -806,7 +807,7 @@ export const FuelManagementPage: React.FC = () => {
         <div className="bg-[#1e3a8a] px-3 py-2 text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold">সমন্বিত ট্রিপ — তেল দেওয়া বাকি</h2>
-            <span className="px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-white text-[10px] font-bold font-mono">
+            <span className="px-1.5 py-0.5 vms-info-chip text-[10px] font-bold font-mono">
               {toBengaliDigits(pendingTrips.length)}
             </span>
           </div>
@@ -819,58 +820,58 @@ export const FuelManagementPage: React.FC = () => {
           <table className="w-full text-xs text-left border-collapse min-w-[750px]">
             <thead>
               <tr className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af]">
-                <th className="p-2.5 text-center border-r border-blue-600/60">তারিখ</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">গাড়ি নাম্বার</th>
-                <th className="p-2.5 border-r border-blue-600/60">পূর্ণ রুট</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">মোট কিমি</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">মাইলেজ</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">নির্ধারিত ফুয়েল</th>
-                <th className="p-2.5 border-r border-blue-600/60">সুপারভাইজার</th>
-                <th className="p-2.5 border-r border-blue-600/60">ড্রাইভার</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">স্ট্যাটাস</th>
-                <th className="p-2.5 text-center">একশন</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">তারিখ</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">গাড়ি নাম্বার</th>
+                <th className="py-1.5 px-2 border-r border-blue-600/60">পূর্ণ রুট</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">মোট কিমি</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">মাইলেজ</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">নির্ধারিত ফুয়েল</th>
+                <th className="py-1.5 px-2 border-r border-blue-600/60">সুপারভাইজার</th>
+                <th className="py-1.5 px-2 border-r border-blue-600/60">ড্রাইভার</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">স্ট্যাটাস</th>
+                <th className="py-1.5 px-2 text-center">একশন</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {pendingTrips.length > 0 ? (
                 pendingTrips.map((trip) => (
                   <tr key={trip.vehicleId || trip.vehicleRegNo} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                    <td className="p-2.5 text-center font-medium text-slate-800 border-r border-slate-200 whitespace-nowrap">
+                    <td className="py-1.5 px-2 text-center font-medium text-slate-800 border-r border-slate-200 whitespace-nowrap">
                       {formatBengaliDate(trip.operationalDate)}
                     </td>
-                    <td className="p-2.5 text-center font-bold text-slate-900 border-r border-slate-200">
+                    <td className="py-1.5 px-2 text-center font-bold text-slate-900 border-r border-slate-200">
                       {trip.vehicleRegNo}
                     </td>
-                    <td className="p-2.5 font-semibold text-slate-800 border-r border-slate-200">
+                    <td className="py-1.5 px-2 font-semibold text-slate-800 border-r border-slate-200">
                       {trip.fullRoute}
                     </td>
-                    <td className="p-2.5 text-center font-mono font-bold text-slate-900 border-r border-slate-200">
+                    <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-900 border-r border-slate-200">
                       {toBengaliDigits(trip.totalKm)}
                     </td>
-                    <td className="p-2.5 text-center font-mono font-bold text-slate-800 border-r border-slate-200">
+                    <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-800 border-r border-slate-200">
                       {toBengaliDigits(trip.mileage)}
                     </td>
-                    <td className="p-2.5 text-center font-mono font-bold text-[#1d4ed8] border-r border-slate-200">
+                    <td className="py-1.5 px-2 text-center font-mono font-bold text-[#1d4ed8] border-r border-slate-200">
                       {toBengaliDigits(trip.expectedFuelLiters)} লিটার
                     </td>
-                    <td className="p-2.5 text-slate-800 font-medium border-r border-slate-200">{trip.supervisor}</td>
-                    <td className="p-2.5 text-slate-800 font-medium border-r border-slate-200">{trip.driver}</td>
-                    <td className="p-2.5 text-center border-r border-slate-200">
-                      <span className="px-2 py-0.5 rounded-full bg-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe] text-[11px] font-bold">
+                    <td className="py-1.5 px-2 text-slate-800 font-medium border-r border-slate-200">{trip.supervisor}</td>
+                    <td className="py-1.5 px-2 text-slate-800 font-medium border-r border-slate-200">{trip.driver}</td>
+                    <td className="py-1.5 px-2 text-center border-r border-slate-200">
+                      <span className="px-2 py-0.5 vms-info-chip text-[11px] font-bold">
                         সমন্বিত
                       </span>
                     </td>
-                    <td className="p-2.5 text-center">
+                    <td className="py-1.5 px-2 text-center">
                       {canManageFuel ? (
                         <button
                           onClick={() => handleOpenFuelModalForPendingTrip(trip)}
-                          className="px-3 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-xs rounded-lg shadow-xs flex items-center gap-1 mx-auto transition-colors cursor-pointer"
+                          className="px-2.5 py-1 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold text-[11px] rounded-lg shadow-xs flex items-center gap-1 mx-auto transition-colors cursor-pointer"
                         >
-                          <Fuel className="w-3.5 h-3.5" />
+                          <Fuel className="w-3 h-3" />
                           <span>লিটার দিন</span>
                         </button>
                       ) : (
-                        <span className="px-2 py-0.5 rounded bg-[#f8fafc] border border-slate-200 text-[10px] font-semibold text-slate-600">
+                        <span className="px-2 py-0.5 vms-info-chip text-[10px] font-semibold">
                           ভিউ-ওনলি
                         </span>
                       )}
@@ -894,7 +895,7 @@ export const FuelManagementPage: React.FC = () => {
         <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold">ফুয়েল এন্ট্রি লগ শীট</h2>
-            <span className="px-1.5 py-0.5 rounded bg-white/15 border border-white/25 text-white text-[10px] font-bold font-mono">
+            <span className="px-1.5 py-0.5 vms-info-chip text-[10px] font-bold font-mono">
               {toBengaliDigits(filteredFuelEntries.length)}
             </span>
           </div>
@@ -912,25 +913,23 @@ export const FuelManagementPage: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse min-w-[1120px]">
+          <table className="w-full text-xs text-left border-collapse min-w-[960px]">
             <thead>
               <tr className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af]">
-                <th className="p-2.5 text-center border-r border-blue-600/60">ক্রমিক নং</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">তারিখ</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">বার</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">সময়</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">গাড়ি নাম্বার</th>
-                <th className="p-2.5 border-r border-blue-600/60">রুট</th>
-                <th className="p-2.5 border-r border-blue-600/60">সুপারভাইজার</th>
-                <th className="p-2.5 border-r border-blue-600/60">ড্রাইভার</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">মোট কিমি</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">নির্ধারিত (লি.)</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">প্রদানকৃত (লি.)</th>
-                <th className="p-2.5 text-right border-r border-blue-600/60 bg-[#1e40af]">নির্ধারিত মূল্য</th>
-                <th className="p-2.5 text-right border-r border-blue-600/60 bg-[#1e40af]">প্রদানকৃত মূল্য</th>
-                <th className="p-2.5 text-right border-r border-blue-600/60 bg-[#1e3a8a]">+/- মূল্য</th>
-                <th className="p-2.5 text-center border-r border-blue-600/60">ফুয়েল +/- (লি.)</th>
-                <th className="p-2.5 text-center">একশন</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60 w-10">ক্রম</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">তারিখ ও সময়</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">গাড়ি নাম্বার</th>
+                <th className="py-1.5 px-2 border-r border-blue-600/60">রুট</th>
+                <th className="py-1.5 px-2 border-r border-blue-600/60">সুপারভাইজার</th>
+                <th className="py-1.5 px-2 border-r border-blue-600/60">ড্রাইভার</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">মোট কিমি</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">নির্ধারিত (লি.)</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">প্রদানকৃত (লি.)</th>
+                <th className="py-1.5 px-2 text-right border-r border-blue-600/60 bg-[#1e40af]">নির্ধারিত মূল্য</th>
+                <th className="py-1.5 px-2 text-right border-r border-blue-600/60 bg-[#1e40af]">প্রদানকৃত মূল্য</th>
+                <th className="py-1.5 px-2 text-right border-r border-blue-600/60 bg-[#1e3a8a]">+/- মূল্য</th>
+                <th className="py-1.5 px-2 text-center border-r border-blue-600/60">ফুয়েল +/- (লি.)</th>
+                <th className="py-1.5 px-2 text-center w-[72px]">একশন</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 font-medium text-slate-800">
@@ -982,87 +981,96 @@ export const FuelManagementPage: React.FC = () => {
 
                   return (
                     <tr key={entry.id} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                      <td className="p-2.5 text-center font-mono font-bold text-slate-600 border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-600 border-r border-slate-200">
                         {serialBn}
                       </td>
-                      <td className="p-2.5 text-center font-medium whitespace-nowrap border-r border-slate-200">
-                        {formatBengaliDate(entry.date)}
+                      <td className="py-1.5 px-2 text-center border-r border-slate-200">
+                        <div className="flex flex-col items-center gap-0.5 leading-tight">
+                          <span className="font-bold text-slate-900 whitespace-nowrap">
+                            {formatBengaliDate(entry.date)}
+                          </span>
+                          <span className="text-[10px] text-slate-600 font-semibold whitespace-nowrap">
+                            {entry.dayOfWeek || getBengaliDayOfWeek(entry.date)}
+                          </span>
+                          <span className="text-[10px] text-[#1d4ed8] font-mono font-bold whitespace-nowrap">
+                            {formatBengaliTime(entry.time)}
+                          </span>
+                        </div>
                       </td>
-                      <td className="p-2.5 text-center text-slate-700 whitespace-nowrap border-r border-slate-200">
-                        {entry.dayOfWeek || getBengaliDayOfWeek(entry.date)}
-                      </td>
-                      <td className="p-2.5 text-center text-slate-700 whitespace-nowrap border-r border-slate-200">
-                        {formatBengaliTime(entry.time)}
-                      </td>
-                      <td className="p-2.5 text-center font-bold text-slate-900 whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center font-bold text-slate-900 whitespace-nowrap border-r border-slate-200">
                         <span className="inline-flex items-center gap-1">
                           <Bus className="w-3.5 h-3.5 text-[#1d4ed8]" />
                           <span>{entry.vehicleRegNo}</span>
                         </span>
                       </td>
-                      <td className="p-2.5 font-semibold text-slate-800 border-r border-slate-200">
+                      <td className="py-1.5 px-2 font-semibold text-slate-800 border-r border-slate-200">
                         {stripRouteNumberPrefix(entry.route)}
                       </td>
-                      <td className="p-2.5 text-slate-700 border-r border-slate-200">{entry.supervisor}</td>
-                      <td className="p-2.5 text-slate-700 border-r border-slate-200">{entry.driver}</td>
-                      <td className="p-2.5 text-center font-mono font-bold text-slate-900 border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-slate-700 border-r border-slate-200">{entry.supervisor}</td>
+                      <td className="py-1.5 px-2 text-slate-700 border-r border-slate-200">{entry.driver}</td>
+                      <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-900 border-r border-slate-200">
                         {toBengaliDigits(entry.totalKm)}
                       </td>
-                      <td className="p-2.5 text-center font-mono font-bold text-slate-700 border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-700 border-r border-slate-200">
                         {toBengaliDigits(entry.expectedFuelLiters)}
                       </td>
-                      <td className="p-2.5 text-center font-mono font-extrabold text-[#1d4ed8] border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center font-mono font-extrabold text-[#1d4ed8] border-r border-slate-200">
                         {toBengaliDigits(entry.actualFuelLiters)}
                       </td>
-                      <td className="p-2.5 text-right font-mono font-semibold text-slate-800 tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums whitespace-nowrap border-r border-slate-200">
                         {formatTaka(costs.expectedCost)}
                       </td>
-                      <td className="p-2.5 text-right font-mono font-bold text-slate-950 tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-950 tabular-nums whitespace-nowrap border-r border-slate-200">
                         {formatTaka(costs.actualCost)}
                       </td>
-                      <td className="p-2.5 text-right font-mono tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap border-r border-slate-200">
                         <span
                           className={`px-2 py-0.5 rounded-md font-bold text-[11px] border ${costDiffColor}`}
                         >
                           {formatSignedFuelCostDiff(costs.costDiff)}
                         </span>
                       </td>
-                      <td className="p-2.5 text-center font-mono border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center font-mono border-r border-slate-200">
                         <span
                           className={`px-2 py-0.5 rounded-md font-bold text-[11px] border ${diffColor}`}
                         >
                           {toBengaliDigits(diffText)}
                         </span>
                       </td>
-                      <td className="p-2.5 text-center">
-                        <div className="flex items-center justify-center gap-1">
+                      <td className="py-1.5 px-1.5 text-center w-[72px]">
+                        <div className="flex flex-col gap-1 items-stretch">
                           {ownerWaUrl && (
                             <a
                               href={ownerWaUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="p-1 text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors"
+                              className="w-full px-1.5 py-0.5 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded text-[10px] font-bold transition-colors inline-flex items-center justify-center gap-1"
                               title={`মালিককে (${vehOwner?.ownerName || ''}) হোয়াটসঅ্যাপে পাঠান`}
                             >
-                              <MessageCircle className="w-3.5 h-3.5" />
+                              <MessageCircle className="w-2.5 h-2.5" />
+                              <span>WA</span>
                             </a>
                           )}
                           {canManageFuel && (
                             <>
                               <button
                                 onClick={() => handleEditEntry(entry)}
-                                className="p-1 text-slate-600 hover:text-[#1d4ed8] hover:bg-[#eff6ff] rounded transition-colors cursor-pointer"
+                                className="w-full px-1.5 py-0.5 text-[#1d4ed8] bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#bfdbfe] rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
                                 title="সম্পাদনা করুন"
                               >
-                                <Edit2 className="w-3.5 h-3.5" />
+                                <Edit2 className="w-2.5 h-2.5" />
+                                <span>এডিট</span>
                               </button>
-                              <button
-                                onClick={() => handleDeleteEntry(entry.id, entry.vehicleRegNo)}
-                                className="p-1 text-slate-600 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                                title="মুছে ফেলুন"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {canDeleteFuelEntries && (
+                                <button
+                                  onClick={() => handleDeleteEntry(entry.id, entry.vehicleRegNo)}
+                                  className="w-full px-1.5 py-0.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded text-[10px] font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
+                                  title="মুছে ফেলুন"
+                                >
+                                  <Trash2 className="w-2.5 h-2.5" />
+                                  <span>ডিলিট</span>
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -1072,7 +1080,7 @@ export const FuelManagementPage: React.FC = () => {
                 })
               ) : (
                 <tr>
-                  <td colSpan={16} className="p-8 text-center text-slate-500 text-xs">
+                  <td colSpan={14} className="p-8 text-center text-slate-500 text-xs">
                     কোনো ফুয়েল এন্ট্রি পাওয়া যায়নি।
                   </td>
                 </tr>
@@ -1081,16 +1089,16 @@ export const FuelManagementPage: React.FC = () => {
             {filteredFuelEntries.length > 0 && (
               <tfoot>
                 <tr className="bg-[#eff6ff] border-t-2 border-[#bfdbfe] font-extrabold text-[#1e3a8a]">
-                  <td colSpan={8} className="p-2.5 text-right border-r border-[#bfdbfe]">
+                  <td colSpan={6} className="py-1.5 px-2 text-right border-r border-[#bfdbfe]">
                     সর্বমোট ({toBengaliDigits(filteredFuelEntries.length)} টি এন্ট্রি):
                   </td>
-                  <td className="p-2.5 text-center font-mono border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.km)}</td>
-                  <td className="p-2.5 text-center font-mono border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.expectedLiters.toFixed(1))}</td>
-                  <td className="p-2.5 text-center font-mono text-[#1d4ed8] border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.actualLiters.toFixed(1))}</td>
-                  <td className="p-2.5 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">{formatTaka(fuelTotals.expectedCost)}</td>
-                  <td className="p-2.5 text-right font-mono text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">{formatTaka(fuelTotals.actualCost)}</td>
+                  <td className="py-1.5 px-2 text-center font-mono border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.km)}</td>
+                  <td className="py-1.5 px-2 text-center font-mono border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.expectedLiters.toFixed(1))}</td>
+                  <td className="py-1.5 px-2 text-center font-mono text-[#1d4ed8] border-r border-[#bfdbfe]">{toBengaliDigits(fuelTotals.actualLiters.toFixed(1))}</td>
+                  <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">{formatTaka(fuelTotals.expectedCost)}</td>
+                  <td className="py-1.5 px-2 text-right font-mono text-[#1e3a8a] tabular-nums whitespace-nowrap border-r border-[#bfdbfe]">{formatTaka(fuelTotals.actualCost)}</td>
                   <td
-                    className={`p-2.5 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe] ${
+                    className={`py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap border-r border-[#bfdbfe] ${
                       fuelTotals.costDiff < 0
                         ? 'text-[#dc2626]'
                         : fuelTotals.costDiff > 0
@@ -1101,7 +1109,7 @@ export const FuelManagementPage: React.FC = () => {
                     {formatSignedFuelCostDiff(fuelTotals.costDiff)}
                   </td>
                   <td
-                    className={`p-2.5 text-center font-mono tabular-nums border-r border-[#bfdbfe] ${
+                    className={`py-1.5 px-2 text-center font-mono tabular-nums border-r border-[#bfdbfe] ${
                       fuelTotals.actualLiters - fuelTotals.expectedLiters > 0
                         ? 'text-[#dc2626]'
                         : fuelTotals.actualLiters - fuelTotals.expectedLiters < 0
@@ -1114,7 +1122,7 @@ export const FuelManagementPage: React.FC = () => {
                         (fuelTotals.actualLiters - fuelTotals.expectedLiters).toFixed(1)
                     )} লি.
                   </td>
-                  <td className="p-2.5 text-center text-[11px] text-[#1e3a8a]">
+                  <td className="py-1.5 px-2 text-center text-[10px] text-[#1e3a8a]">
                     নির্ধারিত − প্রদানকৃত
                   </td>
                 </tr>
@@ -1408,12 +1416,35 @@ export const FuelManagementPage: React.FC = () => {
               marginBottom: '10px',
             }}
           >
-            <h1
-              className="recon-company-name"
-              style={{ fontSize: '19px', fontWeight: 800, margin: 0, color: '#0f172a', lineHeight: 1.35 }}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
             >
-              {user?.company?.name || 'কাউন্টার টিকেটিং'}
-            </h1>
+              <img
+                src={resolveCompanyPrintLogoUrl(user?.company)}
+                crossOrigin="anonymous"
+                alt={user?.company?.name || 'লোগো'}
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  objectFit: 'contain',
+                  borderRadius: '6px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  flexShrink: 0,
+                }}
+              />
+              <h1
+                className="recon-company-name"
+                style={{ fontSize: '19px', fontWeight: 800, margin: 0, color: '#0f172a', lineHeight: 1.35 }}
+              >
+                {user?.company?.name || 'কাউন্টার টিকেটিং'}
+              </h1>
+            </div>
             <div
               className="recon-subtitle"
               style={{ fontSize: '11px', fontWeight: 600, marginTop: '3px', color: '#334155', lineHeight: 1.4 }}

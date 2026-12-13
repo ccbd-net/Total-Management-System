@@ -6,7 +6,7 @@ import { toBengaliDigits } from './formatters.ts';
  * without leading zeros (e.g. 01 -> 1, CPM02 -> 2, CPM00 -> 0, 10 -> 10).
  */
 export function getCounterSerialNumber(
-  counter: Pick<Counter, 'serialNumber' | 'code' | 'name' | 'isSystemFixed'>
+  counter: Pick<Counter, 'serialNumber' | 'code' | 'name'>
 ): number | null {
   if (
     typeof counter.serialNumber === 'number' &&
@@ -45,7 +45,7 @@ export function getCounterSerialNumber(
  * Formats counter serial strictly as 0, 1, 2, 3 ... 10 (never 01, 02, 03).
  */
 export function formatCounterSerial(
-  counter: Pick<Counter, 'serialNumber' | 'code' | 'name' | 'isSystemFixed'>,
+  counter: Pick<Counter, 'serialNumber' | 'code' | 'name'>,
   bengaliDigits: boolean = false
 ): string {
   const num = getCounterSerialNumber(counter);
@@ -56,13 +56,10 @@ export function formatCounterSerial(
 
 /**
  * Sorts counters strictly in 0, 1, 2, 3 ... 10 numeric serial order.
- * Unnumbered / system-fixed road counters appear after numbered ones.
+ * Unnumbered counters appear after numbered ones.
  */
 export function sortCountersBySerial<T extends Counter>(counters: T[]): T[] {
   return [...counters].sort((a, b) => {
-    if (a.isSystemFixed && !b.isSystemFixed) return 1;
-    if (!a.isSystemFixed && b.isSystemFixed) return -1;
-
     const sa = getCounterSerialNumber(a);
     const sb = getCounterSerialNumber(b);
 
@@ -132,7 +129,7 @@ export interface RouteCounterPlan {
 /**
  * Resolves the counter sequence for a specific Route (both UP & DOWN):
  * 1) Explicit Route Assignment (`counter.routeIds?.includes(route.id)`):
- *    If 1 or more active non-fixed counters are explicitly assigned to this route,
+ *    If 1 or more active counters are explicitly assigned to this route,
  *    ONLY those counters are included — zero off-route or backward counters from other branches.
  * 2) Strict Fallback (when no counters have `routeIds` for this route yet):
  *    - Excludes counters explicitly bound ONLY to other routes.
@@ -146,7 +143,7 @@ export function buildRouteCounterPlan(
   allRoutes: RouteItem[] = []
 ): RouteCounterPlan {
   const activeNonFixed = sortCountersBySerial(
-    allCounters.filter((c) => c.status === 'active' && !c.isSystemFixed)
+    allCounters.filter((c) => c.status === 'active')
   );
   const sameDirNonFixed = activeNonFixed.filter((c) => c.tripDirection === route.direction);
   const routeStops = (route.intermediateStops || [])
@@ -417,7 +414,7 @@ export function getCountersForScheduleBooking(params: {
     const roadDirCounters = activeDirCounters.filter((c) => c.counterType === 'road_booking');
     if (matchedRoute) {
       const explicitRoadTagged = roadDirCounters.filter(
-        (c) => !c.isSystemFixed && Array.isArray(c.routeIds) && c.routeIds.includes(matchedRoute.id)
+        (c) => Array.isArray(c.routeIds) && c.routeIds.includes(matchedRoute.id)
       );
       if (explicitRoadTagged.length > 0) {
         return {
@@ -426,9 +423,9 @@ export function getCountersForScheduleBooking(params: {
           isUsingExplicitTags: true,
         };
       }
-      // Fallback in road mode: keep untagged road counters + system-fixed road counter
+      // Fallback in road mode: keep untagged road counters
       const fallbackRoad = roadDirCounters.filter(
-        (c) => c.isSystemFixed || !Array.isArray(c.routeIds) || c.routeIds.length === 0
+        (c) => !Array.isArray(c.routeIds) || c.routeIds.length === 0
       );
       return {
         matchedRoute,
@@ -446,7 +443,7 @@ export function getCountersForScheduleBooking(params: {
   if (matchedRoute) {
     // 1) Explicit route-tagged counters in this direction
     const explicitTagged = activeDirCounters.filter(
-      (c) => !c.isSystemFixed && Array.isArray(c.routeIds) && c.routeIds.includes(matchedRoute.id)
+      (c) => Array.isArray(c.routeIds) && c.routeIds.includes(matchedRoute.id)
     );
     if (explicitTagged.length > 0) {
       return {
@@ -475,7 +472,6 @@ export function getCountersForScheduleBooking(params: {
       });
 
     const eligibleFallback = activeDirCounters.filter((c) => {
-      if (c.isSystemFixed) return false;
       if (Array.isArray(c.routeIds) && c.routeIds.length > 0 && !c.routeIds.includes(matchedRoute.id)) {
         return false;
       }
@@ -494,10 +490,9 @@ export function getCountersForScheduleBooking(params: {
     }
   }
 
-  const nonFixed = activeDirCounters.filter((c) => !c.isSystemFixed);
   return {
     matchedRoute,
-    counters: nonFixed.length > 0 ? nonFixed : activeDirCounters,
+    counters: activeDirCounters,
     isUsingExplicitTags: false,
   };
 }

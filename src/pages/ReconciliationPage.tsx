@@ -13,6 +13,7 @@ import { OwnerWhatsAppModal } from '../components/OwnerWhatsAppModal.tsx';
 import { CompleteTripModal, type CompleteTripModalTarget } from '../components/CompleteTripModal.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import { normalizeRegNo, type OwnerReportSummaryItem } from '../utils/whatsapp.ts';
 import {
   computeTripExpenseTotal,
@@ -567,18 +568,41 @@ export const ReconciliationPage: React.FC = () => {
           marginBottom: '10px',
         }}
       >
-        <h1
-          className="recon-company-name"
+        <div
           style={{
-            fontSize: '19px',
-            fontWeight: 800,
-            color: '#0f172a',
-            lineHeight: 1.35,
-            margin: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
           }}
         >
-          {user?.company?.name || 'কাউন্টার টিকেটিং'}
-        </h1>
+          <img
+            src={resolveCompanyPrintLogoUrl(user?.company)}
+            crossOrigin="anonymous"
+            alt={user?.company?.name || 'লোগো'}
+            style={{
+              width: '32px',
+              height: '32px',
+              objectFit: 'contain',
+              borderRadius: '6px',
+              border: '1px solid #cbd5e1',
+              backgroundColor: '#ffffff',
+              flexShrink: 0,
+            }}
+          />
+          <h1
+            className="recon-company-name"
+            style={{
+              fontSize: '19px',
+              fontWeight: 800,
+              color: '#0f172a',
+              lineHeight: 1.35,
+              margin: 0,
+            }}
+          >
+            {user?.company?.name || 'কাউন্টার টিকেটিং'}
+          </h1>
+        </div>
         <div
           className="recon-subtitle"
           style={{
@@ -820,12 +844,12 @@ export const ReconciliationPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap pb-0.5 shrink-0">
-            <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-900 shrink-0 whitespace-nowrap">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />
+            <div className="flex items-center gap-1 vms-bevel-btn px-2 py-1 rounded-lg text-[11px] font-bold shrink-0 whitespace-nowrap">
+              <Calendar className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
               <DateInput
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer text-[11px]"
+                className="bg-transparent outline-none cursor-pointer text-[11px] vms-neon-label"
               />
             </div>
 
@@ -896,9 +920,9 @@ export const ReconciliationPage: React.FC = () => {
       )}
 
       {/* Excel-Grid Summary Matrix */}
-      <div className="bg-slate-200 border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+      <div className="bg-slate-200 dark:bg-[#192944] border border-slate-200 dark:border-[#192944] rounded-xl overflow-hidden shadow-2xs">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px">
-          <div className="bg-white">
+          <div className="bg-white dark:bg-[#0b1424]">
             <div className="bg-[#1e3a8a] px-2.5 py-1 text-[10px] font-bold text-white">
               মোট কম্বাইন্ড আদায় (সিট + মাল)
             </div>
@@ -906,13 +930,13 @@ export const ReconciliationPage: React.FC = () => {
               <div className="text-sm sm:text-base font-black text-[#16a34a] tabular-nums">
                 {formatTaka(totalCombinedCollection)}
               </div>
-              <div className="text-[10px] text-slate-600 font-semibold tabular-nums">
-                সিট: {formatTaka(totalSeatCollection)} · মাল: {formatTaka(totalCargoCollection)} · গাড়ি ভাড়া: <strong className="text-[#1d4ed8]">{formatTaka(totalAllVehicleRent)}</strong>
+              <div className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold tabular-nums">
+                সিট: {formatTaka(totalSeatCollection)} · মাল: {formatTaka(totalCargoCollection)} · গাড়ি ভাড়া: <strong className="text-[#1d4ed8] dark:text-[#38bdf8]">{formatTaka(totalAllVehicleRent)}</strong>
               </div>
             </div>
           </div>
 
-          <div className="bg-white">
+          <div className="bg-white dark:bg-[#0b1424]">
             <div className="bg-[#1e40af] px-2.5 py-1 text-[10px] font-bold text-white">
               মোট ব্যয় ও নিট উদ্বৃত্ত
             </div>
@@ -920,36 +944,36 @@ export const ReconciliationPage: React.FC = () => {
               <div className={`text-sm sm:text-base font-black tabular-nums ${totalNetBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}`}>
                 {formatTaka(totalNetBalance)}
               </div>
-              <div className="text-[10px] text-slate-600 font-semibold tabular-nums">
-                ট্রিপ খরচ: <strong className="text-[#d97706]">{formatTaka(totalOperationalExpense)}</strong> · তেল: {formatTaka(totalAllFuelCost)} · ব্যয়: {formatTaka(totalGrandExpense)}
+              <div className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold tabular-nums">
+                ট্রিপ খরচ: <strong className="text-[#d97706] dark:text-[#ffd000]">{formatTaka(totalOperationalExpense)}</strong> · তেল: {formatTaka(totalAllFuelCost)} · ব্যয়: {formatTaka(totalGrandExpense)}
               </div>
             </div>
           </div>
 
-          <div className="bg-white">
+          <div className="bg-white dark:bg-[#0b1424]">
             <div className="bg-[#1d4ed8] px-2.5 py-1 text-[10px] font-bold text-white">
               সমন্বিত গাড়ি সংখ্যা
             </div>
             <div className="px-3 py-1.5">
-              <div className="text-sm sm:text-base font-black text-[#1e3a8a] tabular-nums">
+              <div className="text-sm sm:text-base font-black text-[#1e3a8a] dark:text-white tabular-nums">
                 {toBengaliDigits(reconciledCount)} / {toBengaliDigits(pairs.length)}
               </div>
-              <div className="text-[10px] text-slate-600">অনুমোদিত সমন্বয় সম্পন্ন</div>
+              <div className="text-[10px] text-slate-600 dark:text-slate-400">অনুমোদিত সমন্বয় সম্পন্ন</div>
             </div>
           </div>
 
-          <div className="bg-white">
+          <div className="bg-white dark:bg-[#0b1424]">
             <div className={`${pendingCount === 0 ? 'bg-[#1d4ed8]' : 'bg-[#1e40af]'} px-2.5 py-1 text-[10px] font-bold text-white flex items-center justify-between`}>
               <span>অসমন্বিত / অপেক্ষমান ট্রিপ</span>
               {pendingCount === 0 && (
-                <span className="px-1.5 py-0.2 rounded bg-white/15 text-[9px]">সব সমন্বিত</span>
+                <span className="px-1.5 py-0.2 vms-info-chip text-[9px] font-bold">সব সমন্বিত</span>
               )}
             </div>
             <div className="px-3 py-1.5">
-              <div className={`text-sm sm:text-base font-black tabular-nums ${pendingCount === 0 ? 'text-[#1d4ed8]' : 'text-[#1e3a8a]'}`}>
+              <div className={`text-sm sm:text-base font-black tabular-nums ${pendingCount === 0 ? 'text-[#1d4ed8] dark:text-[#38bdf8]' : 'text-[#1e3a8a] dark:text-white'}`}>
                 {toBengaliDigits(pendingCount)} টি
               </div>
-              <div className="text-[10px] text-slate-600">
+              <div className="text-[10px] text-slate-600 dark:text-slate-400">
                 {pendingCount === 0 ? 'সকল ট্রিপ সমন্বিত' : 'ডাউন বা আপ ট্রিপ অপেক্ষমান'}
               </div>
             </div>
@@ -958,8 +982,8 @@ export const ReconciliationPage: React.FC = () => {
       </div>
 
       {/* Filter Tabs and Quick Batch Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex items-center gap-1 vms-tab-group p-1 rounded-xl text-[11px] font-bold overflow-x-auto flex-nowrap max-w-full">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 bg-white dark:bg-[#0b1424] p-1.5 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs">
+        <div className="flex items-center gap-1 vms-tab-group p-0.5 rounded-xl text-[11px] font-bold overflow-x-auto flex-nowrap max-w-full">
           <button
             type="button"
             onClick={() => setFilterTab('ALL')}
@@ -1024,7 +1048,7 @@ export const ReconciliationPage: React.FC = () => {
                 });
                 setExpandedReconRoutes(next);
               }}
-              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer"
+              className="px-2 py-0.5 vms-bevel-btn vms-glow-blue rounded text-[10px] font-bold whitespace-nowrap cursor-pointer"
             >
               সব খুলুন
             </button>
@@ -1037,7 +1061,7 @@ export const ReconciliationPage: React.FC = () => {
                 });
                 setExpandedReconRoutes(next);
               }}
-              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold whitespace-nowrap cursor-pointer"
+              className="px-2 py-0.5 vms-bevel-btn rounded text-[10px] font-bold whitespace-nowrap cursor-pointer"
             >
               সব বন্ধ করুন
             </button>
@@ -1117,17 +1141,17 @@ export const ReconciliationPage: React.FC = () => {
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-[#1d4ed8] text-white border-b border-[#1e40af]">
-                            <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">গাড়ির নম্বর ও রুট</th>
-                            <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">আপ ট্রিপ (Up Collection)</th>
-                            <th className="py-2.5 px-3 font-bold border-r border-blue-600/60">ডাউন ট্রিপ (Down Collection)</th>
-                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">সিট ভাড়া</th>
-                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">মালের ভাড়া</th>
-                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">মোট টাকা</th>
-                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
-                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">ট্রিপ খরচ ও তেল</th>
-                            <th className="py-2.5 px-2.5 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">নিট উদ্বৃত্ত ও ১০০%</th>
-                            <th className="py-2.5 px-3 font-bold text-center border-r border-blue-600/60">স্ট্যাটাস</th>
-                            <th className="py-2.5 px-3 font-bold text-right">অ্যাকশন</th>
+                            <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">গাড়ির নম্বর ও রুট</th>
+                            <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">আপ ট্রিপ (Up Collection)</th>
+                            <th className="py-1.5 px-2 font-bold border-r border-blue-600/60">ডাউন ট্রিপ (Down Collection)</th>
+                            <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">সিট ভাড়া</th>
+                            <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">মালের ভাড়া</th>
+                            <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">মোট টাকা</th>
+                            <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">গাড়ি ভাড়া (আপ+ডাউন)</th>
+                            <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60 bg-[#1e40af]">ট্রিপ খরচ ও তেল</th>
+                            <th className="py-1.5 px-2 font-bold text-right border-r border-blue-600/60 bg-[#1e3a8a]">নিট উদ্বৃত্ত ও ১০০%</th>
+                            <th className="py-1.5 px-2 font-bold text-center border-r border-blue-600/60">স্ট্যাটাস</th>
+                            <th className="py-1.5 px-2 font-bold text-center">অ্যাকশন</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
@@ -1139,7 +1163,7 @@ export const ReconciliationPage: React.FC = () => {
 
                   return (
                     <tr key={p.vehicleId} className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors">
-                      <td className="py-3 px-4 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
                           <Bus className="w-4 h-4 text-[#1d4ed8]" />
                           <span>{p.vehicleRegNo}</span>
@@ -1153,7 +1177,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Up Trip */}
-                      <td className="py-3 px-4 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         {p.upTrip ? (
                           <div>
                             <div className="font-semibold text-slate-800">
@@ -1178,7 +1202,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Down Trip */}
-                      <td className="py-3 px-4 border-r border-slate-200">
+                      <td className="py-1.5 px-2 border-r border-slate-200">
                         {p.downTrip ? (
                           <div>
                             <div className="font-semibold text-slate-800">
@@ -1198,17 +1222,17 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Seat Fare */}
-                      <td className="py-3 px-3 text-right font-bold text-[#16a34a] tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right font-bold text-[#16a34a] tabular-nums whitespace-nowrap border-r border-slate-200">
                         {formatTaka(pf.totalSeat)}
                       </td>
 
                       {/* Cargo Fare */}
-                      <td className="py-3 px-3 text-right font-bold text-[#1d4ed8] tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right font-bold text-[#1d4ed8] tabular-nums whitespace-nowrap border-r border-slate-200">
                         {formatTaka(pf.totalCargo)}
                       </td>
 
                       {/* Combined Total */}
-                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
                         <div className="text-sm font-black text-[#16a34a]">
                           {formatTaka(pf.combinedTotal)}
                         </div>
@@ -1218,7 +1242,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Vehicle Rent UP + DOWN */}
-                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
                         <div className="text-sm font-black text-[#1d4ed8]">
                           {formatTaka(pf.totalRent)}
                         </div>
@@ -1228,7 +1252,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Operational Trip Expense + Fuel */}
-                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
                         {fin.matchedExpense ? (
                           <div className="text-sm font-black text-[#d97706]">
                             {formatTaka(fin.operationalExpense)}
@@ -1242,7 +1266,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Net Balance & 100% Completeness */}
-                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap border-r border-slate-200">
                         <div className={`text-sm font-black ${fin.netBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'}`}>
                           {formatTaka(fin.netBalance)}
                         </div>
@@ -1260,7 +1284,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Status */}
-                      <td className="py-3 px-4 text-center border-r border-slate-200">
+                      <td className="py-1.5 px-2 text-center border-r border-slate-200">
                         {isReconciled ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] text-[#1d4ed8] text-[11px] font-bold rounded-full border border-[#bfdbfe]">
                             <CheckCircle className="w-3.5 h-3.5 text-[#1d4ed8]" />
@@ -1280,7 +1304,7 @@ export const ReconciliationPage: React.FC = () => {
                       </td>
 
                       {/* Action */}
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-1.5 px-2 text-right">
                         <div className="flex flex-col items-end gap-1.5">
                           {isReconciled ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#f8fafc] text-[#1e3a8a] text-[10px] font-bold rounded-lg border border-slate-200">

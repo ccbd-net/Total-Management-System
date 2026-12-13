@@ -218,8 +218,8 @@ export function requireRole(allowedRoles: Array<UserRole>) {
         ? 'system_developer'
         : r === 'company_admin' || r === 'master_admin'
         ? 'manager_1'
-        : r === 'moderator'
-        ? 'manager_2'
+        : r === 'moderator' || r === 'manager_2'
+        ? 'md_1'
         : r === 'down_counter_head'
         ? 'coordinator'
         : r

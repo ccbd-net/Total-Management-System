@@ -5,6 +5,7 @@ import { formatTaka, toBengaliDigits, formatBengaliDate, formatBengaliDateTime, 
 import { api } from '../services/api.ts';
 import { getBookingTicketPrintParts, stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import { downloadElementAsPDF, openPrintWindow } from '../utils/pdfGenerator.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   PrinterSettingsModal,
   getStoredPrinterSettings,
@@ -51,7 +52,7 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
   if (!booking) return null;
 
   const companyName = user?.company?.name || 'কাউন্টার টিকেটিং সার্ভিস';
-  const companyLogo = user?.company?.logoUrl;
+  const companyLogo = resolveCompanyPrintLogoUrl(user?.company);
   const companyAddress = user?.company?.address || '';
   const companyPhone = user?.company?.phone || '';
 
@@ -115,17 +116,26 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
       <div style={containerStyle} className="receipt-content select-none">
         {/* Brand Header / Letterhead */}
         <div style={{ textAlign: 'center', paddingBottom: '6px', borderBottom: '2px solid #000000', marginBottom: '8px' }}>
-          {companyLogo && printerSettings.showLogoOnTicket && (
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+            {printerSettings.showLogoOnTicket && (
               <img
                 src={companyLogo}
+                crossOrigin="anonymous"
                 alt={companyName}
-                style={{ maxHeight: '42px', maxWidth: '140px', objectFit: 'contain' }}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  objectFit: 'contain',
+                  borderRadius: '4px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  flexShrink: 0,
+                }}
               />
+            )}
+            <div style={{ fontSize: '15px', fontWeight: 900, letterSpacing: '0.5px', textTransform: 'uppercase', color: '#000000', lineHeight: 1.2 }}>
+              {companyName}
             </div>
-          )}
-          <div style={{ fontSize: '15px', fontWeight: 900, letterSpacing: '0.5px', textTransform: 'uppercase', color: '#000000' }}>
-            {companyName}
           </div>
           <div style={{ fontSize: '11px', fontWeight: 700, color: '#1e293b', marginTop: '1px' }}>
             কাউন্টার টিকিট ও জার্নি ভাউচার

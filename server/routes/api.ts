@@ -11,6 +11,8 @@ import {
   verifyPassword,
   isSystemDeveloperRole,
   isCompanyManagerRole,
+  isManagingDirectorRole,
+  isDedicatedRoadBookingCounter,
   normalizeUserRole,
   getDefaultCompanyLoginConfig,
   generateValidSeatList,
@@ -58,6 +60,8 @@ import type {
   CounterDepartureStatus,
   TeamMessageAttachment,
   TeamMessageAttachmentKind,
+  DemoLoginSlot,
+  SubscriptionInquiryStatus,
 } from '../../src/types/index.ts';
 import {
   broadcastCompanyEvent,
@@ -266,7 +270,7 @@ function buildScheduleCounterBreakdown(
 // 1. AUTHENTICATION ROUTES
 // ==========================================
 
-// Permission helper for Schedule & Return Trip Management (Company Managers and সমন্বয়ক ONLY; System Developer, Counters, Checker, Fuel Manager cannot manage schedules)
+// Permission helper for Schedule & Return Trip Creation/Editing (Company Managers and সমন্বয়ক ONLY)
 export function canManageSchedules(user?: User): boolean {
   if (!user) return false;
   if (isSystemDeveloperRole(user)) return false;
@@ -275,6 +279,15 @@ export function canManageSchedules(user?: User): boolean {
     return true;
   }
   return false;
+}
+
+// Strict Delete Permission for Schedules / Charts / Time Schedules / Departure Logs:
+// Managing Directors (1/2/3) & Manager are blocked from deleting trip-related data.
+export function canDeleteSchedules(user?: User): boolean {
+  if (!user) return false;
+  if (isSystemDeveloperRole(user)) return false;
+  const role = normalizeUserRole(user.role, user.companyId, user.loginId);
+  return role === 'manager_1' || role === 'coordinator';
 }
 
 // Rule 2.1 Permission helper for Counter Departure Now-Time Logging:
@@ -307,7 +320,7 @@ export function canManageTripExpenses(user?: User): boolean {
   return isCompanyManagerRole(role);
 }
 
-// Strictly Master Admin (Manager-01 / Company Admin) for Waybill Presets & Unlocking Locked Fields
+// Strictly System Administrator (manager_1) for Users, Settings, Vehicles, Trip Deletions & Waybill Locks
 export function isWaybillMasterAdmin(user?: User): boolean {
   if (!user) return false;
   if (isSystemDeveloperRole(user)) return false;
@@ -413,7 +426,10 @@ apiRouter.get('/auth/company-portal', (req, res) => {
   }
   const lower = rawSlug.toLowerCase();
   const upper = rawSlug.toUpperCase();
-  const company = db
+  const demoCfg = db.getDemoPortalConfig();
+  const demoTargetSlug = (demoCfg.demoSlug || 'transport-org').toLowerCase();
+
+  let company = db
     .getCompanies()
     .find(
       (c) =>
@@ -441,7 +457,131 @@ apiRouter.get('/auth/company-portal', (req, res) => {
         ...(company.loginConfig || {}),
       },
     },
+    isDemoCompany: false,
   });
+});
+
+// Public Demo Portal Summary (disabled — returns empty so demo company creation is not triggered)
+apiRouter.get('/public/demo-portal', (_req, res) => {
+  const config = db.getDemoPortalConfig();
+  return res.json({
+    config: {
+      ...config,
+      enabled: false,
+    },
+    demoAvailable: false,
+    buttons: [],
+  });
+});
+
+// Public One-Click Demo Login (strictly scoped to the configured Demo Company only)
+apiRouter.post('/auth/demo-login', (req, res) => {
+  const { companySlug, slot } = req.body || {};
+  const demoCfg = db.getDemoPortalConfig();
+  if (!demoCfg.enabled) {
+    return res.status(403).json({ error: 'ডেমো পোর্টাল বর্তমানে সাময়িকভাবে বন্ধ রয়েছে।' });
+  }
+
+  const validSlots: DemoLoginSlot[] = [
+    'admin',
+    'up_counter',
+    'down_counter',
+    'operating_1',
+    'operating_2',
+    'fuel_manager',
+  ];
+  if (!validSlots.includes(slot)) {
+    return res.status(400).json({ error: 'সঠিক ডেমো লগইন রোল নির্বাচন করুন।' });
+  }
+
+  const requestedSlug = String(companySlug || demoCfg.demoSlug || 'transport-org').trim();
+  const demoCompany = db.ensureDemoCompanySeeded(requestedSlug);
+  if (!demoCompany || !db.isDemoCompany(demoCompany)) {
+    return res.status(403).json({ error: 'শুধুমাত্র অনুমোদিত ডেমো কোম্পানিতে এক-ক্লিক ডেমো লগইন প্রযোজ্য।' });
+  }
+
+  const user = db.resolveDemoUserForSlot(demoCompany.id, slot);
+  if (!user || user.status !== 'active') {
+    return res.status(404).json({ error: 'এই ডেমো রোলের অ্যাকাউন্ট পাওয়া যায়নি।' });
+  }
+
+  const normalizedRole = normalizeUserRole(user.role, user.companyId, user.loginId);
+  const counter = user.counterId
+    ? db.getCounters().find((c) => c.id === user.counterId)
+    : undefined;
+  const companyObj = buildSafeCompanyObj(demoCompany);
+
+  const sanitizedUser: User = {
+    id: user.id,
+    loginId: user.loginId,
+    email: user.email,
+    name: user.name,
+    role: normalizedRole,
+    companyId: demoCompany.id,
+    companyName: demoCompany.name,
+    counterId: user.counterId,
+    counterName: counter?.name || user.counterName,
+    counterCode: counter?.code || user.counterCode,
+    counterColor: counter?.seatColor || user.counterColor,
+    counterType:
+      counter?.counterType ||
+      user.counterType ||
+      (user.counterId === 'cnt-01' ? 'master_booking' : 'road_booking'),
+    phone: user.phone,
+    status: user.status,
+    hasPassword: Boolean(user.passwordHash && user.passwordSalt),
+    hasPin: Boolean(user.pinHash && user.pinSalt),
+    needsCredentialSetup: false,
+    createdAt: user.createdAt,
+    company: companyObj,
+  };
+
+  const token = createSession(sanitizedUser);
+
+  db.logAudit({
+    companyId: sanitizedUser.companyId,
+    userId: sanitizedUser.id,
+    userName: sanitizedUser.name,
+    role: sanitizedUser.role,
+    actionType: 'LOGIN',
+    entityType: 'USER',
+    entityId: sanitizedUser.id,
+    details: `ডেমো ভিজিটর "${sanitizedUser.name}" (${slot}) স্লটে লগইন করেছেন।`,
+  });
+
+  return res.json({
+    success: true,
+    token,
+    user: sanitizedUser,
+    company: companyObj,
+  });
+});
+
+// Public Subscription Confirmation & Owner Inbox Message Submission
+apiRouter.post('/public/subscription-inquiry', (req, res) => {
+  const { visitorName, companyName, phone, whatsapp, preferredPlan, message, sourceSlug } =
+    req.body || {};
+
+  const cleanName = String(visitorName || '').trim();
+  const cleanPhone = String(phone || '').trim();
+  if (!cleanName || cleanName.length < 2) {
+    return res.status(400).json({ error: 'অনুগ্রহ করে আপনার নাম লিখুন।' });
+  }
+  if (!cleanPhone || cleanPhone.replace(/[^\d]/g, '').length < 6) {
+    return res.status(400).json({ error: 'অনুগ্রহ করে সঠিক মোবাইল নম্বর লিখুন।' });
+  }
+
+  const inquiry = db.createSubscriptionInquiry({
+    visitorName: cleanName,
+    companyName: String(companyName || ''),
+    phone: cleanPhone,
+    whatsapp: whatsapp ? String(whatsapp) : undefined,
+    preferredPlan: preferredPlan ? String(preferredPlan) : undefined,
+    message: message ? String(message) : '',
+    sourceSlug: sourceSlug ? String(sourceSlug) : 'transport-org',
+  });
+
+  return res.json({ success: true, inquiry });
 });
 
 // Login with Email OR Login ID + Password OR PIN (with Role Group & Company Portal Enforcement)
@@ -662,6 +802,13 @@ apiRouter.post('/auth/logout', (req, res) => {
 
 // Self-Service Update Own Email, Login ID, Password & PIN
 apiRouter.put('/auth/credentials', authMiddleware, (req: AuthenticatedRequest, res) => {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (isManagingDirectorRole(actorRole) || actorRole === 'manager_3') {
+    return res.status(403).json({
+      error:
+        'ব্যবস্থাপনা পরিচালক ও ম্যানেজার রোল থেকে আইডি, পাসওয়ার্ড বা পিন পরিবর্তন করার অনুমতি নেই। প্রয়োজনে সিস্টেম এডমিনিস্ট্রেটরের সাথে যোগাযোগ করুন।',
+    });
+  }
   try {
     const {
       currentSecret,
@@ -723,12 +870,12 @@ apiRouter.put('/auth/credentials', authMiddleware, (req: AuthenticatedRequest, r
   }
 });
 
-// Company Custom Login Portal & Security Policy Settings (Company Managers ONLY)
+// Company Custom Login Portal & Security Policy Settings (System Administrator ONLY)
 apiRouter.put(
   '/company/login-settings',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     const companyId = getRequestCompanyId(req);
     if (!companyId) {
@@ -1074,7 +1221,7 @@ apiRouter.post(
       password,
     } = req.body || {};
     if (!name || !adminLoginId || (!pin && !password) || !subscriptionExpiry) {
-      return res.status(400).json({ error: 'কোম্পানির নাম, ম্যানেজার-১ লগইন আইডি, পাসওয়ার্ড/পিন এবং সাবস্ক্রিপশন মেয়াদ আবশ্যক।' });
+      return res.status(400).json({ error: 'কোম্পানির নাম, সিস্টেম এডমিনিস্ট্রেটর লগইন আইডি, পাসওয়ার্ড/পিন এবং সাবস্ক্রিপশন মেয়াদ আবশ্যক।' });
     }
 
     try {
@@ -1217,7 +1364,7 @@ apiRouter.post(
   '/counters',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const {
       name,
@@ -1365,7 +1512,7 @@ apiRouter.put(
   '/counters/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const {
@@ -1403,32 +1550,6 @@ apiRouter.put(
 
     const companyId = counter.companyId;
 
-    if (counter.isSystemFixed) {
-      const requestedName = name !== undefined ? String(name).trim() : counter.name;
-      const requestedType =
-        counterType !== undefined
-          ? counterType === 'master_booking'
-            ? 'master_booking'
-            : 'road_booking'
-          : counter.counterType;
-      const requestedDirection =
-        tripDirection !== undefined
-          ? tripDirection === 'DOWN'
-            ? 'DOWN'
-            : 'UP'
-          : counter.tripDirection;
-      if (
-        (requestedName && requestedName !== counter.name) ||
-        requestedType !== counter.counterType ||
-        requestedDirection !== counter.tripDirection ||
-        status === 'inactive'
-      ) {
-        return res.status(403).json({
-          error: 'স্থায়ী রোড বুকিং কাউন্টারের নাম, ধরন, দিক বা সক্রিয় অবস্থা পরিবর্তন করা যাবে না।',
-        });
-      }
-    }
-
     if (code) {
       const cleanCode = code.trim().toUpperCase();
       const existingCode = db.getCounters(companyId).find((c) => c.id !== id && c.code.toUpperCase() === cleanCode);
@@ -1438,14 +1559,12 @@ apiRouter.put(
       counter.code = cleanCode;
     }
 
-    if (!counter.isSystemFixed) {
-      if (counterType) {
-        counter.counterType = counterType === 'master_booking' ? 'master_booking' : 'road_booking';
-      }
+    if (counterType) {
+      counter.counterType = counterType === 'master_booking' ? 'master_booking' : 'road_booking';
+    }
 
-      if (tripDirection !== undefined) {
-        counter.tripDirection = tripDirection === 'DOWN' ? 'DOWN' : 'UP';
-      }
+    if (tripDirection !== undefined) {
+      counter.tripDirection = tripDirection === 'DOWN' ? 'DOWN' : 'UP';
     }
 
     if (seatColor) {
@@ -1453,7 +1572,7 @@ apiRouter.put(
       const existingColor = db
         .getCounters(companyId)
         .find((c) => c.id !== id && c.status === 'active' && c.seatColor.toUpperCase() === cleanColor);
-      if (existingColor && (status !== 'inactive' || counter.isSystemFixed)) {
+      if (existingColor && status !== 'inactive') {
         return res.status(400).json({
           error: `এই সিট কালারটি (${cleanColor}) ইতিমধ্যেই '${existingColor.name}' কাউন্টারে ব্যবহৃত হচ্ছে। ভিন্ন রঙ নির্বাচন করুন।`,
         });
@@ -1461,7 +1580,7 @@ apiRouter.put(
       counter.seatColor = cleanColor;
     }
 
-    if (name && !counter.isSystemFixed) counter.name = name.trim();
+    if (name) counter.name = name.trim();
     if (address !== undefined) counter.address = address.trim();
     if (phone !== undefined) counter.phone = phone.trim();
     if (passengerFare !== undefined) {
@@ -1502,7 +1621,7 @@ apiRouter.put(
         delete counter.routeIds;
       }
     }
-    if (status && !counter.isSystemFixed) counter.status = status;
+    if (status) counter.status = status;
 
     if (clearCoords === true) {
       db.upsertCounterGeo(companyId || activeCompany!, counter.id, { clearCoords: true });
@@ -1534,7 +1653,7 @@ apiRouter.delete(
   '/counters/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       const existing = db.getCounters().find((c) => c.id === req.params.id);
@@ -1547,9 +1666,6 @@ apiRouter.delete(
         existing.companyId !== activeCompany
       ) {
         return res.status(403).json({ error: 'অন্য কোম্পানির কাউন্টার মুছে ফেলার অনুমতি নেই।' });
-      }
-      if (existing?.isSystemFixed) {
-        return res.status(403).json({ error: 'স্থায়ী রোড বুকিং কাউন্টার মুছে ফেলা যাবে না।' });
       }
       const deleted = db.deleteCounter(req.params.id);
       db.logAudit({
@@ -1584,14 +1700,14 @@ apiRouter.post(
   '/vehicles',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     const { regNo, seatCapacity, hasEngineCoverSeats, ownerName, ownerPhone, driverName, model, notes } = req.body;
     if (!regNo || !String(regNo).trim()) {
       return res.status(400).json({ error: 'গাড়ির নম্বর আবশ্যক।' });
     }
     if (!ownerName || !String(ownerName).trim()) {
-      return res.status(400).json({ error: 'শেয়ারহোল্ডারের নাম আবশ্যক।' });
+      return res.status(400).json({ error: 'পরিচালকের নাম আবশ্যক।' });
     }
 
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
@@ -1666,8 +1782,8 @@ apiRouter.post(
       entityId: created[0].id,
       details:
         created.length === 1
-          ? `নতুন গাড়ি "${created[0].regNo}" (${created[0].seatCapacity} সিট${engineCover ? ' + ৬ ইঞ্জিন কাভার সিট' : ''}, শেয়ারহোল্ডার: ${created[0].ownerName}${created[0].driverName ? `, ড্রাইভার: ${created[0].driverName}` : ''}) যুক্ত করা হয়েছে।`
-          : `শেয়ারহোল্ডার "${created[0].ownerName}" এর অধীনে একসাথে ${created.length}টি গাড়ি (${created.map((v) => v.regNo).join(', ')}) যুক্ত করা হয়েছে।`,
+          ? `নতুন গাড়ি "${created[0].regNo}" (${created[0].seatCapacity} সিট${engineCover ? ' + ৬ ইঞ্জিন কাভার সিট' : ''}, পরিচালক: ${created[0].ownerName}${created[0].driverName ? `, ড্রাইভার: ${created[0].driverName}` : ''}) যুক্ত করা হয়েছে।`
+          : `পরিচালক "${created[0].ownerName}" এর অধীনে একসাথে ${created.length}টি গাড়ি (${created.map((v) => v.regNo).join(', ')}) যুক্ত করা হয়েছে।`,
     });
 
     res.json({
@@ -1684,7 +1800,7 @@ apiRouter.put(
   '/vehicles/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const { regNo, seatCapacity, hasEngineCoverSeats, ownerName, ownerPhone, driverName, model, status, notes } = req.body;
@@ -1749,12 +1865,12 @@ apiRouter.get('/vehicles/:id/seats', authMiddleware, requireCompanyScope, (req: 
   });
 });
 
-// Delete Vehicle (Company Managers ONLY)
+// Delete Vehicle (System Administrator ONLY)
 apiRouter.delete(
   '/vehicles/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   (req: AuthenticatedRequest, res) => {
     try {
       const deleted = db.deleteVehicle(req.params.id);
@@ -1825,7 +1941,7 @@ apiRouter.post(
   '/supervisors',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { name, names, phone } = req.body;
     const rawList: string[] = Array.isArray(names)
@@ -1868,7 +1984,7 @@ apiRouter.put(
   '/supervisors/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       const supervisor = db.updateSupervisor(req.params.id, req.body);
@@ -1892,7 +2008,7 @@ apiRouter.delete(
   '/supervisors/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       db.deleteSupervisor(req.params.id);
@@ -1963,7 +2079,7 @@ apiRouter.post(
   '/drivers',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { name, names, phone } = req.body;
     const rawList: string[] = Array.isArray(names)
@@ -2006,7 +2122,7 @@ apiRouter.put(
   '/drivers/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       const driver = db.updateDriver(req.params.id, req.body);
@@ -2030,7 +2146,7 @@ apiRouter.delete(
   '/drivers/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       db.deleteDriver(req.params.id);
@@ -2068,7 +2184,7 @@ apiRouter.post(
   '/routes',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
 
     const { routeNumber, name, origin, destination, intermediateStops, baseFare, distanceKm, direction } = req.body;
@@ -2122,7 +2238,7 @@ apiRouter.put(
   '/routes/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     try {
       const updated = db.updateRoute(req.params.id, req.body);
@@ -2163,7 +2279,7 @@ apiRouter.put(
     const companyCounters = db.getCounters(companyId);
     for (const c of companyCounters) {
       const currentSet = new Set(Array.isArray(c.routeIds) ? c.routeIds : []);
-      if (requestedIds.has(c.id) && !c.isSystemFixed) {
+      if (requestedIds.has(c.id)) {
         currentSet.add(route.id);
       } else {
         currentSet.delete(route.id);
@@ -2202,7 +2318,7 @@ apiRouter.delete(
   '/routes/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   async (req: AuthenticatedRequest, res) => {
     const companyId = getRequestCompanyId(req)!;
     try {
@@ -2354,18 +2470,24 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
 
   const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
   const isDriverActor = actorRole === 'driver';
+  const isSupervisorActor = actorRole === 'supervisor';
+  const isBookingPointActor = actorRole === 'booking_point';
+  const hideAllMoney = isDriverActor || isSupervisorActor;
+  const counterScopedBookings = isBookingPointActor
+    ? activeBookings.filter((b) => Boolean(req.user?.counterId) && b.counterId === req.user!.counterId)
+    : activeBookings;
 
   const enrichedSchedules = schedules.map((s) => {
     const linkedRoute = routeMap.get(s.routeId);
-    const col = getScheduleCollectionBreakdown(s, activeBookings);
+    const col = getScheduleCollectionBreakdown(s, counterScopedBookings);
     return {
       ...s,
       routeNumber: s.routeNumber ?? linkedRoute?.routeNumber,
-      fare: isDriverActor ? 0 : s.fare,
-      vehicleRent: isDriverActor ? 0 : s.vehicleRent ?? linkedRoute?.baseFare ?? 0,
-      totalSeatCollection: isDriverActor ? 0 : col.seatCollection,
-      totalCargoCollection: isDriverActor ? 0 : col.cargoCollection,
-      totalCollection: isDriverActor ? 0 : col.totalCollection,
+      fare: hideAllMoney || isBookingPointActor ? 0 : s.fare,
+      vehicleRent: hideAllMoney || isBookingPointActor ? 0 : s.vehicleRent ?? linkedRoute?.baseFare ?? 0,
+      totalSeatCollection: hideAllMoney ? 0 : col.seatCollection,
+      totalCargoCollection: hideAllMoney ? 0 : col.cargoCollection,
+      totalCollection: hideAllMoney ? 0 : col.totalCollection,
     };
   });
 
@@ -2387,30 +2509,75 @@ apiRouter.get('/schedules/:id', authMiddleware, requireCompanyScope, (req: Authe
 
   const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
   const isDriverActor = actorRole === 'driver';
+  const isSupervisorActor = actorRole === 'supervisor';
+  const isBookingPointActor = actorRole === 'booking_point';
   const rawBookings = db.getBookings(companyId).filter((b) => b.scheduleId === schedule.id && b.status === 'booked');
-  const bookings = isDriverActor
-    ? rawBookings.map((b) => ({
-        ...b,
-        farePerSeat: 0,
-        grossSeatFare: 0,
-        commissionPercent: 0,
-        commissionAmount: 0,
-        seatFare: 0,
-        cargoFare: 0,
-        grossTotalFare: 0,
-        totalFare: 0,
-      }))
-    : rawBookings;
-  const safeSchedule = isDriverActor
-    ? {
-        ...schedule,
-        fare: 0,
-        vehicleRent: 0,
-        totalSeatCollection: 0,
-        totalCargoCollection: 0,
-        totalCollection: 0,
-      }
-    : schedule;
+
+  const redactMoneyOnly = (b: (typeof rawBookings)[number]) => ({
+    ...b,
+    farePerSeat: 0,
+    grossSeatFare: 0,
+    commissionPercent: 0,
+    commissionAmount: 0,
+    seatFare: 0,
+    cargoFare: 0,
+    grossTotalFare: 0,
+    totalFare: 0,
+  });
+
+  const redactForOtherCounterSeatMap = (b: (typeof rawBookings)[number]) => ({
+    ...b,
+    ticketNo: '',
+    passengerName: '',
+    passengerPhone: '',
+    boardingPoint: '',
+    destination: '',
+    farePerSeat: 0,
+    grossSeatFare: 0,
+    commissionPercent: 0,
+    commissionAmount: 0,
+    seatFare: 0,
+    cargoFare: 0,
+    grossTotalFare: 0,
+    totalFare: 0,
+  });
+
+  const bookings =
+    isDriverActor || isSupervisorActor
+      ? rawBookings.map(redactMoneyOnly)
+      : isBookingPointActor
+      ? rawBookings.map((b) =>
+          req.user?.counterId && b.counterId === req.user.counterId
+            ? b
+            : redactForOtherCounterSeatMap(b)
+        )
+      : rawBookings;
+
+  let safeSchedule = schedule;
+  if (isDriverActor || isSupervisorActor) {
+    safeSchedule = {
+      ...schedule,
+      fare: 0,
+      vehicleRent: 0,
+      totalSeatCollection: 0,
+      totalCargoCollection: 0,
+      totalCollection: 0,
+    };
+  } else if (isBookingPointActor) {
+    const ownBookings = rawBookings.filter(
+      (b) => Boolean(req.user?.counterId) && b.counterId === req.user!.counterId
+    );
+    const ownCol = getScheduleCollectionBreakdown(schedule, ownBookings);
+    safeSchedule = {
+      ...schedule,
+      fare: 0,
+      vehicleRent: 0,
+      totalSeatCollection: ownCol.seatCollection,
+      totalCargoCollection: ownCol.cargoCollection,
+      totalCollection: ownCol.totalCollection,
+    };
+  }
+
   const validSeats = generateValidSeatList(schedule.seatCapacity, schedule.hasEngineCoverSeats);
 
   res.json({
@@ -2972,9 +3139,9 @@ apiRouter.delete(
   authMiddleware,
   requireCompanyScope,
   (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
+    if (!canDeleteSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট ডিলিট করতে পারবেন।',
+        error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর ও সমন্বয়ক ডিজিটাল চার্ট ডিলিট করতে পারবেন।',
       });
     }
     const targetDate = String(req.params.date || '').trim();
@@ -3306,7 +3473,7 @@ apiRouter.put(
   '/schedules/:id/checker-counts',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['checker', 'manager_1', 'manager_2', 'manager_3']),
+  requireRole(['checker', 'manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const companyId = getRequestCompanyId(req);
     const schedule = db.getSchedules(companyId).find((s) => s.id === req.params.id);
@@ -3539,9 +3706,9 @@ apiRouter.post(
   authMiddleware,
   requireCompanyScope,
   async (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
+    if (!isWaybillMasterAdmin(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক পুরনো ট্রিপ ডিলিট করতে পারবেন।',
+        error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর পুরনো ট্রিপ বাল্ক-ডিলিট করতে পারবেন।',
       });
     }
 
@@ -3602,9 +3769,9 @@ apiRouter.delete(
   authMiddleware,
   requireCompanyScope,
   async (req: AuthenticatedRequest, res) => {
-    if (!canManageSchedules(req.user)) {
+    if (!canDeleteSchedules(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ট্রিপ শিডিউল মুছে ফেলতে পারবেন।',
+        error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর ও সমন্বয়ক ট্রিপ শিডিউল মুছে ফেলতে পারবেন।',
       });
     }
 
@@ -3685,15 +3852,15 @@ apiRouter.post('/bookings', authMiddleware, requireCompanyScope, (req: Authentic
     const ownCounter = companyCounters.find((c) => c.id === req.user!.counterId);
     const requestedCounter = counterId ? companyCounters.find((c) => c.id === counterId) : undefined;
     if (
-      (requestedCounter && requestedCounter.counterType === 'road_booking') ||
+      (requestedCounter && isDedicatedRoadBookingCounter(requestedCounter)) ||
       (counterId && counterId !== req.user.counterId)
     ) {
       return res.status(403).json({
-        error: 'কাউন্টার মাস্টার রোড বুকিং এন্ট্রি দিতে পারবেন না। শুধুমাত্র নিজস্ব কাউন্টার থেকে টিকিট বুক করুন।',
+        error: 'কাউন্টার মাস্টার রোড বুকিং বা অন্য কাউন্টার থেকে এন্ট্রি দিতে পারবেন না। শুধুমাত্র নিজস্ব কাউন্টার থেকে টিকিট বুক করুন।',
       });
     }
-    if (!ownCounter || ownCounter.counterType === 'road_booking') {
-      return res.status(403).json({ error: 'কাউন্টার মাস্টার শুধুমাত্র কাউন্টার বুকিং এন্ট্রি দিতে পারবেন।' });
+    if (!ownCounter || isDedicatedRoadBookingCounter(ownCounter)) {
+      return res.status(403).json({ error: 'কাউন্টার মাস্টার শুধুমাত্র নিজস্ব কাউন্টার থেকে বুকিং এন্ট্রি দিতে পারবেন।' });
     }
     effectiveCounterId = req.user.counterId;
   } else if (actorRole === 'supervisor' || actorRole === 'checker' || actorRole === 'advisor') {
@@ -3783,7 +3950,7 @@ apiRouter.put('/bookings/:id', authMiddleware, requireCompanyScope, (req: Authen
 
   if (actorRole === 'booking_point') {
     if (
-      existingCounter?.counterType === 'road_booking' ||
+      isDedicatedRoadBookingCounter(existingCounter) ||
       !req.user?.counterId ||
       existingBooking.counterId !== req.user.counterId
     ) {
@@ -3908,7 +4075,7 @@ apiRouter.post(
     const existingCounter = db.getCounters(companyId).find((c) => c.id === existingBooking.counterId);
     if (actorRole === 'booking_point') {
       if (
-        existingCounter?.counterType === 'road_booking' ||
+        isDedicatedRoadBookingCounter(existingCounter) ||
         !req.user?.counterId ||
         existingBooking.counterId !== req.user.counterId
       ) {
@@ -3951,7 +4118,23 @@ apiRouter.post('/bookings/:id/print', authMiddleware, requireCompanyScope, (req:
 apiRouter.get('/bookings', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const companyId = getRequestCompanyId(req);
   const { scheduleId, ticketNo, counterId, phone, date } = req.query;
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
   let bookings = [...db.getBookings(companyId)];
+
+  if (actorRole === 'booking_point') {
+    if (!req.user?.counterId) {
+      return res.json({ bookings: [] });
+    }
+    bookings = bookings.filter((b) => b.counterId === req.user!.counterId);
+  } else if (actorRole === 'supervisor') {
+    const roadCounterIds = new Set(
+      db
+        .getCounters(companyId)
+        .filter((c) => c.counterType === 'road_booking' || isDedicatedRoadBookingCounter(c))
+        .map((c) => c.id)
+    );
+    bookings = bookings.filter((b) => roadCounterIds.has(b.counterId));
+  }
 
   if (scheduleId) {
     bookings = bookings.filter((b) => b.scheduleId === scheduleId);
@@ -4145,7 +4328,7 @@ apiRouter.post(
   '/reconciliations',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { operationalDate, vehicleId, upTripId, downTripId, notes } = req.body;
 
@@ -4268,7 +4451,7 @@ apiRouter.post(
   '/reconciliations/batch',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   (req: AuthenticatedRequest, res) => {
     const { operationalDate } = req.body;
     if (!operationalDate) {
@@ -4410,6 +4593,12 @@ apiRouter.post(
 );
 
 apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'booking_point' || actorRole === 'supervisor') {
+    return res.status(403).json({
+      error: 'আপনার রোল থেকে মেইন ডাটাবেইজ বা সম্পূর্ণ হিসাব রিপোর্ট দেখার অনুমতি নেই।',
+    });
+  }
   const companyId = getRequestCompanyId(req);
   const { date } = req.query;
   let recons = [...db.getReconciliations(companyId)];
@@ -4417,7 +4606,7 @@ apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: Aut
     recons = recons.filter((r) => r.operationalDate === date);
   }
   recons.sort((a, b) => b.reconciledAt.localeCompare(a.reconciledAt));
-  if (req.user?.role === 'driver') {
+  if (actorRole === 'driver') {
     recons = recons.map((r) => ({
       ...r,
       upSeatCollection: 0,
@@ -4442,7 +4631,13 @@ apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: Aut
 // ==========================================
 
 apiRouter.get('/trip-expenses', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (req.user?.role === 'driver') {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'booking_point' || actorRole === 'supervisor') {
+    return res.status(403).json({
+      error: 'আপনার রোল থেকে মেইন ডাটাবেইজ বা সম্পূর্ণ হিসাব রিপোর্ট দেখার অনুমতি নেই।',
+    });
+  }
+  if (actorRole === 'driver') {
     return res.json({ success: true, expenses: [] });
   }
   const companyId = getRequestCompanyId(req)!;
@@ -4541,7 +4736,7 @@ apiRouter.put(
           ) {
             return res.status(403).json({
               error:
-                'লকড করা ফ্যাক্টরি খরচ খাত বা এমাউন্ট শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) পরিবর্তন বা আনলক করতে পারবেন।',
+                'লকড করা ফ্যাক্টরি খরচ খাত বা এমাউন্ট শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর পরিবর্তন বা আনলক করতে পারবেন।',
             });
           }
         }
@@ -4554,7 +4749,7 @@ apiRouter.put(
         ) {
           return res.status(403).json({
             error:
-              'ফ্যাক্টরি খরচ খাত লক করার অনুমতি শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) এর রয়েছে।',
+              'ফ্যাক্টরি খরচ খাত লক করার অনুমতি শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর-এর রয়েছে।',
           });
         }
       }
@@ -4593,7 +4788,7 @@ apiRouter.put(
   async (req: AuthenticatedRequest, res) => {
     if (!isWaybillMasterAdmin(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) অফিস খাত প্রিসেট ও লক সেটিংস পরিবর্তন করতে পারবেন।',
+        error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর অফিস খাত প্রিসেট ও লক সেটিংস পরিবর্তন করতে পারবেন।',
       });
     }
 
@@ -4792,7 +4987,7 @@ apiRouter.put(
     // Non-Master-Admin managers cannot modify, delete, or unlock previously locked items or locked presets.
     if (!isWaybillMasterAdmin(req.user)) {
       const lockErrorMsg =
-        'লকড করা খাতের অ্যামাউন্ট বা তালা শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) পরিবর্তন বা আনলক করতে পারবেন।';
+        'লকড করা খাতের অ্যামাউন্ট বা তালা শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর পরিবর্তন বা আনলক করতে পারবেন।';
 
       if (existingRecord) {
         const prevLockedUp = Array.isArray(existingRecord.lockedUpKeys) ? existingRecord.lockedUpKeys : [];
@@ -4995,28 +5190,13 @@ apiRouter.delete(
   authMiddleware,
   requireCompanyScope,
   async (req: AuthenticatedRequest, res) => {
-    if (!canManageTripExpenses(req.user)) {
+    if (!isWaybillMasterAdmin(req.user)) {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার ট্রিপ খরচ মুছে ফেলতে পারবেন।',
+        error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর ট্রিপ খরচ রেকর্ড মুছে ফেলতে পারবেন।',
       });
     }
     try {
       const companyId = getRequestCompanyId(req)!;
-      const target = db.getTripExpenses(companyId).find((e) => e.id === req.params.id);
-      if (target && !isWaybillMasterAdmin(req.user)) {
-        const hasAnyLocks =
-          (target.lockedUpKeys?.length || 0) > 0 ||
-          (target.lockedDownKeys?.length || 0) > 0 ||
-          Boolean(target.upCustomExpenses?.some((i) => i.isLocked)) ||
-          Boolean(target.downCustomExpenses?.some((i) => i.isLocked)) ||
-          Boolean(target.officeCreditItems?.some((i) => i.isLocked)) ||
-          Boolean(target.officeDebitItems?.some((i) => i.isLocked));
-        if (hasAnyLocks) {
-          return res.status(403).json({
-            error: 'লকড করা খাত থাকায় এই রেকর্ডটি শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) মুছতে পারবেন।',
-          });
-        }
-      }
       const deleted = db.deleteTripExpense(companyId, req.params.id);
       db.logAudit({
         companyId,
@@ -5038,6 +5218,12 @@ apiRouter.delete(
 );
 
 apiRouter.get('/trips/complete-detail', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'booking_point' || actorRole === 'supervisor') {
+    return res.status(403).json({
+      error: 'আপনার রোল থেকে মেইন ডাটাবেইজ বা সম্পূর্ণ হিসাব রিপোর্ট দেখার অনুমতি নেই।',
+    });
+  }
   const companyId = getRequestCompanyId(req)!;
   const operationalDate = String(req.query.operationalDate || '').trim();
   const vehicleIdParam = String(req.query.vehicleId || '').trim() || undefined;
@@ -5215,8 +5401,11 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
 
   // Role-based data scoping
   const normalizedRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
-  const isBookingPoint = normalizedRole === 'booking_point' && Boolean(req.user?.counterId);
-  const userCounter = isBookingPoint ? allCounters.find((c) => c.id === req.user!.counterId) : undefined;
+  const isBookingPoint = normalizedRole === 'booking_point';
+  const userCounter =
+    isBookingPoint && req.user?.counterId
+      ? allCounters.find((c) => c.id === req.user!.counterId)
+      : undefined;
   const isDownHead = normalizedRole === 'down_counter_head';
 
   let scopedCounters = allCounters;
@@ -5225,10 +5414,11 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
 
   if (isBookingPoint) {
     scopedCounters = userCounter ? [userCounter] : [];
-    scopedBookings = allCompanyBookings.filter((b) => b.counterId === req.user!.counterId);
-    if (userCounter?.tripDirection) {
-      scopedSchedules = allCompanySchedules.filter((s) => s.direction === userCounter.tripDirection);
-    }
+    scopedBookings = req.user?.counterId
+      ? allCompanyBookings.filter((b) => b.counterId === req.user!.counterId)
+      : [];
+    const bookedScheduleIds = new Set(scopedBookings.map((b) => b.scheduleId));
+    scopedSchedules = allCompanySchedules.filter((s) => bookedScheduleIds.has(s.id));
   } else if (isDownHead) {
     scopedCounters = allCounters.filter((c) => c.tripDirection === 'DOWN');
     const downCounterIds = new Set(scopedCounters.map((c) => c.id));
@@ -5281,20 +5471,24 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
     effectiveMonth = effectiveDate.slice(0, 7);
   }
 
-  const periodSchedules =
-    resolvedPeriod === 'month'
-      ? scopedSchedules.filter((s) => s.date.startsWith(effectiveMonth))
-      : scopedSchedules.filter((s) => s.date === effectiveDate);
-
   const periodBookings =
     resolvedPeriod === 'month'
       ? scopedBookings.filter((b) => b.tripDate.startsWith(effectiveMonth))
       : scopedBookings.filter((b) => b.tripDate === effectiveDate);
 
+  const periodBookingScheduleIds = new Set(periodBookings.map((b) => b.scheduleId));
+  const periodSchedules = isBookingPoint
+    ? scopedSchedules.filter((s) => periodBookingScheduleIds.has(s.id))
+    : resolvedPeriod === 'month'
+    ? scopedSchedules.filter((s) => s.date.startsWith(effectiveMonth))
+    : scopedSchedules.filter((s) => s.date === effectiveDate);
+
   const totalBookings = periodBookings.length;
   const seatsSold = periodBookings.reduce((sum, b) => sum + (Number(b.totalSeats) || 0), 0);
   const ticketSales = periodBookings.length;
-  const activeTrips = roundTripUnits(periodSchedules.length * 0.5);
+  const activeTrips = isBookingPoint
+    ? periodSchedules.length
+    : roundTripUnits(periodSchedules.length * 0.5);
 
   let totalSeatCollections = 0;
   let totalCargoCollections = 0;
@@ -5305,40 +5499,58 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
   }
   const totalCollections = totalSeatCollections + totalCargoCollections;
 
-  // Vehicle rent summary (গাড়ি ভাড়া)
+  // Vehicle rent summary (গাড়ি ভাড়া) — hidden for counter masters
   let totalVehicleRent = 0;
   let upVehicleRent = 0;
   let downVehicleRent = 0;
-  for (const s of periodSchedules) {
-    const rent = Math.max(0, Number(s.vehicleRent ?? routeMap.get(s.routeId)?.baseFare ?? 0));
-    totalVehicleRent += rent;
-    if (s.direction === 'UP') upVehicleRent += rent;
-    if (s.direction === 'DOWN') downVehicleRent += rent;
+  if (!isBookingPoint) {
+    for (const s of periodSchedules) {
+      const rent = Math.max(0, Number(s.vehicleRent ?? routeMap.get(s.routeId)?.baseFare ?? 0));
+      totalVehicleRent += rent;
+      if (s.direction === 'UP') upVehicleRent += rent;
+      if (s.direction === 'DOWN') downVehicleRent += rent;
+    }
   }
 
-  // Night Hold & Available Vehicles calculation around operational anchor date
+  // Night Hold & Available Vehicles calculation around operational anchor date (company-wide roles only)
   const nhAnchorDate = resolvedPeriod === 'month' ? todayDhaka : effectiveDate;
   const nightHoldVehicleIdSet = new Set<string>();
-  for (const s of allCompanySchedules) {
-    const isHoldOnDate = s.date === nhAnchorDate && Boolean(s.isNightHold) && !s.reconciled;
-    const isPrevDayUnreturnedHold =
-      s.direction === 'UP' &&
-      Boolean(s.isNightHold) &&
-      !s.returnTripCreated &&
-      !s.reconciled &&
-      (s.nightHoldNextDate === nhAnchorDate || isNextDay(s.date, nhAnchorDate));
-    if ((isHoldOnDate || isPrevDayUnreturnedHold) && s.vehicleId) {
-      nightHoldVehicleIdSet.add(s.vehicleId);
+  if (!isBookingPoint) {
+    for (const s of allCompanySchedules) {
+      const isHoldOnDate = s.date === nhAnchorDate && Boolean(s.isNightHold) && !s.reconciled;
+      const isPrevDayUnreturnedHold =
+        s.direction === 'UP' &&
+        Boolean(s.isNightHold) &&
+        !s.returnTripCreated &&
+        !s.reconciled &&
+        (s.nightHoldNextDate === nhAnchorDate || isNextDay(s.date, nhAnchorDate));
+      if ((isHoldOnDate || isPrevDayUnreturnedHold) && s.vehicleId) {
+        nightHoldVehicleIdSet.add(s.vehicleId);
+      }
     }
   }
 
   const activeVehicles = allVehicles.filter((v) => v.status === 'active');
-  const nightHoldVehicleIds = Array.from(nightHoldVehicleIdSet);
-  const totalVehicles = activeVehicles.length;
-  const activeNightHoldCount = activeVehicles.filter((v) => nightHoldVehicleIdSet.has(v.id)).length;
-  const nightHoldTrips = Math.max(nightHoldVehicleIds.length, activeNightHoldCount);
-  const availableVehicles = Math.max(0, totalVehicles - activeNightHoldCount);
-  const unreconciledTrips = roundTripUnits(periodSchedules.filter((s) => !s.reconciled).length * 0.5);
+  const displayVehicles = isBookingPoint
+    ? allVehicles.filter((v) => periodSchedules.some((s) => s.vehicleId === v.id))
+    : allVehicles.filter(
+        (v) => v.status === 'active' || periodSchedules.some((s) => s.vehicleId === v.id)
+      );
+
+  const nightHoldVehicleIds = isBookingPoint ? [] : Array.from(nightHoldVehicleIdSet);
+  const totalVehicles = isBookingPoint ? displayVehicles.length : activeVehicles.length;
+  const activeNightHoldCount = isBookingPoint
+    ? 0
+    : activeVehicles.filter((v) => nightHoldVehicleIdSet.has(v.id)).length;
+  const nightHoldTrips = isBookingPoint
+    ? 0
+    : Math.max(nightHoldVehicleIds.length, activeNightHoldCount);
+  const availableVehicles = isBookingPoint
+    ? displayVehicles.length
+    : Math.max(0, totalVehicles - activeNightHoldCount);
+  const unreconciledTrips = isBookingPoint
+    ? 0
+    : roundTripUnits(periodSchedules.filter((s) => !s.reconciled).length * 0.5);
 
   const getCompactRouteLabel = (s: Schedule) => {
     const r = routeMap.get(s.routeId);
@@ -5348,14 +5560,16 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
   };
 
   // Vehicle-wise trip counts, routes & rent/collection breakdown
-  const displayVehicles = allVehicles.filter(
-    (v) => v.status === 'active' || periodSchedules.some((s) => s.vehicleId === v.id)
-  );
   const vehicleWiseCollections = displayVehicles.map((veh) => {
     const vehSchedules = periodSchedules.filter((s) => s.vehicleId === veh.id);
     const upTripCount = vehSchedules.filter((s) => s.direction === 'UP').length;
     const downTripCount = vehSchedules.filter((s) => s.direction === 'DOWN').length;
     const totalTrips = roundTripUnits((upTripCount + downTripCount) * 0.5);
+
+    const vehScheduleIds = new Set(vehSchedules.map((s) => s.id));
+    const vehBookings = periodBookings.filter((b) => vehScheduleIds.has(b.scheduleId));
+    const vehSeatsSold = vehBookings.reduce((sum, b) => sum + (Number(b.totalSeats) || 0), 0);
+    const vehBookingsCount = vehBookings.length;
 
     const routeSet = new Set<string>();
     let upCollection = 0;
@@ -5368,7 +5582,9 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
       const label = getCompactRouteLabel(s);
       if (label) routeSet.add(label);
 
-      vehicleRent += Math.max(0, Number(s.vehicleRent ?? routeMap.get(s.routeId)?.baseFare ?? 0));
+      if (!isBookingPoint) {
+        vehicleRent += Math.max(0, Number(s.vehicleRent ?? routeMap.get(s.routeId)?.baseFare ?? 0));
+      }
       const col = getScheduleCollectionBreakdown(s, periodBookings);
       if (s.direction === 'UP') upCollection += col.totalCollection;
       if (s.direction === 'DOWN') downCollection += col.totalCollection;
@@ -5383,9 +5599,11 @@ apiRouter.get('/analytics/summary', authMiddleware, requireCompanyScope, (req: A
       upTripCount,
       downTripCount,
       totalTrips,
+      seatsSold: vehSeatsSold,
+      bookingsCount: vehBookingsCount,
       routes,
       routesText: routes.join(', '),
-      isNightHold: nightHoldVehicleIdSet.has(veh.id),
+      isNightHold: isBookingPoint ? false : nightHoldVehicleIdSet.has(veh.id),
       vehicleRent,
       upCollection,
       downCollection,
@@ -5507,12 +5725,14 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (
   }
 
   const normalizedRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
-  const isBookingPoint = normalizedRole === 'booking_point' && Boolean(req.user?.counterId);
+  const isBookingPoint = normalizedRole === 'booking_point';
   const isDownHead = normalizedRole === 'down_counter_head';
 
   let allBookings = db.getBookings(companyId).filter((b) => b.status === 'booked');
   if (isBookingPoint) {
-    allBookings = allBookings.filter((b) => b.counterId === req.user!.counterId);
+    allBookings = req.user?.counterId
+      ? allBookings.filter((b) => b.counterId === req.user!.counterId)
+      : [];
   } else if (isDownHead) {
     const downCounterIds = new Set(
       db.getCounters(companyId).filter((c) => c.tripDirection === 'DOWN').map((c) => c.id)
@@ -5525,7 +5745,7 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (
     );
   }
 
-  const allFuelEntries = db.getFuelEntries(companyId);
+  const allFuelEntries = isBookingPoint ? [] : db.getFuelEntries(companyId);
 
   const days = dateList.map((dStr) => {
     const parts = dStr.split('-').map(Number);
@@ -5538,12 +5758,16 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (
     const seatsSold = dayBookings.reduce((sum, b) => sum + (Number(b.totalSeats) || 0), 0);
 
     const dayFuel = allFuelEntries.filter((e) => e.date === dStr);
-    const fuelExpenseAmount = Math.round(
-      dayFuel.reduce((sum, e) => sum + (Number(e.totalCost) || 0), 0) * 100
-    ) / 100;
-    const fuelLiters = Math.round(
-      dayFuel.reduce((sum, e) => sum + (Number(e.actualFuelLiters) || 0), 0) * 100
-    ) / 100;
+    const fuelExpenseAmount = isBookingPoint
+      ? 0
+      : Math.round(
+          dayFuel.reduce((sum, e) => sum + (Number(e.totalCost) || 0), 0) * 100
+        ) / 100;
+    const fuelLiters = isBookingPoint
+      ? 0
+      : Math.round(
+          dayFuel.reduce((sum, e) => sum + (Number(e.actualFuelLiters) || 0), 0) * 100
+        ) / 100;
 
     return {
       date: dStr,
@@ -5598,6 +5822,12 @@ apiRouter.get('/analytics/weekly-trends', authMiddleware, requireCompanyScope, (
 // ==========================================
 
 apiRouter.get('/reports/trip-database', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
+  const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+  if (actorRole === 'booking_point' || actorRole === 'supervisor') {
+    return res.status(403).json({
+      error: 'আপনার রোল থেকে মেইন ডাটাবেইজ বা সম্পূর্ণ হিসাব রিপোর্ট দেখার অনুমতি নেই।',
+    });
+  }
   const companyId = getRequestCompanyId(req);
   const { startDate, endDate, date, vehicleId, counterId, direction } = req.query;
 
@@ -5717,7 +5947,7 @@ apiRouter.post(
   '/ai/daily-summary',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
   async (req: AuthenticatedRequest, res) => {
     const companyId = getRequestCompanyId(req);
     const { date } = req.body;
@@ -5886,7 +6116,7 @@ apiRouter.get('/settings', authMiddleware, (req: AuthenticatedRequest, res) => {
 apiRouter.put(
   '/settings',
   authMiddleware,
-  requireRole(['system_developer', 'manager_1', 'manager_2', 'manager_3']),
+  requireRole(['system_developer', 'manager_1']),
   (req: AuthenticatedRequest, res) => {
     const companyId = getRequestCompanyId(req);
     const updated = db.updateSettings(req.body, companyId);
@@ -6016,7 +6246,7 @@ apiRouter.post(
   '/company/logo',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   async (req: AuthenticatedRequest, res) => {
     try {
       const companyId = getRequestCompanyId(req);
@@ -6075,7 +6305,7 @@ apiRouter.post(
   '/company/logo/reset',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3']),
+  requireRole(['manager_1']),
   async (req: AuthenticatedRequest, res) => {
     try {
       const companyId = getRequestCompanyId(req);
@@ -6124,7 +6354,7 @@ apiRouter.post(
   '/fuel/settings',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
     const { commonMileage, fuelPricePerLiter } = req.body;
@@ -6183,7 +6413,7 @@ apiRouter.post(
   '/fuel/entries',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const companyId = resolveTargetCompanyId(req, req.body.companyId);
     const body = req.body;
@@ -6257,7 +6487,7 @@ apiRouter.put(
   '/fuel/entries/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
+  requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const companyId = getRequestCompanyId(req);
@@ -6308,7 +6538,7 @@ apiRouter.delete(
   '/fuel/entries/:id',
   authMiddleware,
   requireCompanyScope,
-  requireRole(['manager_1', 'manager_2', 'manager_3', 'fuel_manager']),
+  requireRole(['manager_1', 'fuel_manager']),
   (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const companyId = getRequestCompanyId(req);
@@ -6349,7 +6579,7 @@ function resolveNotesAndTodosScope(
 apiRouter.get('/admin-notes', authMiddleware, (req: AuthenticatedRequest, res) => {
   const scope = resolveNotesAndTodosScope(req);
   if (!scope || (!scope.isDev && !scope.canManage)) {
-    return res.status(403).json({ error: 'শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-১) এবং সিস্টেম ডেভেলপার এই নোটপ্যাড দেখতে পারবেন।' });
+    return res.status(403).json({ error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর এবং সিস্টেম ডেভেলপার এই নোটপ্যাড দেখতে পারবেন।' });
   }
   const notes = db.getAdminNotes(scope.scopeId);
   res.json({ success: true, notes });
@@ -6697,7 +6927,7 @@ apiRouter.put('/time-schedules/:id', authMiddleware, requireCompanyScope, (req: 
 });
 
 apiRouter.delete('/time-schedules/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (!canManageSchedules(req.user)) {
+  if (!canDeleteSchedules(req.user)) {
     return res.status(403).json({ error: 'সময়সূচি মুছে ফেলার অনুমতি নেই।' });
   }
   const companyId = getRequestCompanyId(req)!;
@@ -6885,8 +7115,8 @@ apiRouter.post('/counter-departures', authMiddleware, requireCompanyScope, (req:
 });
 
 apiRouter.delete('/counter-departures/:id', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
-  if (!canManageSchedules(req.user)) {
-    return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ছাড়ার সময় লগ মুছতে পারবেন।' });
+  if (!canDeleteSchedules(req.user)) {
+    return res.status(403).json({ error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর এবং সমন্বয়ক ছাড়ার সময় লগ মুছতে পারবেন।' });
   }
   const companyId = getRequestCompanyId(req)!;
   const deletedLog = db.deleteCounterDepartureLog(companyId, req.params.id);
@@ -7154,4 +7384,106 @@ apiRouter.delete('/team-messages/:id', authMiddleware, requireCompanyScope, (req
 
   res.json({ success: true });
 });
+
+// ==========================================
+// SYSTEM DEVELOPER: DEMO CONFIG & LEAD INBOX
+// ==========================================
+apiRouter.get(
+  '/demo-portal/config',
+  authMiddleware,
+  requireRole(['system_developer']),
+  (_req, res) => {
+    const config = db.getDemoPortalConfig();
+    const inquiries = db.getSubscriptionInquiries();
+    const unreadCount = inquiries.filter((i) => i.status === 'new').length;
+    res.json({ config, unreadCount });
+  }
+);
+
+apiRouter.put(
+  '/demo-portal/config',
+  authMiddleware,
+  requireRole(['system_developer']),
+  (req: AuthenticatedRequest, res) => {
+    const updated = db.updateDemoPortalConfig(req.body || {});
+    if (updated.enabled) {
+      db.ensureDemoCompanySeeded(updated.demoSlug);
+    }
+    db.logAudit({
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE',
+      entityType: 'SETTINGS',
+      entityId: 'demo_portal_config',
+      details: `ডেমো পোর্টাল ও ট্রায়াল সেটিংস (${updated.trialDurationMode}) আপডেট করা হয়েছে।`,
+    });
+    res.json({ success: true, config: updated });
+  }
+);
+
+apiRouter.post(
+  '/demo-portal/seed',
+  authMiddleware,
+  requireRole(['system_developer']),
+  (req: AuthenticatedRequest, res) => {
+    const cfg = db.getDemoPortalConfig();
+    const company = db.ensureDemoCompanySeeded(cfg.demoSlug);
+    db.logAudit({
+      userId: req.user!.id,
+      userName: req.user!.name,
+      role: req.user!.role,
+      actionType: 'UPDATE',
+      entityType: 'COMPANY',
+      entityId: company?.id || 'cmp-demo-transport-org',
+      details: 'ডেমো কোম্পানির নমুনা রুট, কাউন্টার, ট্রিপ ও রোল অ্যাকাউন্ট যাচাই ও সিড করা হয়েছে।',
+    });
+    res.json({
+      success: true,
+      company: company ? buildSafeCompanyObj(company) : undefined,
+      buttons: company ? db.getDemoLoginButtons(company.id) : [],
+    });
+  }
+);
+
+apiRouter.get(
+  '/subscription-inquiries',
+  authMiddleware,
+  requireRole(['system_developer']),
+  (_req, res) => {
+    const inquiries = db.getSubscriptionInquiries();
+    const newCount = inquiries.filter((i) => i.status === 'new').length;
+    res.json({ inquiries, newCount });
+  }
+);
+
+apiRouter.patch(
+  '/subscription-inquiries/:id',
+  authMiddleware,
+  requireRole(['system_developer']),
+  (req, res) => {
+    const status = req.body?.status as SubscriptionInquiryStatus;
+    if (!['new', 'contacted', 'confirmed'].includes(status)) {
+      return res.status(400).json({ error: 'সঠিক স্ট্যাটাস নির্বাচন করুন।' });
+    }
+    const updated = db.updateSubscriptionInquiryStatus(req.params.id, status);
+    if (!updated) {
+      return res.status(404).json({ error: 'ইনবক্স মেসেজটি খুঁজে পাওয়া যায়নি।' });
+    }
+    res.json({ success: true, inquiry: updated });
+  }
+);
+
+apiRouter.delete(
+  '/subscription-inquiries/:id',
+  authMiddleware,
+  requireRole(['system_developer']),
+  (req, res) => {
+    const ok = db.deleteSubscriptionInquiry(req.params.id);
+    if (!ok) {
+      return res.status(404).json({ error: 'ইনবক্স মেসেজটি খুঁজে পাওয়া যায়নি।' });
+    }
+    res.json({ success: true });
+  }
+);
 

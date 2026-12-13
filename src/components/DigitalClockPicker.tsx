@@ -136,27 +136,27 @@ export const DigitalClockPicker: React.FC<DigitalClockPickerProps> = ({
           type="button"
           disabled={disabled}
           onClick={() => !disabled && setIsOpen(!isOpen)}
-          className="no-header-bevel w-full flex items-center justify-between px-3 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] dark:bg-[#162d59] dark:hover:bg-[#1d396e] text-white rounded-xl border border-[#1e40af] dark:border-[#3b5d99] shadow-sm transition-all cursor-pointer group disabled:opacity-60 disabled:cursor-not-allowed"
+          className="vms-bevel-btn vms-glow-blue w-full flex items-center justify-between px-3 py-2 rounded-[6px] transition-all cursor-pointer group disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <div className="flex items-center gap-2.5">
-            <div className="p-1.5 bg-[#1e3a8a] text-[#93c5fd] dark:text-[#00f0ff] rounded-lg group-hover:scale-105 transition-transform">
-              <Clock className="w-4 h-4 animate-pulse" />
+            <div className="p-1.5 bg-[#eaf1fb] dark:bg-[#0e1b33] text-[#1d4ed8] dark:text-[#38bdf8] border border-[#cbd7e6] dark:border-[#1e3150] rounded-[6px] group-hover:scale-105 transition-transform">
+              <Clock className="w-4 h-4" />
             </div>
             <div className="text-left">
-              <div className="text-[10px] text-[#dbeafe] uppercase tracking-widest font-mono">
+              <div className="text-[10px] text-[#2563eb] dark:text-[#38bdf8] uppercase tracking-widest font-mono font-bold">
                 ডিজিটাল সময়
               </div>
-              <div className="text-base font-black tracking-widest font-mono text-white">
+              <div className="text-base font-black tracking-widest font-mono vms-neon-label">
                 {formatOutput(hour, minute, period)}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#1e3a8a] text-[#ffffff] border border-white/25">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-[6px] bg-[#eaf1fb] dark:bg-[#0e1b33] text-[#1e3a8a] dark:text-[#93c5fd] border border-[#cbd7e6] dark:border-[#1e3150]">
               {period === 'AM' ? 'সকাল/দুপুর (AM)' : 'বিকাল/রাত (PM)'}
             </span>
-            <span className="text-[#ffffff] text-xs">▼</span>
+            <span className="text-[#1d4ed8] dark:text-[#38bdf8] text-xs font-bold">▼</span>
           </div>
         </button>
       )}

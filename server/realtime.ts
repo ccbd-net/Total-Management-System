@@ -28,17 +28,22 @@ export function getBengaliRoleLabel(role?: UserRole | string): string {
     case 'manager_1':
     case 'master_admin':
     case 'company_admin':
-      return 'ম্যানেজার-১';
+      return 'সিস্টেম এডমিন';
+    case 'md_1':
     case 'manager_2':
     case 'moderator':
-      return 'ম্যানেজার-২';
+      return 'ব্য. প.-১';
+    case 'md_2':
+      return 'ব্য. প.-২';
+    case 'md_3':
+      return 'ব্য. প.-৩';
     case 'manager_3':
-      return 'ম্যানেজার-৩';
+      return 'ম্যানেজার';
     case 'coordinator':
     case 'down_counter_head':
       return 'সমন্বয়ক';
     case 'advisor':
-      return 'এ্যাডভাইজার';
+      return 'পরিচালক';
     case 'supervisor':
       return 'সুপারভাইজার';
     case 'driver':

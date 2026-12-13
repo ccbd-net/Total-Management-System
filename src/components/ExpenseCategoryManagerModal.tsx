@@ -90,7 +90,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
 
   const handleDelete = (cat: TripExpenseCategoryConfig) => {
     if (isRowLockedForCurrentUser(cat)) {
-      setErrorMsg('লকড করা খাত শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) মুছতে পারবেন।');
+      setErrorMsg('লকড করা খাত শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর মুছতে পারবেন।');
       return;
     }
     setItems((prev) => {
@@ -137,7 +137,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
 
   const handleResetDefaults = () => {
     if (!canManageLocks && items.some((c) => c.isUpLocked || c.isDownLocked)) {
-      setErrorMsg('লকড করা খাত থাকায় শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) রিসেট করতে পারবেন।');
+      setErrorMsg('লকড করা খাত থাকায় শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর রিসেট করতে পারবেন।');
       return;
     }
     setErrorMsg('');
@@ -225,7 +225,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
               <span>
                 {canManageLocks
                   ? 'এখানে নির্ধারিত এমাউন্ট ও লক (🔒) ওয়েবিলের অংশ ১ (আপ) এবং অংশ ২ (ডাউন)-এ অটো প্রি-লোড হয়ে লকড থাকবে।'
-                  : 'আপনি আনলকড খাত যোগ/সম্পাদনা করতে পারবেন। তালা (লক) ও লকড এমাউন্ট শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) পরিবর্তন করতে পারবেন।'}
+                  : 'আপনি আনলকড খাত যোগ/সম্পাদনা করতে পারবেন। তালা (লক) ও লকড এমাউন্ট শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর পরিবর্তন করতে পারবেন।'}
               </span>
             </div>
 
@@ -370,7 +370,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
                             ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
                             : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-400'
                         }`}
-                        title={cat.isUpLocked ? 'আপ লকড (মাস্টার এডমিন)' : 'আপ লক করুন'}
+                        title={cat.isUpLocked ? 'আপ লকড (সিস্টেম এডমিন)' : 'আপ লক করুন'}
                       >
                         {cat.isUpLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                       </button>
@@ -405,7 +405,7 @@ export const ExpenseCategoryManagerModal: React.FC<ExpenseCategoryManagerModalPr
                             ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700'
                             : 'bg-white dark:bg-[#0f1d36] border-slate-200 dark:border-[#1e3358] text-slate-400'
                         }`}
-                        title={cat.isDownLocked ? 'ডাউন লকড (মাস্টার এডমিন)' : 'ডাউন লক করুন'}
+                        title={cat.isDownLocked ? 'ডাউন লকড (সিস্টেম এডমিন)' : 'ডাউন লক করুন'}
                       >
                         {cat.isDownLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                       </button>

@@ -45,7 +45,7 @@ import {
 type LocalBackupStats = Awaited<ReturnType<typeof browserDb.getLocalStorageStats>>;
 
 export const SettingsPage: React.FC = () => {
-  const { user, isMasterAdmin, isSystemDeveloper, isCompanyAdmin, activeCompanyId, refreshUser, updateOwnCredentials } = useAuth();
+  const { user, isSystemDeveloper, isSystemAdmin, canAccessSettings, activeCompanyId, refreshUser, updateOwnCredentials } = useAuth();
   const [settings, setSettings] = useState<SystemSettings>({
     companyName: 'Transport Organization Management System',
     subTitle: 'কাউন্টার বুকিং ও ট্রিপ ইনফরমেশন',
@@ -80,11 +80,8 @@ export const SettingsPage: React.FC = () => {
     user?.role === 'system_developer' ||
     user?.role === 'super_admin' ||
     user?.role === 'manager_1' ||
-    user?.role === 'manager_2' ||
-    user?.role === 'manager_3' ||
     user?.role === 'master_admin' ||
-    user?.role === 'company_admin' ||
-    user?.role === 'moderator';
+    user?.role === 'company_admin';
 
   const [credCurrentSecret, setCredCurrentSecret] = useState<string>('');
   const [showCurrentSecret, setShowCurrentSecret] = useState<boolean>(false);
@@ -622,6 +619,7 @@ export const SettingsPage: React.FC = () => {
             setCompanyPortalBrand({
               id: targetCompanyId,
               slug: user?.company?.slug,
+              name: user?.company?.name,
               logoUrl: res.logoUrl,
             });
           }
@@ -649,7 +647,14 @@ export const SettingsPage: React.FC = () => {
     setBrandSuccess('');
     try {
       const res = await api.resetCompanyLogo();
-      setCompanyPortalBrand(res.company || { id: targetCompanyId, slug: user?.company?.slug, logoUrl: '' });
+      setCompanyPortalBrand(
+        res.company || {
+          id: targetCompanyId,
+          slug: user?.company?.slug,
+          name: user?.company?.name,
+          logoUrl: '',
+        }
+      );
       await refreshUser().catch(() => {});
       setBrandSuccess('আপনার কোম্পানির কাস্টম লোগো রিসেট করা হয়েছে।');
     } catch (err: any) {
@@ -659,7 +664,7 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const canManageBackup = isSystemDeveloper || isCompanyAdmin || isMasterAdmin;
+  const canManageBackup = isSystemDeveloper || isSystemAdmin;
   const formattedLocalTime = localStats?.updatedAt
     ? formatBengaliDateTime(localStats.updatedAt)
     : 'এখনো সংরক্ষিত হয়নি';
@@ -805,7 +810,7 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {isMasterAdmin && (
+        {canAccessSettings && (
           <button
             type="submit"
             disabled={saving}
@@ -942,7 +947,7 @@ export const SettingsPage: React.FC = () => {
       )}
 
       {/* Isolated Company-Only Logo & Portal Icon Management (Company Managers ONLY) */}
-      {!isSystemDeveloper && isMasterAdmin && Boolean(targetCompanyId) && (
+      {!isSystemDeveloper && isSystemAdmin && Boolean(targetCompanyId) && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="bg-[#1d4ed8] px-3 py-2 text-white flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold flex items-center gap-1.5">
@@ -1249,7 +1254,7 @@ export const SettingsPage: React.FC = () => {
       </form>
 
       {/* Company Custom Login Portal & Security Policy (Company Managers ONLY) */}
-      {!isSystemDeveloper && isMasterAdmin && Boolean(targetCompanyId) && (
+      {!isSystemDeveloper && isSystemAdmin && Boolean(targetCompanyId) && (
         <form onSubmit={handleSavePortalSettings} className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="bg-[#1d4ed8] px-3 py-2 text-white flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold flex items-center gap-1.5">

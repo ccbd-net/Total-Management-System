@@ -35,6 +35,7 @@ import {
 } from '../utils/tripCompleteness.ts';
 import { sortVehiclesAscending } from '../utils/sortUtils.ts';
 import { extractRouteNumber } from '../utils/routeSort.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   Database,
   Calendar,
@@ -1453,7 +1454,7 @@ export const DatabasePage: React.FC = () => {
                 type="button"
                 onClick={() => setShowWhatsAppModal(true)}
                 className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white border border-teal-500 rounded-lg text-[11px] font-bold shadow-2xs transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                title="শেয়ারহোল্ডারদের মোবাইল নম্বরে হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
+                title="পরিচালকদের মোবাইল নম্বরে হোয়াটসঅ্যাপে রিপোর্ট পাঠান"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>WA শেয়ার</span>
@@ -1516,10 +1517,10 @@ export const DatabasePage: React.FC = () => {
       </div>
 
       {/* Excel-Sheet KPI Summary Matrix (Zero-Money 3-Card for Driver, Full 6-Column for Staff/Managers) */}
-      <div className="bg-slate-200 border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+      <div className="bg-slate-200 dark:bg-[#192944] border border-slate-200 dark:border-[#192944] rounded-xl overflow-hidden shadow-2xs">
         <div className={`grid gap-px ${isDriver ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'}`}>
           {/* Full Trips */}
-          <div className="bg-white flex flex-col">
+          <div className="bg-white dark:bg-[#0b1424] flex flex-col">
             <div className="bg-[#1e3a8a] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
               <span className="text-[10px] font-bold truncate">
                 {isDriver ? 'পূর্ণাঙ্গ ও রাউন্ড ট্রিপ' : 'পূর্ণাঙ্গ ও ১০০% ট্রিপ'}
@@ -1528,10 +1529,10 @@ export const DatabasePage: React.FC = () => {
             </div>
             <div className="px-2.5 py-1.5">
               <div className="flex items-baseline justify-between gap-1">
-                <span className="text-sm sm:text-base font-black text-[#1e3a8a] tabular-nums">
+                <span className="text-sm sm:text-base font-black text-[#1e3a8a] dark:text-white tabular-nums">
                   {toBengaliDigits(stats.fullTrips)}
                 </span>
-                <span className="text-[10px] text-slate-500 truncate">টি রাউন্ড</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">টি রাউন্ড</span>
               </div>
               {!isDriver && (
                 <div className="text-[9.5px] font-bold text-[#16a34a] tabular-nums truncate">
@@ -1542,38 +1543,38 @@ export const DatabasePage: React.FC = () => {
           </div>
 
           {/* Night Hold Trips */}
-          <div className="bg-white flex flex-col">
+          <div className="bg-white dark:bg-[#0b1424] flex flex-col">
             <div className="bg-[#1d4ed8] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
               <span className="text-[10px] font-bold truncate">নাইট হোল্ড ও বাকি</span>
               <Moon className="w-3 h-3 shrink-0 opacity-90" />
             </div>
             <div className="px-2.5 py-1.5">
               <div className="flex items-baseline justify-between gap-1">
-                <span className="text-sm sm:text-base font-black text-[#1e3a8a] tabular-nums">
+                <span className="text-sm sm:text-base font-black text-[#1e3a8a] dark:text-white tabular-nums">
                   {toBengaliDigits(stats.nightHoldTrips)}
                 </span>
-                <span className="text-[10px] text-slate-500 truncate">নাইট ফিরতি</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">নাইট ফিরতি</span>
               </div>
-              <div className="text-[9.5px] text-slate-500 tabular-nums truncate">
+              <div className="text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                 অপেক্ষমাণ: {toBengaliDigits(stats.pendingTrips)} টি
               </div>
             </div>
           </div>
 
           {/* Total Booked Seats & Distance */}
-          <div className="bg-white flex flex-col">
+          <div className="bg-white dark:bg-[#0b1424] flex flex-col">
             <div className="bg-[#1e3a8a] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
               <span className="text-[10px] font-bold truncate">মোট সিট ও দূরত্ব</span>
               <User className="w-3 h-3 shrink-0 opacity-90 text-[#bfdbfe]" />
             </div>
             <div className="px-2.5 py-1.5">
               <div className="flex items-baseline justify-between gap-1">
-                <span className="text-sm sm:text-base font-black text-[#1e3a8a] tabular-nums">
+                <span className="text-sm sm:text-base font-black text-[#1e3a8a] dark:text-white tabular-nums">
                   {toBengaliDigits(stats.totalSeats)}
                 </span>
-                <span className="text-[10px] text-slate-500 truncate">আসন</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">আসন</span>
               </div>
-              <div className="text-[9.5px] text-slate-500 tabular-nums truncate">
+              <div className="text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                 দূরত্ব: {toBengaliDigits(stats.totalDistance)} কিমি
               </div>
             </div>
@@ -1582,23 +1583,23 @@ export const DatabasePage: React.FC = () => {
           {!isDriver && (
             <>
               {/* Total Revenue */}
-              <div className="bg-white flex flex-col">
+              <div className="bg-white dark:bg-[#0b1424] flex flex-col">
                 <div className="bg-[#1d4ed8] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
                   <span className="text-[10px] font-bold truncate">মোট আদায়</span>
                   <TrendingUp className="w-3 h-3 shrink-0 opacity-90" />
                 </div>
                 <div className="px-2.5 py-1.5">
-                  <div className="text-sm sm:text-base font-black text-[#1d4ed8] tabular-nums leading-tight">
+                  <div className="text-sm sm:text-base font-black text-[#1d4ed8] dark:text-[#38bdf8] tabular-nums leading-tight">
                     {formatTaka(stats.totalFare)}
                   </div>
-                  <div className="text-[9.5px] text-slate-500 tabular-nums truncate">
+                  <div className="text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                     সিট: {formatTaka(stats.totalSeatFare)} · মাল: {formatTaka(stats.totalCargoFare)}
                   </div>
                 </div>
               </div>
 
               {/* Total Expense (Operational + Fuel + Vehicle Rent) */}
-              <div className="bg-white flex flex-col">
+              <div className="bg-white dark:bg-[#0b1424] flex flex-col">
                 <div className="bg-[#1e3a8a] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
                   <span className="text-[10px] font-bold truncate">মোট ব্যয় (খরচ+ফুয়েল+ভাড়া)</span>
                   <Receipt className="w-3 h-3 shrink-0 opacity-90 text-[#bfdbfe]" />
@@ -1607,14 +1608,14 @@ export const DatabasePage: React.FC = () => {
                   <div className="text-sm sm:text-base font-black text-[#dc2626] tabular-nums leading-tight">
                     {formatTaka(stats.totalExpense)}
                   </div>
-                  <div className="text-[9.5px] text-slate-500 tabular-nums truncate">
+                  <div className="text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                     খরচ: {formatTaka(stats.totalOperationalExpense)} · ফুঃ: {formatTaka(stats.totalFuelCost)}
                   </div>
                 </div>
               </div>
 
               {/* Net Balance (Synced with Waybill 3-Part Settlement) */}
-              <div className="bg-white flex flex-col">
+              <div className="bg-white dark:bg-[#0b1424] flex flex-col">
                 <div className="bg-[#1d4ed8] px-2.5 py-1 flex items-center justify-between gap-1 text-white">
                   <span className="text-[10px] font-bold truncate">নিট উদ্বৃত্ত ও অফিস হিসাব</span>
                   <Award className="w-3 h-3 shrink-0 opacity-90" />
@@ -1627,7 +1628,7 @@ export const DatabasePage: React.FC = () => {
                   >
                     {formatTaka(stats.totalNetBalance)}
                   </div>
-                  <div className="text-[9.5px] text-slate-500 tabular-nums truncate">
+                  <div className="text-[9.5px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
                     অফিস: {formatSignedTaka(stats.totalOfficeAccountResult)} · বাকি: {toBengaliDigits(stats.expensePendingCount)} টি
                   </div>
                 </div>
@@ -1638,46 +1639,44 @@ export const DatabasePage: React.FC = () => {
       </div>
 
       {/* Compact Filter Bar */}
-      <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* Date Picker */}
-            <div className="flex items-center gap-1 bg-[#f8fafc] px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold">
-              <Calendar className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <DateInput
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
-              />
-            </div>
+      <div className="bg-white dark:bg-[#0b1424] p-2 rounded-xl border border-slate-200 dark:border-[#192944] shadow-2xs space-y-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-12 gap-1.5 items-center">
+          {/* Date Picker */}
+          <div className="col-span-1 sm:col-span-3 flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0d182b] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold min-w-0">
+            <Calendar className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
+            <DateInput
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white w-full min-w-0"
+            />
+          </div>
 
-            {/* Vehicle Dropdown */}
-            <div className="flex items-center gap-1 bg-[#f8fafc] px-2 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold">
-              <Bus className="w-3.5 h-3.5 text-[#1d4ed8]" />
-              <select
-                value={vehicleFilter}
-                onChange={(e) => setVehicleFilter(e.target.value)}
-                className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a]"
-              >
-                <option value="ALL">সকল গাড়ি</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.regNo}>
-                    {v.regNo}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Vehicle Dropdown */}
+          <div className="col-span-1 sm:col-span-4 flex items-center gap-1 bg-[#f8fafc] dark:bg-[#0d182b] px-2 h-8 rounded-lg border border-slate-200 dark:border-[#1e3358] text-[11px] font-semibold min-w-0">
+            <Bus className="w-3.5 h-3.5 text-[#1d4ed8] dark:text-[#38bdf8] shrink-0" />
+            <select
+              value={vehicleFilter}
+              onChange={(e) => setVehicleFilter(e.target.value)}
+              className="bg-transparent outline-none cursor-pointer font-bold text-[#1e3a8a] dark:text-white w-full truncate"
+            >
+              <option value="ALL">সকল গাড়ি</option>
+              {vehicles.map((v) => (
+                <option key={v.id} value={v.regNo}>
+                  {v.regNo}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Search Input */}
-          <div className="relative flex-1 min-w-[170px] max-w-xs">
+          <div className="col-span-2 sm:col-span-5 relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="গাড়ি, রুট, সুপারভাইজার বা ড্রাইভার..."
-              className="w-full pl-8 pr-2.5 py-1 bg-[#f8fafc] border border-slate-200 rounded-lg text-[11px] text-slate-900 outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8] font-medium"
+              className="w-full h-8 pl-8 pr-2.5 bg-[#f8fafc] dark:bg-[#0d182b] border border-slate-200 dark:border-[#1e3358] rounded-lg text-[11px] text-slate-900 dark:text-white outline-none focus:bg-white focus:ring-1 focus:ring-[#1d4ed8] font-medium"
             />
           </div>
         </div>
@@ -1871,36 +1870,36 @@ export const DatabasePage: React.FC = () => {
                       <table className="w-full text-xs text-left border-collapse border-t border-slate-200">
                         <thead className="bg-[#1d4ed8] text-white font-bold border-b border-[#1e40af] sticky top-0 z-10">
                           <tr>
-                            <th className="px-2 py-2 text-center w-10 border-r border-blue-600/60">ক্র.</th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[100px]">তারিখ</th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[110px]">গাড়ি ও আসন</th>
-                            <th className="px-2 py-2 text-center border-r border-blue-600/60 min-w-[65px]">নাইট হোল্ড</th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[130px]">আপ - ডাউন সময়</th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[155px]">রুট সমূহ</th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[165px] bg-[#1e40af]">
+                            <th className="px-2 py-1.5 text-center w-9 border-r border-blue-600/60">ক্র.</th>
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[92px]">তারিখ</th>
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[105px]">গাড়ি ও আসন</th>
+                            <th className="px-2 py-1.5 text-center border-r border-blue-600/60 min-w-[60px]">নাইট হোল্ড</th>
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[125px]">আপ - ডাউন সময়</th>
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[150px]">রুট সমূহ</th>
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[155px] bg-[#1e40af]">
                               {isDriver
                                 ? 'দুরত্ব / মোট কিমি / ফুয়েল (লিটার)'
                                 : 'দুরত্ব / মোট কিমি / লিটার / মূল্য (+/-)'}
                             </th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[105px] bg-[#1e40af]">
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[100px] bg-[#1e40af]">
                               {isDriver ? 'আপ (সিট)' : 'আপ (সিট / যাত্রী / মাল)'}
                             </th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[105px] bg-[#1e40af]">
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[100px] bg-[#1e40af]">
                               {isDriver ? 'ডাউন (সিট)' : 'ডাউন (সিট / যাত্রী / মাল)'}
                             </th>
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[105px] bg-[#1e3a8a] font-black">
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[100px] bg-[#1e3a8a] font-black">
                               {isDriver ? 'মোট (সিট)' : 'মোট (সিট / যাত্রী / মাল)'}
                             </th>
                             {!isDriver && (
                               <>
-                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[90px] text-right bg-[#1e40af]">গাড়ি ভাড়া</th>
-                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[115px] text-right bg-[#1e40af]">ট্রিপ খরচ</th>
-                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[125px] text-right bg-[#1e40af]">অফিস হিসাব</th>
-                                <th className="px-2 py-2 border-r border-blue-600/60 min-w-[120px] text-right bg-[#1e3a8a] font-black">নিট উদ্বৃত্ত ও ১০০%</th>
+                                <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[85px] text-right bg-[#1e40af]">গাড়ি ভাড়া</th>
+                                <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[110px] text-right bg-[#1e40af]">ট্রিপ খরচ</th>
+                                <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[115px] text-right bg-[#1e40af]">অফিস হিসাব</th>
+                                <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[115px] text-right bg-[#1e3a8a] font-black">নিট উদ্বৃত্ত ও ১০০%</th>
                               </>
                             )}
-                            <th className="px-2 py-2 border-r border-blue-600/60 min-w-[150px] bg-[#1e40af]">চেকার এক্টিভিটি (আপ / ডাউন)</th>
-                            <th className="px-2 py-2 min-w-[120px]">সুপারভাইজার / ড্রাইভার</th>
+                            <th className="px-2 py-1.5 border-r border-blue-600/60 min-w-[140px] bg-[#1e40af]">চেকার এক্টিভিটি (আপ / ডাউন)</th>
+                            <th className="px-2 py-1.5 min-w-[115px]">সুপারভাইজার / ড্রাইভার</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 font-medium">
@@ -1908,10 +1907,10 @@ export const DatabasePage: React.FC = () => {
                   const fuelTone = getFuelDiffTone(row.fuelLiterDiff, isDriver ? null : row.fuelCostDiff);
                   const fuelBadgeClass =
                     fuelTone === 'MORE'
-                      ? 'bg-[#fef5df] text-[#7c3f06] border-[#f4bf5e]'
+                      ? 'vms-info-chip dark:!border-[#ffb020]/45'
                       : fuelTone === 'LESS'
-                      ? 'bg-[#effbe0] text-[#365314] border-[#a3d977]'
-                      : 'bg-[#e2faf4] text-[#0f594d] border-[#5dd3b8]';
+                      ? 'vms-info-chip dark:!border-[#00ff7f]/45'
+                      : 'vms-info-chip dark:!border-[#00f0ff]/45';
 
                   return (
                     <tr
@@ -1919,25 +1918,25 @@ export const DatabasePage: React.FC = () => {
                       className="odd:bg-white even:bg-[#f1f5f9] hover:bg-[#eff6ff] transition-colors"
                     >
                       {/* 1. ক্রমিক */}
-                      <td className="px-2 py-2 text-center font-bold text-[#1e3a8a] border-r border-slate-200">
-                        <span className="w-5 h-5 rounded bg-[#eff6ff] text-[#1e3a8a] border border-[#bfdbfe] inline-flex items-center justify-center font-mono text-[11px]">
+                      <td className="px-2 py-1.5 text-center font-bold border-r border-slate-200">
+                        <span className="w-5 h-5 vms-info-chip inline-flex items-center justify-center font-mono text-[11px] font-bold">
                           {toBengaliDigits(row.autoSerial)}
                         </span>
                       </td>
 
                       {/* 2. তারিখ */}
-                      <td className="px-2 py-2 border-r border-slate-200">
+                      <td className="px-2 py-1.5 border-r border-slate-200">
                         <div className="font-bold text-slate-900 leading-tight text-[11px]">{row.dateDisplay}</div>
                         {row.isNightHold && (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] text-white font-bold bg-[#1e3a8a] px-1 rounded mt-0.5">
-                            <Moon className="w-2.5 h-2.5 text-[#fde68a]" />
+                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold vms-info-chip px-1.5 py-0.2 mt-0.5">
+                            <Moon className="w-2.5 h-2.5 text-[#d97706] dark:text-[#ffd000]" />
                             <span>নাইট হোল্ড</span>
                           </span>
                         )}
                       </td>
 
                       {/* 3. গাড়ি নাম্বার ও আসন সংখ্যা */}
-                      <td className="px-2 py-2 border-r border-slate-200">
+                      <td className="px-2 py-1.5 border-r border-slate-200">
                         <div className="font-black text-slate-900 font-mono flex items-center gap-1">
                           <Bus className="w-3 h-3 text-[#1d4ed8] shrink-0" />
                           <span>{row.vehicleRegNo}</span>
@@ -1948,10 +1947,10 @@ export const DatabasePage: React.FC = () => {
                       </td>
 
                       {/* 4. নাইট হোল্ড */}
-                      <td className="px-2 py-2 text-center border-r border-slate-200">
+                      <td className="px-2 py-1.5 text-center border-r border-slate-200">
                         {row.isNightHold ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#1e3a8a] text-white shadow-2xs" title="নাইট হোল্ড">
-                            <Moon className="w-3 h-3 text-[#fde68a]" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 vms-info-chip text-[10px] font-bold" title="নাইট হোল্ড">
+                            <Moon className="w-3 h-3 text-[#d97706] dark:text-[#ffd000]" />
                             <span>হ্যাঁ</span>
                           </span>
                         ) : (
@@ -1960,28 +1959,28 @@ export const DatabasePage: React.FC = () => {
                       </td>
 
                       {/* 5. আপ সময় - ডাউন সময় */}
-                      <td className="px-2 py-2 border-r border-slate-200 tabular-nums">
+                      <td className="px-2 py-1.5 border-r border-slate-200 tabular-nums">
                         <div className="font-bold text-[#1e3a8a] text-[11px]">
                           আপ: {row.upTime}
                         </div>
                         <div className="font-bold text-[#1d4ed8] text-[11px]">
                           ডাউন: {row.downTime}
                         </div>
-                        <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-[#eff6ff] text-[#1e3a8a] font-bold text-[9.5px] border border-[#bfdbfe]">
-                          <Clock className="w-2.5 h-2.5 text-[#1d4ed8] shrink-0" />
+                        <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 vms-info-chip font-bold text-[9.5px]">
+                          <Clock className="w-2.5 h-2.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
                           <span>{row.timeDiffDisplay}</span>
                         </div>
                       </td>
 
                       {/* 6. রুট সমূহ (সমন্বয় রেজাল্ট) */}
-                      <td className="px-2 py-2 border-r border-slate-200">
+                      <td className="px-2 py-1.5 border-r border-slate-200">
                         <div className="font-bold text-slate-900 text-[11px] leading-snug">
                           {row.routeMerged}
                         </div>
                       </td>
 
                       {/* 7. দুরত্ব / মোট কিমি / ফুয়েল */}
-                      <td className="px-2 py-2 border-r border-slate-200 tabular-nums">
+                      <td className="px-2 py-1.5 border-r border-slate-200 tabular-nums">
                         <div className="flex items-center gap-1 font-mono text-[10.5px] font-bold text-slate-900">
                           <RouteIcon className="w-3 h-3 text-[#1d4ed8] shrink-0" />
                           <span>{row.distanceKmDisplay}</span>
@@ -2006,7 +2005,7 @@ export const DatabasePage: React.FC = () => {
                       </td>
 
                       {/* 8. আপ */}
-                      <td className="px-2 py-2 border-r border-slate-200 tabular-nums whitespace-nowrap">
+                      <td className="px-2 py-1.5 border-r border-slate-200 tabular-nums whitespace-nowrap">
                         <div className="text-[11px] font-extrabold text-[#1e3a8a]">
                           সিট: {toBengaliDigits(row.upBookedSeats)} টি
                         </div>
@@ -2023,7 +2022,7 @@ export const DatabasePage: React.FC = () => {
                       </td>
 
                       {/* 9. ডাউন */}
-                      <td className="px-2 py-2 border-r border-slate-200 tabular-nums whitespace-nowrap">
+                      <td className="px-2 py-1.5 border-r border-slate-200 tabular-nums whitespace-nowrap">
                         <div className="text-[11px] font-extrabold text-[#1e3a8a]">
                           সিট: {toBengaliDigits(row.downBookedSeats)} টি
                         </div>
@@ -2040,7 +2039,7 @@ export const DatabasePage: React.FC = () => {
                       </td>
 
                       {/* 10. মোট */}
-                      <td className="px-2 py-2 border-r border-slate-200 tabular-nums whitespace-nowrap">
+                      <td className="px-2 py-1.5 border-r border-slate-200 tabular-nums whitespace-nowrap">
                         <div className="text-[11px] font-black text-[#1e3a8a]">
                           সিট: {toBengaliDigits(row.combinedSeats)} টি
                         </div>
@@ -2062,7 +2061,7 @@ export const DatabasePage: React.FC = () => {
                       {!isDriver && (
                         <>
                           {/* 11. গাড়ি ভাড়া (আপ + ডাউন) */}
-                          <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
                             <div className="font-black text-[#1d4ed8] text-xs">{formatTaka(row.totalVehicleRent)}</div>
                             {(row.upVehicleRent > 0 || row.downVehicleRent > 0) && (
                               <div className="text-[9.5px] text-slate-500">
@@ -2072,7 +2071,7 @@ export const DatabasePage: React.FC = () => {
                           </td>
 
                           {/* 12. ট্রিপ খরচ (টোল + খোরাকি + মেরামত + অন্যান্য) */}
-                          <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
                             {row.expense ? (
                               <div>
                                 <div className="font-black text-[#d97706] text-xs">
@@ -2096,7 +2095,7 @@ export const DatabasePage: React.FC = () => {
                           </td>
 
                           {/* 13. অফিস হিসাব (ভাড়া/অতিরিক্ত জমা - অতিরিক্ত খরচ = রেজাল্ট) */}
-                          <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
                             {row.totalOfficeCredit > 0 || row.officeExtraDebit > 0 ? (
                               <div>
                                 <div
@@ -2126,7 +2125,7 @@ export const DatabasePage: React.FC = () => {
                           </td>
 
                           {/* 14. নিট উদ্বৃত্ত ও ১০০% পূর্ণতা */}
-                          <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums whitespace-nowrap">
                             <div
                               className={`font-black text-xs ${
                                 row.netBalance >= 0 ? 'text-[#16a34a]' : 'text-[#dc2626]'
@@ -2236,12 +2235,35 @@ export const DatabasePage: React.FC = () => {
             marginBottom: '6px',
           }}
         >
-          <h2
-            className="recon-company-name"
-            style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', margin: 0, lineHeight: 1.3 }}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+            }}
           >
-            {user?.company?.name || 'কাউন্টার টিকেটিং'}
-          </h2>
+            <img
+              src={resolveCompanyPrintLogoUrl(user?.company)}
+              crossOrigin="anonymous"
+              alt={user?.company?.name || 'লোগো'}
+              style={{
+                width: '30px',
+                height: '30px',
+                objectFit: 'contain',
+                borderRadius: '5px',
+                border: '1px solid #cbd5e1',
+                backgroundColor: '#ffffff',
+                flexShrink: 0,
+              }}
+            />
+            <h2
+              className="recon-company-name"
+              style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', margin: 0, lineHeight: 1.3 }}
+            >
+              {user?.company?.name || 'কাউন্টার টিকেটিং'}
+            </h2>
+          </div>
           <div
             className="recon-subtitle"
             style={{ fontSize: '10.5px', fontWeight: 600, color: '#334155', marginTop: '2px', lineHeight: 1.35 }}

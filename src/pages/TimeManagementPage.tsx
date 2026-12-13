@@ -131,7 +131,7 @@ interface EditableStopRow {
 }
 
 export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNavigateTo }) => {
-  const { user, canManageTrips, isMasterAdmin, isCoordinator, isSupervisor } = useAuth();
+  const { user, canManageTrips, canDeleteTrips, isMasterAdmin, isCoordinator, isSupervisor } = useAuth();
   const { timeScheduleVersion, departureVersion, sendMessage } = useRealtime();
 
   const [activeSubTab, setActiveSubTab] = useState<TimeSubTab>('live_departures');
@@ -1004,17 +1004,8 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                 const tripCounters = (() => {
                   if (matchedRoute) {
                     const plan = buildRouteCounterPlan(matchedRoute, counters, routes);
-                    const fixedRoad = sortCountersBySerial(
-                      counters.filter(
-                        (c) =>
-                          c.status === 'active' &&
-                          c.tripDirection === trip.direction &&
-                          c.isSystemFixed &&
-                          !plan.orderedCounters.some((x) => x.id === c.id)
-                      )
-                    );
                     if (plan.orderedCounters.length > 0) {
-                      return [...plan.orderedCounters, ...fixedRoad];
+                      return plan.orderedCounters;
                     }
                   }
                   return sortCountersBySerial(
@@ -1093,11 +1084,11 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                         <table className="w-full text-left text-xs border-collapse min-w-[640px]">
                           <thead>
                             <tr className="vms-bevel-header text-[11px] font-extrabold border-b border-slate-200 dark:border-[#2a4575]">
-                              <th className="py-2 px-3">কাউন্টার</th>
-                              <th className="py-2 px-3">গুগোল ETA</th>
-                              <th className="py-2 px-3">প্রকৃত ছাড়ার সময় (Now Time)</th>
-                              <th className="py-2 px-3">ছাড়ার আগে vs পরে বুকিং</th>
-                              <th className="py-2 px-3 text-right">অ্যাকশন</th>
+                              <th className="py-1.5 px-2">কাউন্টার</th>
+                              <th className="py-1.5 px-2">গুগোল ETA</th>
+                              <th className="py-1.5 px-2">প্রকৃত ছাড়ার সময় (Now Time)</th>
+                              <th className="py-1.5 px-2">ছাড়ার আগে vs পরে বুকিং</th>
+                              <th className="py-1.5 px-2 text-right">অ্যাকশন</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200/70 dark:divide-[#1c335a]">
@@ -1110,7 +1101,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
 
                               return (
                                 <tr key={cnt.id} className="hover:bg-slate-50/70 dark:hover:bg-[#132544]/60">
-                                  <td className="py-2 px-3">
+                                  <td className="py-1.5 px-2">
                                     <div className="flex items-center gap-2">
                                       <span
                                         className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1129,7 +1120,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                                       </span>
                                     </div>
                                   </td>
-                                  <td className="py-2 px-3 font-mono text-[11px]">
+                                  <td className="py-1.5 px-2 font-mono text-[11px]">
                                     <div className="font-bold text-slate-800 dark:text-slate-200">
                                       {estClock}
                                     </div>
@@ -1137,7 +1128,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                                       {estMins > 0 ? `+${toBengaliDigits(estMins)} মি.` : 'মূল পয়েন্ট'}
                                     </div>
                                   </td>
-                                  <td className="py-2 px-3 font-mono text-[11px]">
+                                  <td className="py-1.5 px-2 font-mono text-[11px]">
                                     {log ? (
                                       <div className="space-y-0.5">
                                         <span
@@ -1160,7 +1151,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                                       <span className="text-slate-400 font-semibold">অপেক্ষমাণ</span>
                                     )}
                                   </td>
-                                  <td className="py-2 px-3 text-[11px] font-mono">
+                                  <td className="py-1.5 px-2 text-[11px] font-mono">
                                     {stat ? (
                                       <div className="flex items-center gap-2 flex-wrap">
                                         <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-[#22ff66] font-bold">
@@ -1174,7 +1165,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                                       '—'
                                     )}
                                   </td>
-                                  <td className="py-2 px-3 text-right">
+                                  <td className="py-1.5 px-2 text-right">
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -1614,32 +1605,34 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                         এডিট
                       </button>
 
-                      {confirmDeleteId === item.id ? (
-                        <div className="inline-flex items-center gap-1">
+                      {canDeleteTrips && (
+                        confirmDeleteId === item.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSchedule(item.id)}
+                              className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
+                            >
+                              নিশ্চিত মুছুন
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="vms-bevel-btn min-h-[36px] px-2 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+                            >
+                              বাতিল
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => handleDeleteSchedule(item.id)}
-                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold whitespace-nowrap cursor-pointer"
+                            onClick={() => setConfirmDeleteId(item.id)}
+                            className="vms-bevel-btn min-h-[36px] px-2 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
+                            title="মুছুন"
                           >
-                            নিশ্চিত মুছুন
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="vms-bevel-btn min-h-[36px] px-2 py-1.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
-                          >
-                            বাতিল
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(item.id)}
-                          className="vms-bevel-btn min-h-[36px] px-2 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
-                          title="মুছুন"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        )
                       )}
                     </>
                   )}
@@ -1818,7 +1811,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
             return statsMap[nowModalTarget.counter.id];
           })()}
           canRecord={canRecordForCounter(nowModalTarget.counter.id)}
-          canDelete={canManageTrips}
+          canDelete={canDeleteTrips}
           onClose={() => setNowModalTarget(null)}
           onSaved={(savedLog) => {
             setLiveLogs((prev) => {

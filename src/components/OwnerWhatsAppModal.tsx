@@ -59,7 +59,7 @@ export const OwnerWhatsAppModal: React.FC<OwnerWhatsAppModalProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-bold text-sm sm:text-base truncate">
-                শেয়ারহোল্ডারদের হোয়াটসঅ্যাপে রিপোর্ট পাঠান
+                পরিচালকদের হোয়াটসঅ্যাপে রিপোর্ট পাঠান
               </h3>
               <p className="text-[11px] text-[#dbeafe] truncate">
                 {reportTitle} • {dateLabel}
@@ -78,7 +78,7 @@ export const OwnerWhatsAppModal: React.FC<OwnerWhatsAppModalProps> = ({
         <div className="flex-1 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-3 bg-[#f8fafc]">
           {items.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-600 bg-white rounded-xl border border-slate-200">
-              হোয়াটসঅ্যাপে পাঠানোর জন্য কোনো শেয়ারহোল্ডার বা গাড়ির তথ্য পাওয়া যায়নি।
+              হোয়াটসঅ্যাপে পাঠানোর জন্য কোনো পরিচালক বা গাড়ির তথ্য পাওয়া যায়নি।
             </div>
           ) : (
             items.map((item) => {

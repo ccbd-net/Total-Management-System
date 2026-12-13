@@ -26,6 +26,9 @@ export interface Company {
 export type UserRole =
   | 'system_developer'
   | 'manager_1'
+  | 'md_1'
+  | 'md_2'
+  | 'md_3'
   | 'manager_2'
   | 'manager_3'
   | 'advisor'
@@ -133,7 +136,8 @@ export interface Counter {
   passengerFare?: number; // কাউন্টার অনুযায়ী যাত্রী ভাড়া (প্রতি সিট)
   commissionPercent?: number; // কাউন্টার কমিশন (%)
   status: 'active' | 'inactive';
-  isSystemFixed?: boolean; // সিস্টেম নির্ধারিত স্থায়ী রোড বুকিং কাউন্টার (মুছা বা নাম পরিবর্তন নিষিদ্ধ)
+  /** @deprecated Legacy field kept only for cleanup migration */
+  isSystemFixed?: boolean;
   routeIds?: string[]; // নির্দিষ্ট রুট আইডি তালিকা (যে রুটগুলোর জন্য এই কাউন্টার প্রযোজ্য)
   lat?: number; // Google Maps Latitude
   lng?: number; // Google Maps Longitude
@@ -370,6 +374,8 @@ export interface AnalyticsVehicleRow {
   upTripCount: number;
   downTripCount: number;
   totalTrips: number;
+  seatsSold?: number;
+  bookingsCount?: number;
   routes: string[];
   routesText: string;
   isNightHold?: boolean;
@@ -840,3 +846,55 @@ export type RealtimeEvent =
       counterId: string;
       log?: CounterDepartureLog;
     };
+
+export type DemoTrialMode = '3_days' | '1_hour' | 'unlimited';
+
+export type DemoLoginSlot =
+  | 'admin'
+  | 'up_counter'
+  | 'down_counter'
+  | 'operating_1'
+  | 'operating_2'
+  | 'fuel_manager';
+
+export interface DemoButtonInfo {
+  slot: DemoLoginSlot;
+  group: 'admin' | 'employee';
+  label: string;
+  subtitle: string;
+  loginId: string;
+  roleLabel: string;
+  available: boolean;
+}
+
+export interface DemoPortalConfig {
+  enabled: boolean;
+  demoSlug: string;
+  externalUrl: string;
+  buttonLabel: string;
+  trialDurationMode: DemoTrialMode;
+  ownerName: string;
+  ownerPhone: string;
+  whatsappNumber: string;
+  subscriptionOfferNote: string;
+  customAdminGuideNote: string;
+  customEmployeeGuideNote: string;
+  updatedAt?: string;
+}
+
+export type SubscriptionInquiryStatus = 'new' | 'contacted' | 'confirmed';
+
+export interface SubscriptionInquiry {
+  id: string;
+  visitorName: string;
+  companyName: string;
+  phone: string;
+  whatsapp?: string;
+  preferredPlan: string;
+  message: string;
+  sourceSlug?: string;
+  status: SubscriptionInquiryStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+

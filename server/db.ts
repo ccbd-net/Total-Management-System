@@ -43,6 +43,11 @@ import type {
   CounterGeoPoint,
   CounterDepartureLog,
   CounterDepartureStatus,
+  DemoPortalConfig,
+  DemoLoginSlot,
+  DemoButtonInfo,
+  SubscriptionInquiry,
+  SubscriptionInquiryStatus,
 } from '../src/types/index.ts';
 import { getDhakaDateKeyFromIso } from '../src/utils/departureTiming.ts';
 import {
@@ -109,6 +114,8 @@ export interface DatabaseSchema {
   teamMessages?: Record<string, TeamMessage[]>;
   counterGeoMeta?: Record<string, Record<string, CounterGeoPoint>>;
   counterDepartureLogs?: Record<string, CounterDepartureLog[]>;
+  demoPortalConfig?: DemoPortalConfig;
+  subscriptionInquiries?: SubscriptionInquiry[];
 }
 
 export function hashPin(pin: string, salt: string): string {
@@ -154,8 +161,11 @@ export function normalizeUserRole(role?: string, companyId?: string, loginId?: s
   if (role === 'company_admin' || role === 'master_admin' || role === 'manager_1') {
     return 'manager_1';
   }
-  if (role === 'moderator' || role === 'manager_2') {
-    return 'manager_2';
+  if (role === 'moderator' || role === 'manager_2' || role === 'md_1') {
+    return 'md_1';
+  }
+  if (role === 'md_2' || role === 'md_3') {
+    return role;
   }
   if (role === 'manager_3') {
     return 'manager_3';
@@ -176,14 +186,23 @@ export function normalizeUserRole(role?: string, companyId?: string, loginId?: s
   return 'booking_point';
 }
 
+export function isManagingDirectorRole(role?: string): boolean {
+  return (
+    role === 'md_1' ||
+    role === 'md_2' ||
+    role === 'md_3' ||
+    role === 'manager_2' ||
+    role === 'moderator'
+  );
+}
+
 export function isCompanyManagerRole(role?: string): boolean {
   return (
     role === 'manager_1' ||
-    role === 'manager_2' ||
-    role === 'manager_3' ||
     role === 'master_admin' ||
     role === 'company_admin' ||
-    role === 'moderator'
+    isManagingDirectorRole(role) ||
+    role === 'manager_3'
   );
 }
 
@@ -193,6 +212,19 @@ export function isSystemDeveloperRole(user?: { role?: string; companyId?: string
       !user.companyId &&
       (user.role === 'system_developer' || user.role === 'super_admin')
   );
+}
+
+export function isDedicatedRoadBookingCounter(
+  counter?: Pick<Counter, 'isSystemFixed' | 'name' | 'code'> | null
+): boolean {
+  if (!counter) return false;
+  if (counter.isSystemFixed) return true;
+  const trimmedName = String(counter.name || '').trim();
+  if (trimmedName.startsWith('রোড বুকিং') || trimmedName.toLowerCase().includes('road booking')) {
+    return true;
+  }
+  const code = String(counter.code || '').trim().toUpperCase();
+  return code === 'ROADUP' || code === 'ROADDN';
 }
 
 export function sanitizeSlugInput(raw: string): string {
@@ -363,6 +395,26 @@ function getInitialDatabase(): DatabaseSchema {
     reconciliations: [],
     auditLogs: [],
     settings,
+    demoPortalConfig: getDefaultDemoPortalConfig(),
+    subscriptionInquiries: [],
+  };
+}
+
+export function getDefaultDemoPortalConfig(): DemoPortalConfig {
+  return {
+    enabled: true,
+    demoSlug: 'transport-org',
+    externalUrl: 'https://data-cord-bus-counter-1766.ai.studio/?company=transport-org',
+    buttonLabel: 'ডেমো কোম্পানি',
+    trialDurationMode: '3_days',
+    ownerName: 'Data&Code সাপোর্ট টিম',
+    ownerPhone: '01711-000000',
+    whatsappNumber: '01711-000000',
+    subscriptionOfferNote:
+      'লাইভ ডেমো চালিয়ে দেখে আপনার নিজস্ব পরিবহন কোম্পানির নামে অ্যাপ, ডোমেইন ও ট্রেনিং সহ চালু করতে যোগাযোগ করুন।',
+    customAdminGuideNote: '',
+    customEmployeeGuideNote: '',
+    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -424,6 +476,11 @@ class Database {
           if (!parsed.teamMessages) parsed.teamMessages = {};
           if (!parsed.counterGeoMeta) parsed.counterGeoMeta = {};
           if (!parsed.counterDepartureLogs) parsed.counterDepartureLogs = {};
+          parsed.demoPortalConfig = {
+            ...getDefaultDemoPortalConfig(),
+            ...(parsed.demoPortalConfig || {}),
+          };
+          if (!Array.isArray(parsed.subscriptionInquiries)) parsed.subscriptionInquiries = [];
 
           // Normalize legacy roles (super_admin -> system_developer, company_admin/master_admin -> manager_1, moderator -> manager_2)
           parsed.users.forEach((u: any) => {
@@ -574,8 +631,11 @@ class Database {
             }
           }
 
-          this.ensureFixedRoadCountersInData(parsed);
+          const removedFixedRoad = this.removeFixedRoadCountersInData(parsed);
           this.hydrateCounterGeoInData(parsed);
+          if (removedFixedRoad) {
+            this.persistSync(parsed);
+          }
 
           return parsed;
         }
@@ -721,6 +781,11 @@ class Database {
     if (!parsed.teamMessages) parsed.teamMessages = {};
     if (!parsed.counterGeoMeta) parsed.counterGeoMeta = {};
     if (!parsed.counterDepartureLogs) parsed.counterDepartureLogs = {};
+    parsed.demoPortalConfig = {
+      ...getDefaultDemoPortalConfig(),
+      ...(parsed.demoPortalConfig || {}),
+    };
+    if (!Array.isArray(parsed.subscriptionInquiries)) parsed.subscriptionInquiries = [];
 
     parsed.users = (parsed.users || []).map((u: any) => ({
       ...u,
@@ -755,7 +820,7 @@ class Database {
       };
     });
 
-    this.ensureFixedRoadCountersInData(parsed);
+    this.removeFixedRoadCountersInData(parsed);
     this.hydrateCounterGeoInData(parsed);
 
     return parsed as DatabaseSchema;
@@ -781,98 +846,50 @@ class Database {
     }
   }
 
-  private ensureFixedRoadCountersInData(targetData: Partial<DatabaseSchema>, companyIdFilter?: string): boolean {
-    if (!targetData) return false;
-    if (!Array.isArray(targetData.counters)) targetData.counters = [];
-    const companies = (targetData.companies || []).filter(
-      (c) => !companyIdFilter || c.id === companyIdFilter
+  private isSystemFixedRoadCounterEntry(c?: Partial<Counter> | null): boolean {
+    if (!c) return false;
+    if (c.isSystemFixed) return true;
+    const id = String(c.id || '');
+    if (id.startsWith('cnt-road-up-') || id.startsWith('cnt-road-down-')) return true;
+    const name = String(c.name || '').trim();
+    const code = String(c.code || '').trim().toUpperCase();
+    return (
+      c.counterType === 'road_booking' &&
+      (code === 'ROADUP' || code === 'ROADDN') &&
+      (name === 'রোড বুকিং আপ' || name === 'রোড বুকিং ডাউন')
     );
-    let changed = false;
-    const roadDefs: Array<{
-      direction: 'UP' | 'DOWN';
-      name: string;
-      preferredCode: string;
-      preferredColor: string;
-    }> = [
-      { direction: 'UP', name: 'রোড বুকিং আপ', preferredCode: 'ROADUP', preferredColor: '#0EA5E9' },
-      { direction: 'DOWN', name: 'রোড বুকিং ডাউন', preferredCode: 'ROADDN', preferredColor: '#10B981' },
-    ];
-    const fallbackPalette = ['#0EA5E9', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6', '#F97316', '#6366F1'];
-
-    for (const comp of companies) {
-      const companyCounters = targetData.counters.filter((c) => c.companyId === comp.id);
-      for (const def of roadDefs) {
-        const existing =
-          companyCounters.find((c) => c.isSystemFixed && c.tripDirection === def.direction) ||
-          companyCounters.find(
-            (c) =>
-              c.counterType === 'road_booking' &&
-              c.tripDirection === def.direction &&
-              (c.name.trim() === def.name || c.code.toUpperCase() === def.preferredCode)
-          );
-        if (existing) {
-          if (
-            !existing.isSystemFixed ||
-            existing.name !== def.name ||
-            existing.counterType !== 'road_booking' ||
-            existing.tripDirection !== def.direction ||
-            existing.status !== 'active'
-          ) {
-            existing.isSystemFixed = true;
-            existing.name = def.name;
-            existing.counterType = 'road_booking';
-            existing.tripDirection = def.direction;
-            existing.status = 'active';
-            changed = true;
-          }
-          continue;
-        }
-
-        const usedCodes = new Set(companyCounters.map((c) => c.code.toUpperCase()));
-        let code = def.preferredCode;
-        let idx = 2;
-        while (usedCodes.has(code)) {
-          code = `${def.preferredCode}${idx++}`;
-        }
-
-        const usedColors = new Set(
-          companyCounters.filter((c) => c.status === 'active').map((c) => c.seatColor.toUpperCase())
-        );
-        const chosenColor =
-          (!usedColors.has(def.preferredColor) && def.preferredColor) ||
-          fallbackPalette.find((col) => !usedColors.has(col.toUpperCase())) ||
-          def.preferredColor;
-
-        const created: Counter = {
-          id: `cnt-road-${def.direction.toLowerCase()}-${comp.id}`,
-          companyId: comp.id,
-          name: def.name,
-          code,
-          counterType: 'road_booking',
-          tripDirection: def.direction,
-          address: 'পথিমধ্যে রোড বুকিং কাউন্টার',
-          phone: '',
-          seatColor: chosenColor,
-          passengerFare: 0,
-          commissionPercent: 0,
-          status: 'active',
-          isSystemFixed: true,
-          createdAt: new Date().toISOString(),
-        };
-        targetData.counters.push(created);
-        companyCounters.push(created);
-        changed = true;
-      }
-    }
-    return changed;
   }
 
-  public ensureFixedRoadCounters(companyId?: string, shouldSave: boolean = true): boolean {
-    const changed = this.ensureFixedRoadCountersInData(this.data, companyId);
-    if (changed && shouldSave) {
-      this.save();
+  private removeFixedRoadCountersInData(targetData: Partial<DatabaseSchema>): boolean {
+    if (!targetData) return false;
+    if (!Array.isArray(targetData.counters)) targetData.counters = [];
+
+    const removedIds = new Set<string>();
+    const keptCounters: Counter[] = [];
+
+    for (const c of targetData.counters) {
+      if (this.isSystemFixedRoadCounterEntry(c)) {
+        if (c.id) removedIds.add(c.id);
+        if (c.companyId && c.id && targetData.counterGeoMeta?.[c.companyId]?.[c.id]) {
+          delete targetData.counterGeoMeta[c.companyId][c.id];
+        }
+      } else {
+        keptCounters.push(c);
+      }
     }
-    return changed;
+
+    if (removedIds.size === 0) return false;
+
+    targetData.counters = keptCounters;
+    if (Array.isArray(targetData.users)) {
+      for (const u of targetData.users) {
+        if (u.counterId && removedIds.has(u.counterId)) {
+          delete u.counterId;
+        }
+      }
+    }
+
+    return true;
   }
 
   // Companies
@@ -941,7 +958,7 @@ class Database {
       id: `usr-${Date.now()}`,
       loginId: cleanLoginId,
       email: cleanEmail,
-      name: `${data.name.trim()} ম্যানেজার-১`,
+      name: `${data.name.trim()} সিস্টেম এডমিনিস্ট্রেটর`,
       role: 'manager_1',
       companyId: newCompany.id,
       phone: data.phone.trim(),
@@ -953,7 +970,6 @@ class Database {
       createdAt: new Date().toISOString(),
     });
 
-    this.ensureFixedRoadCounters(newCompany.id, false);
     this.save();
     return newCompany;
   }
@@ -1889,9 +1905,6 @@ class Database {
     const index = this.data.counters.findIndex((c) => c.id === id);
     if (index === -1) throw new Error('কাউন্টার খুঁজে পাওয়া যায়নি!');
     const counter = this.data.counters[index];
-    if (counter.isSystemFixed) {
-      throw new Error('রোড বুকিং আপ ও রোড বুকিং ডাউন নির্ধারিত স্থায়ী কাউন্টার মুছে ফেলা যাবে না!');
-    }
     this.data.counters.splice(index, 1);
     if (counter.companyId && this.data.counterGeoMeta?.[counter.companyId]?.[counter.id]) {
       delete this.data.counterGeoMeta[counter.companyId][counter.id];
@@ -1945,6 +1958,13 @@ class Database {
       throw new Error('ব্যবহারকারী খুঁজে পাওয়া যায়নি!');
     }
 
+    const canonicalRole = normalizeUserRole(user.role, user.companyId, user.loginId);
+    if (isManagingDirectorRole(canonicalRole) || canonicalRole === 'manager_3') {
+      throw new Error(
+        'ব্যবস্থাপনা পরিচালক ও ম্যানেজার রোল থেকে আইডি, পাসওয়ার্ড বা পিন পরিবর্তন করার অনুমতি নেই। প্রয়োজনে সিস্টেম এডমিনিস্ট্রেটরের সাথে যোগাযোগ করুন।'
+      );
+    }
+
     const toAsciiDigits = (val: string) =>
       val.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
     const currentSecret = (params.currentSecret ?? params.currentPin ?? '').toString().trim();
@@ -1967,7 +1987,7 @@ class Database {
     const cleanNewPin = params.newPin !== undefined ? toAsciiDigits(params.newPin.trim()) : '';
 
     const canManageEmailAndPassword =
-      isSystemDeveloperRole(user) || isCompanyManagerRole(user.role);
+      isSystemDeveloperRole(user) || canonicalRole === 'manager_1';
 
     if (
       !cleanLoginId &&
@@ -2062,7 +2082,6 @@ class Database {
 
   public getCounters(companyId?: string) {
     if (companyId) {
-      this.ensureFixedRoadCounters(companyId, true);
       this.hydrateCounterGeoInData(this.data);
       return this.data.counters.filter((c) => c.companyId === companyId);
     }
@@ -2410,12 +2429,17 @@ class Database {
         bookingCounter.counterType === 'road_booking' &&
         (!params.companyId || !bookingCounter.companyId || bookingCounter.companyId === params.companyId)
     );
+    const isSystemRoadBooking = Boolean(
+      bookingCounter &&
+        isDedicatedRoadBookingCounter(bookingCounter) &&
+        (!params.companyId || !bookingCounter.companyId || bookingCounter.companyId === params.companyId)
+    );
     const actorRole = normalizeUserRole(params.updatedByRole, params.companyId);
     if (actorRole === 'fuel_manager' || actorRole === 'driver') {
       throw new Error('আপনার রোল থেকে বুকিং এডিট করার অনুমতি নেই!');
     }
     if (actorRole === 'booking_point') {
-      if (isRoadCounterBooking) {
+      if (isSystemRoadBooking) {
         throw new Error('কাউন্টার মাস্টার রোড বুকিং এডিট করতে পারবেন না!');
       }
       if (!params.updatedByCounterId || booking.counterId !== params.updatedByCounterId) {
@@ -3761,7 +3785,7 @@ class Database {
       }
     }
 
-    this.ensureFixedRoadCounters(undefined, false);
+    this.removeFixedRoadCountersInData(this.data);
     this.hydrateCounterGeoInData(this.data);
     this.purgeOrphanedCompanyRecords(false);
     if (restoredCount > 0) {
@@ -3848,7 +3872,7 @@ class Database {
       this.data.settings = { ...this.data.settings, ...vault.settings };
     }
 
-    this.ensureFixedRoadCounters(undefined, false);
+    this.removeFixedRoadCountersInData(this.data);
     this.hydrateCounterGeoInData(this.data);
     this.purgeOrphanedCompanyRecords(false);
     this.save();
@@ -4714,6 +4738,750 @@ class Database {
       deletedCount: removed.length,
       remainingCount: kept.length,
     };
+  }
+
+  // ==========================================
+  // DEMO PORTAL CONFIG, SEEDING & INBOX LEADS
+  // ==========================================
+  public getDemoPortalConfig(): DemoPortalConfig {
+    this.data.demoPortalConfig = {
+      ...getDefaultDemoPortalConfig(),
+      ...(this.data.demoPortalConfig || {}),
+    };
+    return { ...this.data.demoPortalConfig };
+  }
+
+  public updateDemoPortalConfig(patch: Partial<DemoPortalConfig>): DemoPortalConfig {
+    const current = this.getDemoPortalConfig();
+    const cleanSlug = patch.demoSlug !== undefined
+      ? sanitizeSlugInput(patch.demoSlug) || 'transport-org'
+      : current.demoSlug || 'transport-org';
+    const nextMode =
+      patch.trialDurationMode === '1_hour' ||
+      patch.trialDurationMode === '3_days' ||
+      patch.trialDurationMode === 'unlimited'
+        ? patch.trialDurationMode
+        : current.trialDurationMode;
+
+    const updated: DemoPortalConfig = {
+      ...current,
+      enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled,
+      demoSlug: cleanSlug,
+      externalUrl:
+        patch.externalUrl !== undefined
+          ? String(patch.externalUrl).trim() || current.externalUrl
+          : current.externalUrl,
+      buttonLabel:
+        patch.buttonLabel !== undefined
+          ? String(patch.buttonLabel).trim().slice(0, 40) || 'ডেমো কোম্পানি'
+          : current.buttonLabel,
+      trialDurationMode: nextMode,
+      ownerName:
+        patch.ownerName !== undefined
+          ? String(patch.ownerName).trim().slice(0, 80)
+          : current.ownerName,
+      ownerPhone:
+        patch.ownerPhone !== undefined
+          ? String(patch.ownerPhone).trim().slice(0, 30)
+          : current.ownerPhone,
+      whatsappNumber:
+        patch.whatsappNumber !== undefined
+          ? String(patch.whatsappNumber).trim().slice(0, 30)
+          : current.whatsappNumber,
+      subscriptionOfferNote:
+        patch.subscriptionOfferNote !== undefined
+          ? String(patch.subscriptionOfferNote).trim().slice(0, 400)
+          : current.subscriptionOfferNote,
+      customAdminGuideNote:
+        patch.customAdminGuideNote !== undefined
+          ? String(patch.customAdminGuideNote).trim().slice(0, 1500)
+          : current.customAdminGuideNote,
+      customEmployeeGuideNote:
+        patch.customEmployeeGuideNote !== undefined
+          ? String(patch.customEmployeeGuideNote).trim().slice(0, 1500)
+          : current.customEmployeeGuideNote,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.data.demoPortalConfig = updated;
+    this.save();
+    return { ...updated };
+  }
+
+  public isDemoCompany(company?: StoredCompany | null): boolean {
+    if (!company) return false;
+    const cfg = this.getDemoPortalConfig();
+    const targetSlug = (cfg.demoSlug || 'transport-org').toLowerCase();
+    return (
+      company.slug?.toLowerCase() === targetSlug ||
+      company.id === 'cmp-demo-transport-org' ||
+      company.slug?.toLowerCase() === 'transport-org'
+    );
+  }
+
+  public ensureDemoCompanySeeded(requestedSlug?: string): StoredCompany | undefined {
+    const cfg = this.getDemoPortalConfig();
+    const targetSlug = sanitizeSlugInput(requestedSlug || cfg.demoSlug || 'transport-org') || 'transport-org';
+    const existing = this.getCompanies().find(
+      (c) =>
+        c.slug?.toLowerCase() === targetSlug.toLowerCase() ||
+        c.id === 'cmp-demo-transport-org'
+    );
+
+    let changed = false;
+    let demoCompany = existing;
+
+    if (!demoCompany) {
+      const nowIso = new Date().toISOString();
+      const adminSalt = generateSalt();
+      const companyId = 'cmp-demo-transport-org';
+      const created: StoredCompany = {
+        id: companyId,
+        name: 'Transport Org (ডেমো কোম্পানি)',
+        slug: targetSlug,
+        companyCode: 'DEMO26',
+        address: 'মাদারীপুর — গুলিস্তান (ঢাকা) হাইওয়ে করিডোর',
+        phone: cfg.ownerPhone || '01711-000000',
+        subscriptionExpiry: '2099-12-31',
+        adminLoginId: 'demo-admin',
+        adminPinHash: hashPin('1234', adminSalt),
+        adminPinSalt: adminSalt,
+        adminCredentialClaimed: true,
+        loginConfig: {
+          authMode: 'both',
+          requireCompanyCodeOnGlobal: false,
+          customHeadline: 'সোশ্যাল মিডিয়া ডেমো ও ট্রায়াল পোর্টাল · এক ক্লিকে সব রোল টেস্ট করুন',
+          customNotice: 'ডেমো পোর্টালে বুকিং, রোড বুকিং, ফুয়েল ও ওয়েবিল সম্পূর্ণ সচল রয়েছে।',
+        },
+        status: 'active',
+        createdAt: nowIso,
+      };
+      this.data.companies.push(created);
+      demoCompany = created;
+      changed = true;
+    }
+
+    const companyId = demoCompany.id;
+    const nowIso = new Date().toISOString();
+    const todayDhaka = getDhakaDateKeyFromIso(nowIso) || nowIso.slice(0, 10);
+
+    // Ensure at least 1 UP and 1 DOWN master booking counter + road counters
+    let companyCounters = this.data.counters.filter((c) => c.companyId === companyId && c.status === 'active');
+    let upMaster = companyCounters.find((c) => c.counterType === 'master_booking' && c.tripDirection === 'UP');
+    let downMaster = companyCounters.find((c) => c.counterType === 'master_booking' && c.tripDirection === 'DOWN');
+
+    if (!upMaster) {
+      upMaster = {
+        id: `cnt-demo-up-${companyId.slice(-6)}`,
+        companyId,
+        name: 'নতুন বাসস্ট্যান্ড কাউন্টার (আপ)',
+        code: 'UP-01',
+        counterType: 'master_booking',
+        tripDirection: 'UP',
+        address: 'মাদারীপুর নতুন বাসস্ট্যান্ড',
+        phone: '01711-110001',
+        seatColor: '#2563eb',
+        passengerFare: 350,
+        commissionPercent: 10,
+        status: 'active',
+        createdAt: nowIso,
+      };
+      this.data.counters.push(upMaster);
+      changed = true;
+    }
+    if (!downMaster) {
+      downMaster = {
+        id: `cnt-demo-dn-${companyId.slice(-6)}`,
+        companyId,
+        name: 'গুলিস্তান কাউন্টার (ডাউন)',
+        code: 'DN-01',
+        counterType: 'master_booking',
+        tripDirection: 'DOWN',
+        address: 'গুলিস্তান ফুলবাড়িয়া বাস টার্মিনাল',
+        phone: '01711-110002',
+        seatColor: '#16a34a',
+        passengerFare: 350,
+        commissionPercent: 10,
+        status: 'active',
+        createdAt: nowIso,
+      };
+      this.data.counters.push(downMaster);
+      changed = true;
+    }
+
+    // Ensure UP & DOWN routes exist
+    const companyRoutes = this.data.routes.filter((r) => r.companyId === companyId && r.status === 'active');
+    let upRoute = companyRoutes.find((r) => r.direction === 'UP');
+    let downRoute = companyRoutes.find((r) => r.direction === 'DOWN');
+
+    if (!upRoute) {
+      upRoute = {
+        id: `rte-demo-up-${companyId.slice(-6)}`,
+        companyId,
+        routeNumber: 1,
+        name: 'মাদারীপুর — গুলিস্তান (আপ)',
+        origin: 'মাদারীপুর নতুন বাসস্ট্যান্ড',
+        destination: 'গুলিস্তান (ঢাকা)',
+        intermediateStops: ['মস্তফাপুর', 'টেকেরহাট', 'ভাঙ্গা', 'মাওয়া'],
+        direction: 'UP',
+        baseFare: 350,
+        distanceKm: 118,
+        status: 'active',
+        createdAt: nowIso,
+      };
+      this.data.routes.push(upRoute);
+      changed = true;
+    }
+    if (!downRoute) {
+      downRoute = {
+        id: `rte-demo-dn-${companyId.slice(-6)}`,
+        companyId,
+        routeNumber: 2,
+        name: 'গুলিস্তান — মাদারীপুর (ডাউন)',
+        origin: 'গুলিস্তান (ঢাকা)',
+        destination: 'মাদারীপুর নতুন বাসস্ট্যান্ড',
+        intermediateStops: ['মাওয়া', 'ভাঙ্গা', 'টেকেরহাট', 'মস্তফাপুর'],
+        direction: 'DOWN',
+        baseFare: 350,
+        distanceKm: 118,
+        status: 'active',
+        createdAt: nowIso,
+      };
+      this.data.routes.push(downRoute);
+      changed = true;
+    }
+
+    // Ensure demo vehicles, supervisors, drivers exist
+    let companyVehicles = this.data.vehicles.filter((v) => v.companyId === companyId && v.status === 'active');
+    if (companyVehicles.length === 0) {
+      const v1: Vehicle = {
+        id: `veh-demo-1-${companyId.slice(-6)}`,
+        companyId,
+        regNo: 'ঢাকা মেট্রো-ব ১১-০১৬৩',
+        seatCapacity: 45,
+        hasEngineCoverSeats: true,
+        ownerName: 'কামাল হোসেন (পরিচালক)',
+        ownerPhone: '01711-220001',
+        driverName: 'মোঃ রফিক মিয়া',
+        model: 'Hino 1J AC/Non-AC',
+        status: 'active',
+        createdAt: nowIso,
+      };
+      const v2: Vehicle = {
+        id: `veh-demo-2-${companyId.slice(-6)}`,
+        companyId,
+        regNo: 'ঢাকা মেট্রো-ব ১১-১৮৭৭',
+        seatCapacity: 45,
+        hasEngineCoverSeats: true,
+        ownerName: 'বিপ্লব ভূঁইয়া (পরিচালক)',
+        ownerPhone: '01711-220002',
+        driverName: 'মোঃ সোহেল রানা',
+        model: 'Ashok Leyland 51',
+        status: 'active',
+        createdAt: nowIso,
+      };
+      this.data.vehicles.push(v1, v2);
+      companyVehicles = [v1, v2];
+      changed = true;
+    }
+
+    if (!this.data.supervisors.some((s) => s.companyId === companyId)) {
+      this.data.supervisors.push(
+        {
+          id: `sup-demo-1-${companyId.slice(-6)}`,
+          companyId,
+          name: 'মোঃ শরিফুল ইসলাম',
+          phone: '01711-330001',
+          status: 'active',
+          totalTrips: 12,
+          createdAt: nowIso,
+        },
+        {
+          id: `sup-demo-2-${companyId.slice(-6)}`,
+          companyId,
+          name: 'মোঃ আরিফ হোসেন',
+          phone: '01711-330002',
+          status: 'active',
+          totalTrips: 8,
+          createdAt: nowIso,
+        }
+      );
+      changed = true;
+    }
+
+    if (!this.data.drivers.some((d) => d.companyId === companyId)) {
+      this.data.drivers.push(
+        {
+          id: `drv-demo-1-${companyId.slice(-6)}`,
+          companyId,
+          name: 'মোঃ রফিক মিয়া',
+          phone: '01711-440001',
+          status: 'active',
+          totalTrips: 14,
+          createdAt: nowIso,
+        },
+        {
+          id: `drv-demo-2-${companyId.slice(-6)}`,
+          companyId,
+          name: 'মোঃ সোহেল রানা',
+          phone: '01711-440002',
+          status: 'active',
+          totalTrips: 10,
+          createdAt: nowIso,
+        }
+      );
+      changed = true;
+    }
+
+    // Ensure today's UP and DOWN trips exist so Booking / Waybill / Dashboard immediately work
+    const todaySchedules = this.data.schedules.filter(
+      (s) => s.companyId === companyId && s.date === todayDhaka
+    );
+    if (todaySchedules.length === 0 && companyVehicles.length > 0) {
+      const vUp = companyVehicles[0];
+      const vDn = companyVehicles[1] || companyVehicles[0];
+      const prefix = getCompanyPrefix(demoCompany.name, companyId);
+      const compactDate = todayDhaka.replace(/-/g, '');
+      const upTripId = `sch-demo-up-${compactDate}`;
+      const dnTripId = `sch-demo-dn-${compactDate}`;
+      this.data.schedules.push(
+        {
+          id: upTripId,
+          companyId,
+          tripNo: `${prefix}-UP-${compactDate}-01`,
+          date: todayDhaka,
+          departureTime: '07:30 AM',
+          vehicleId: vUp.id,
+          vehicleRegNo: vUp.regNo,
+          vehicleOwnerName: vUp.ownerName,
+          seatCapacity: vUp.seatCapacity,
+          hasEngineCoverSeats: vUp.hasEngineCoverSeats ?? true,
+          routeId: upRoute.id,
+          routeNumber: upRoute.routeNumber || 1,
+          routeName: upRoute.name,
+          supervisor: 'মোঃ শরিফুল ইসলাম',
+          supervisorPhone: '01711-330001',
+          driver: vUp.driverName || 'মোঃ রফিক মিয়া',
+          direction: 'UP',
+          fare: upRoute.baseFare || 350,
+          isNightHold: false,
+          status: 'scheduled',
+          reconciled: false,
+          totalBookedSeats: 4,
+          totalSeatCollection: 1260,
+          totalCargoCollection: 100,
+          totalCollection: 1360,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: dnTripId,
+          companyId,
+          tripNo: `${prefix}-DN-${compactDate}-01`,
+          date: todayDhaka,
+          departureTime: '02:00 PM',
+          vehicleId: vDn.id,
+          vehicleRegNo: vDn.regNo,
+          vehicleOwnerName: vDn.ownerName,
+          seatCapacity: vDn.seatCapacity,
+          hasEngineCoverSeats: vDn.hasEngineCoverSeats ?? true,
+          routeId: downRoute.id,
+          routeNumber: downRoute.routeNumber || 2,
+          routeName: downRoute.name,
+          supervisor: 'মোঃ আরিফ হোসেন',
+          supervisorPhone: '01711-330002',
+          driver: vDn.driverName || 'মোঃ সোহেল রানা',
+          direction: 'DOWN',
+          fare: downRoute.baseFare || 350,
+          isNightHold: false,
+          status: 'scheduled',
+          reconciled: false,
+          totalBookedSeats: 2,
+          totalSeatCollection: 630,
+          totalCargoCollection: 0,
+          totalCollection: 630,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        }
+      );
+
+      this.data.bookings.push(
+        {
+          id: `bkg-demo-1-${compactDate}`,
+          companyId,
+          ticketNo: `${prefix}-UP-${compactDate}-D101`,
+          scheduleId: upTripId,
+          tripNo: `${prefix}-UP-${compactDate}-01`,
+          tripDate: todayDhaka,
+          tripTime: '07:30 AM',
+          vehicleRegNo: vUp.regNo,
+          routeName: upRoute.name,
+          direction: 'UP',
+          counterId: upMaster.id,
+          counterName: upMaster.name,
+          counterCode: upMaster.code,
+          counterColor: upMaster.seatColor,
+          bookedByUserId: 'demo-seed',
+          bookedByUserName: upMaster.name,
+          passengerName: 'আরিফুল ইসলাম (ডেমো যাত্রী)',
+          passengerPhone: '01712-000001',
+          boardingPoint: upMaster.name,
+          destination: 'গুলিস্তান (ঢাকা)',
+          seatNumbers: ['A1', 'A2', 'B1', 'B2'],
+          totalSeats: 4,
+          farePerSeat: 350,
+          grossSeatFare: 1400,
+          commissionPercent: 10,
+          commissionAmount: 140,
+          seatFare: 1260,
+          cargoFare: 100,
+          grossTotalFare: 1500,
+          totalFare: 1360,
+          status: 'booked',
+          bookedAt: nowIso,
+          printedCount: 1,
+        },
+        {
+          id: `bkg-demo-2-${compactDate}`,
+          companyId,
+          ticketNo: `${prefix}-DN-${compactDate}-D201`,
+          scheduleId: dnTripId,
+          tripNo: `${prefix}-DN-${compactDate}-01`,
+          tripDate: todayDhaka,
+          tripTime: '02:00 PM',
+          vehicleRegNo: vDn.regNo,
+          routeName: downRoute.name,
+          direction: 'DOWN',
+          counterId: downMaster.id,
+          counterName: downMaster.name,
+          counterCode: downMaster.code,
+          counterColor: downMaster.seatColor,
+          bookedByUserId: 'demo-seed',
+          bookedByUserName: downMaster.name,
+          passengerName: 'মাহমুদ হাসান (ডেমো যাত্রী)',
+          passengerPhone: '01712-000002',
+          boardingPoint: downMaster.name,
+          destination: 'মাদারীপুর',
+          seatNumbers: ['A3', 'A4'],
+          totalSeats: 2,
+          farePerSeat: 350,
+          grossSeatFare: 700,
+          commissionPercent: 10,
+          commissionAmount: 70,
+          seatFare: 630,
+          cargoFare: 0,
+          grossTotalFare: 700,
+          totalFare: 630,
+          status: 'booked',
+          bookedAt: nowIso,
+          printedCount: 0,
+        }
+      );
+      changed = true;
+    }
+
+    // Ensure all 6 demo role slots exist for this company
+    const ensureSlotUser = (
+      predicate: (u: StoredUser) => boolean,
+      fallbackLoginPrefix: string,
+      createSpec: {
+        name: string;
+        role: UserRole;
+        phone: string;
+        counterId?: string;
+        counterName?: string;
+        counterCode?: string;
+        counterColor?: string;
+        counterType?: 'master_booking' | 'road_booking';
+      }
+    ) => {
+      const companyUsers = this.data.users.filter((u) => u.companyId === companyId && u.status === 'active');
+      if (companyUsers.some(predicate)) return;
+      let candidateId = fallbackLoginPrefix;
+      let suffix = 1;
+      while (this.data.users.some((u) => u.loginId.toLowerCase() === candidateId.toLowerCase())) {
+        suffix += 1;
+        candidateId = `${fallbackLoginPrefix}-${suffix}`;
+      }
+      const salt = generateSalt();
+      const newUser: StoredUser = {
+        id: `usr-demo-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        loginId: candidateId,
+        name: createSpec.name,
+        role: createSpec.role,
+        companyId,
+        companyName: demoCompany!.name,
+        counterId: createSpec.counterId,
+        counterName: createSpec.counterName,
+        counterCode: createSpec.counterCode,
+        counterColor: createSpec.counterColor,
+        counterType: createSpec.counterType,
+        phone: createSpec.phone,
+        status: 'active',
+        pinHash: hashPin('1234', salt),
+        pinSalt: salt,
+        createdAt: nowIso,
+      };
+      this.data.users.push(newUser);
+      changed = true;
+    };
+
+    ensureSlotUser(
+      (u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'manager_1',
+      'demo-admin',
+      {
+        name: 'ডেমো এডমিনিস্ট্রেটর',
+        role: 'manager_1',
+        phone: cfg.ownerPhone || '01711-000000',
+      }
+    );
+
+    ensureSlotUser(
+      (u) => {
+        if (normalizeUserRole(u.role, u.companyId, u.loginId) !== 'booking_point') return false;
+        const cnt = this.data.counters.find((c) => c.id === u.counterId);
+        return cnt?.tripDirection === 'UP';
+      },
+      'demo-up-counter',
+      {
+        name: upMaster.name,
+        role: 'booking_point',
+        phone: upMaster.phone,
+        counterId: upMaster.id,
+        counterName: upMaster.name,
+        counterCode: upMaster.code,
+        counterColor: upMaster.seatColor,
+        counterType: upMaster.counterType,
+      }
+    );
+
+    ensureSlotUser(
+      (u) => {
+        if (normalizeUserRole(u.role, u.companyId, u.loginId) !== 'booking_point') return false;
+        const cnt = this.data.counters.find((c) => c.id === u.counterId);
+        return cnt?.tripDirection === 'DOWN';
+      },
+      'demo-down-counter',
+      {
+        name: downMaster.name,
+        role: 'booking_point',
+        phone: downMaster.phone,
+        counterId: downMaster.id,
+        counterName: downMaster.name,
+        counterCode: downMaster.code,
+        counterColor: downMaster.seatColor,
+        counterType: downMaster.counterType,
+      }
+    );
+
+    ensureSlotUser(
+      (u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'supervisor',
+      'demo-op-1',
+      {
+        name: 'অপারেটিং আইডি-১ (সুপারভাইজার)',
+        role: 'supervisor',
+        phone: '01711-330001',
+      }
+    );
+
+    ensureSlotUser(
+      (u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'coordinator',
+      'demo-op-2',
+      {
+        name: 'অপারেটিং আইডি-২ (সমন্বয়ক)',
+        role: 'coordinator',
+        phone: '01711-330002',
+      }
+    );
+
+    ensureSlotUser(
+      (u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'fuel_manager',
+      'demo-fuel',
+      {
+        name: 'ডেমো ফুয়েল ম্যানেজার',
+        role: 'fuel_manager',
+        phone: '01711-550001',
+      }
+    );
+
+    if (changed) {
+      this.save();
+    }
+
+    return demoCompany;
+  }
+
+  public resolveDemoUserForSlot(companyId: string, slot: DemoLoginSlot): StoredUser | undefined {
+    const companyUsers = this.data.users.filter((u) => u.companyId === companyId && u.status === 'active');
+    if (slot === 'admin') {
+      return (
+        companyUsers.find((u) => u.loginId.startsWith('demo-admin')) ||
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'manager_1')
+      );
+    }
+    if (slot === 'up_counter') {
+      return (
+        companyUsers.find((u) => {
+          if (normalizeUserRole(u.role, u.companyId, u.loginId) !== 'booking_point') return false;
+          const cnt = this.data.counters.find((c) => c.id === u.counterId);
+          return cnt?.tripDirection === 'UP';
+        }) ||
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'booking_point')
+      );
+    }
+    if (slot === 'down_counter') {
+      return (
+        companyUsers.find((u) => {
+          if (normalizeUserRole(u.role, u.companyId, u.loginId) !== 'booking_point') return false;
+          const cnt = this.data.counters.find((c) => c.id === u.counterId);
+          return cnt?.tripDirection === 'DOWN';
+        }) ||
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'booking_point')
+      );
+    }
+    if (slot === 'operating_1') {
+      return (
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'supervisor') ||
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'md_1')
+      );
+    }
+    if (slot === 'operating_2') {
+      return (
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'coordinator') ||
+        companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'checker')
+      );
+    }
+    if (slot === 'fuel_manager') {
+      return companyUsers.find((u) => normalizeUserRole(u.role, u.companyId, u.loginId) === 'fuel_manager');
+    }
+    return undefined;
+  }
+
+  public getDemoLoginButtons(companyId: string): DemoButtonInfo[] {
+    const slots: Array<{
+      slot: DemoLoginSlot;
+      group: 'admin' | 'employee';
+      label: string;
+      subtitle: string;
+      roleLabel: string;
+    }> = [
+      {
+        slot: 'admin',
+        group: 'admin',
+        label: 'সিস্টেম এডমিনিস্ট্রেটর',
+        subtitle: 'পূর্ণ নিয়ন্ত্রণ, ড্যাশবোর্ড, ওয়েবিল ও সেটিংস',
+        roleLabel: 'এডমিন',
+      },
+      {
+        slot: 'up_counter',
+        group: 'employee',
+        label: 'আপ বুকিং কাউন্টার',
+        subtitle: 'আপ রুটের আসন বুকিং ও টিকিট প্রিন্ট',
+        roleLabel: 'কাউন্টার (UP)',
+      },
+      {
+        slot: 'down_counter',
+        group: 'employee',
+        label: 'ডাউন বুকিং কাউন্টার',
+        subtitle: 'ডাউন রুটের আসন বুকিং ও টিকিট প্রিন্ট',
+        roleLabel: 'কাউন্টার (DOWN)',
+      },
+      {
+        slot: 'operating_1',
+        group: 'employee',
+        label: 'অপারেটিং আইডি-১',
+        subtitle: 'সুপারভাইজার ও রোড বুকিং পরিচালনা',
+        roleLabel: 'সুপারভাইজার',
+      },
+      {
+        slot: 'operating_2',
+        group: 'employee',
+        label: 'অপারেটিং আইডি-২',
+        subtitle: 'সমন্বয়ক, দৈনিক শিডিউল ও ট্রিপ লগ',
+        roleLabel: 'সমন্বয়ক',
+      },
+      {
+        slot: 'fuel_manager',
+        group: 'employee',
+        label: 'ফুয়েল ম্যানেজার',
+        subtitle: 'ডিজেল লিটার, দর ও ফুয়েল হিসাব',
+        roleLabel: 'ফুয়েল ম্যানেজার',
+      },
+    ];
+
+    return slots.map((item) => {
+      const matched = this.resolveDemoUserForSlot(companyId, item.slot);
+      return {
+        ...item,
+        loginId: matched?.loginId || '',
+        available: Boolean(matched),
+      };
+    });
+  }
+
+  public getSubscriptionInquiries(): SubscriptionInquiry[] {
+    if (!Array.isArray(this.data.subscriptionInquiries)) {
+      this.data.subscriptionInquiries = [];
+    }
+    return [...this.data.subscriptionInquiries].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+
+  public createSubscriptionInquiry(payload: {
+    visitorName: string;
+    companyName: string;
+    phone: string;
+    whatsapp?: string;
+    preferredPlan?: string;
+    message?: string;
+    sourceSlug?: string;
+  }): SubscriptionInquiry {
+    if (!Array.isArray(this.data.subscriptionInquiries)) {
+      this.data.subscriptionInquiries = [];
+    }
+    const nowIso = new Date().toISOString();
+    const inquiry: SubscriptionInquiry = {
+      id: `inq-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      visitorName: payload.visitorName.trim().slice(0, 80),
+      companyName: (payload.companyName || '').trim().slice(0, 120),
+      phone: payload.phone.trim().slice(0, 30),
+      whatsapp: (payload.whatsapp || '').trim().slice(0, 30) || undefined,
+      preferredPlan: (payload.preferredPlan || 'মাসিক / বার্ষিক সাবস্ক্রিপশন').trim().slice(0, 80),
+      message: (payload.message || '').trim().slice(0, 1000),
+      sourceSlug: (payload.sourceSlug || '').trim().slice(0, 80) || undefined,
+      status: 'new',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.data.subscriptionInquiries.unshift(inquiry);
+    if (this.data.subscriptionInquiries.length > 500) {
+      this.data.subscriptionInquiries = this.data.subscriptionInquiries.slice(0, 500);
+    }
+    this.save();
+    return inquiry;
+  }
+
+  public updateSubscriptionInquiryStatus(
+    id: string,
+    status: SubscriptionInquiryStatus
+  ): SubscriptionInquiry | null {
+    if (!Array.isArray(this.data.subscriptionInquiries)) return null;
+    const item = this.data.subscriptionInquiries.find((x) => x.id === id);
+    if (!item) return null;
+    item.status = status;
+    item.updatedAt = new Date().toISOString();
+    this.save();
+    return { ...item };
+  }
+
+  public deleteSubscriptionInquiry(id: string): boolean {
+    if (!Array.isArray(this.data.subscriptionInquiries)) return false;
+    const idx = this.data.subscriptionInquiries.findIndex((x) => x.id === id);
+    if (idx === -1) return false;
+    this.data.subscriptionInquiries.splice(idx, 1);
+    this.save();
+    return true;
   }
 }
 

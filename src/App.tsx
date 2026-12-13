@@ -50,10 +50,10 @@ const TAB_TITLES: Record<NavTab, string> = {
   waybill_report: '৩-অংশ ওয়েবিল রিপোর্ট (সরাসরি খরচ ও অফিস হিসাব)',
   fuel_management: 'জ্বালানি ব্যবস্থাপনা ও ডিজেল লগ',
   counters: 'কাউন্টার ব্যবস্থাপনা',
-  vehicles: 'শেয়ার হোল্ডার ও গাড়ি ব্যবস্থাপনা',
+  vehicles: 'পরিচালক ও গাড়ি ব্যবস্থাপনা',
   routes: 'রুট ব্যবস্থাপনা',
-  users: 'ইউজার ম্যানেজমেন্ট (ম্যানেজার-০১)',
-  admin_notes: 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট (ম্যানেজার-০১)',
+  users: 'ইউজার ও স্টাফ ম্যানেজমেন্ট',
+  admin_notes: 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট',
   app_guide: 'অ্যাপ ব্যবহারবিধি ও গাইডলাইন',
   database: 'ডাটাবেইজ — ট্রিপ ও রুট সমন্বয় রেকর্ড',
   settings: 'সিস্টেম সেটিংস',
@@ -69,15 +69,18 @@ function MainLayout() {
     isFuelManager,
     isChecker,
     isAdvisor,
+    isBookingPoint,
     isSupervisor,
     isDriver,
     isManager1Only,
     isSystemDeveloper,
-    isMasterAdmin,
     isModerator,
     canAccessRoadBooking,
     canManageTrips,
     canManageFuel,
+    canAccessSettings,
+    canManageStaffDirectory,
+    canManageUsers,
   } = useAuth();
   const {
     unreadCount,
@@ -110,6 +113,11 @@ function MainLayout() {
   const [pendingBookingTripId, setPendingBookingTripId] = useState<string>('');
   const [waybillTarget, setWaybillTarget] = useState<{ date?: string; vehicleRegNo?: string }>({});
   const [usersSubTab, setUsersSubTab] = useState<UsersSubTab>('users');
+  React.useEffect(() => {
+    if (!canManageUsers && canManageStaffDirectory && (usersSubTab === 'create_user' || usersSubTab === 'users')) {
+      setUsersSubTab('supervisors');
+    }
+  }, [canManageUsers, canManageStaffDirectory, usersSubTab]);
   const [vehiclesSubTab, setVehiclesSubTab] = useState<VehiclesSubTab>('fleet');
   const [dailySchedulesSubTab, setDailySchedulesSubTabState] = useState<DailySchedulesSubTab>(() => {
     try {
@@ -152,6 +160,27 @@ function MainLayout() {
       setCompanyPortalBrand(user.company);
     } else if (user && isSystemDeveloper) {
       setCompanyPortalBrand(null);
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('company') || url.pathname.startsWith('/c/')) {
+          url.searchParams.delete('company');
+          if (url.pathname.startsWith('/c/')) {
+            url.pathname = '/';
+          }
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch {}
+    } else if (!user) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const hasUrlCompany =
+          Boolean(params.get('company')?.trim()) || /^\/c\/[^/]+/i.test(window.location.pathname);
+        if (!hasUrlCompany) {
+          setCompanyPortalBrand(null);
+        }
+      } catch {
+        setCompanyPortalBrand(null);
+      }
     }
   }, [loading, user, isSystemDeveloper]);
 
@@ -223,12 +252,13 @@ function MainLayout() {
       return tab === 'dashboard' || tab === 'seat_booking' || tab === 'ticket_print' || tab === 'daily_schedules' || tab === 'database';
     }
     if (tab === 'company_admin') return isSystemDeveloper;
-    if (tab === 'settings') return isMasterAdmin;
-    if (tab === 'users') return isManager1Only;
+    if (tab === 'settings') return canAccessSettings;
+    if (tab === 'users') return canManageStaffDirectory;
     if (tab === 'admin_notes') return isManager1Only || isSystemDeveloper;
     if (tab === 'schedule_maker' || tab === 'trip_chart') return canManageTrips;
     if (tab === 'fuel_management') return canManageFuel;
     if (tab === 'routes' || tab === 'reconciliation' || tab === 'trip_expenses' || tab === 'waybill_report' || tab === 'counters' || tab === 'vehicles') return isModerator;
+    if (tab === 'database') return !isBookingPoint && !isSupervisor;
     return true;
   };
 
@@ -378,7 +408,7 @@ function MainLayout() {
         : 'ইউজার ডাটা ও তালিকা'
       : effectiveTab === 'vehicles'
       ? vehiclesSubTab === 'owners'
-        ? 'শেয়ার হোল্ডার তালিকা ও রিপোর্ট'
+        ? 'পরিচালক তালিকা ও রিপোর্ট'
         : 'গাড়ি নাম্বার ও ফ্লিট তালিকা'
       : effectiveTab === 'daily_schedules'
       ? dailySchedulesSubTab === 'up'
@@ -389,11 +419,11 @@ function MainLayout() {
       : effectiveTab === 'admin_notes'
       ? isSystemDeveloper
         ? 'ডেভেলপার নোটপ্যাড ও টু-ডু লিস্ট'
-        : 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট (ম্যানেজার-০১)'
+        : 'এডমিন নোটপ্যাড ও টু-ডু লিস্ট (সিস্টেম এডমিন)'
       : TAB_TITLES[effectiveTab] || 'Transport Organization Management System';
 
   return (
-    <div className="h-[100dvh] w-full max-w-full bg-[#f8fafc] dark:bg-[#060d1b] text-slate-900 dark:text-slate-100 flex overflow-hidden">
+    <div className="h-[100dvh] w-full max-w-full bg-[#f3f6fb] dark:bg-[#060b14] text-slate-900 dark:text-slate-100 flex overflow-hidden">
       {/* Sidebar Navigation (exact w-64 width) */}
       <Sidebar
         currentTab={effectiveTab}
@@ -483,7 +513,7 @@ function MainLayout() {
           )}
         </div>
 
-        <main className="vms-excel-shell flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-pan-y p-1.5 sm:p-2.5 lg:p-3 max-w-7xl mx-auto w-full min-w-0">
+        <main className="vms-excel-shell flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain touch-auto p-1.5 sm:p-2.5 lg:p-3 max-w-7xl mx-auto w-full min-w-0">
           {renderCurrentPage()}
         </main>
 

@@ -629,16 +629,15 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
 
   // Counters offered in Start/End/Checklist pickers (prioritize same direction first, plus destination terminals)
   const scopedPickableCounters = useMemo(() => {
-    const nonFixed = allActiveSorted.filter((c) => !c.isSystemFixed);
-    const sameDir = nonFixed.filter((c) => c.tripDirection === direction);
-    const otherDir = nonFixed.filter((c) => c.tripDirection !== direction);
+    const sameDir = allActiveSorted.filter((c) => c.tripDirection === direction);
+    const otherDir = allActiveSorted.filter((c) => c.tripDirection !== direction);
     return [...sameDir, ...otherDir];
   }, [allActiveSorted, direction]);
 
   const baseAutoPlan = useMemo(() => {
     if (!selectedRoute) {
       const dirCounters = allActiveSorted.filter(
-        (c) => c.tripDirection === direction && !c.isSystemFixed
+        (c) => c.tripDirection === direction
       );
       const firstMaster =
         dirCounters.find((c) => c.counterType === 'master_booking') ||
@@ -675,7 +674,7 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
         : new Set(baseAutoPlan.orderedCounters.map((c) => c.id));
 
     const checkedCounters = allActiveSorted.filter(
-      (c) => !c.isSystemFixed && activeIdsSet.has(c.id)
+      (c) => activeIdsSet.has(c.id)
     );
 
     const customOrigin = overrideOriginId

@@ -11,15 +11,26 @@ import {
   WifiOff,
   Sparkles,
 } from 'lucide-react';
-import { useBrandLogoUrl } from '../utils/brandAssets.ts';
+import {
+  useBrandLogoUrl,
+  useActivePortalBrand,
+  getCompanyIconUrl,
+} from '../utils/brandAssets.ts';
+import { useAuth } from '../context/AuthContext.tsx';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-export const PWAInstallBanner: React.FC = () => {
+interface PWAInstallBannerProps {
+  hideTopBanner?: boolean;
+}
+
+export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({ hideTopBanner = false }) => {
   const brandLogoUrl = useBrandLogoUrl();
+  const activeBrand = useActivePortalBrand();
+  const { user, isSystemDeveloper } = useAuth();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() => {
     if (typeof window !== 'undefined' && (window as any).__deferredPwaPrompt) {
       return (window as any).__deferredPwaPrompt as BeforeInstallPromptEvent;
@@ -34,6 +45,21 @@ export const PWAInstallBanner: React.FC = () => {
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+
+  const activeCompanyName =
+    activeBrand?.name ||
+    (!isSystemDeveloper && user?.company?.name ? user.company.name : '');
+
+  const installTargetName = activeCompanyName || 'Transport Organization Management System';
+
+  const bannerLogoUrl = (() => {
+    const cid = activeBrand?.id || (!isSystemDeveloper ? user?.company?.id : undefined);
+    const cLogo = activeBrand?.logoUrl || (!isSystemDeveloper ? user?.company?.logoUrl : undefined);
+    if (cid && cLogo && cLogo.startsWith('data:image/')) {
+      return getCompanyIconUrl(cid, 'logo.png', cLogo);
+    }
+    return brandLogoUrl;
+  })();
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -56,6 +82,18 @@ export const PWAInstallBanner: React.FC = () => {
     if (isStandalone) {
       setIsInstalled(true);
     }
+
+    // Open guided install modal cleanly when navigated with ?install=1
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('install') === '1') {
+        url.searchParams.delete('install');
+        window.history.replaceState({}, '', url.toString());
+        if (!isStandalone) {
+          setShowModal(true);
+        }
+      }
+    } catch {}
 
     // Detect device type to select default guide tab
     const ua = window.navigator.userAgent.toLowerCase();
@@ -87,10 +125,30 @@ export const PWAInstallBanner: React.FC = () => {
       setShowModal(false);
     };
 
+    const handleExternalOpenInstall = async () => {
+      const promptEvent = (window as any).__deferredPwaPrompt as BeforeInstallPromptEvent | undefined;
+      if (promptEvent) {
+        try {
+          await promptEvent.prompt();
+          const choice = await promptEvent.userChoice;
+          if (choice.outcome === 'accepted') {
+            setIsInstalled(true);
+          }
+          setDeferredPrompt(null);
+          (window as any).__deferredPwaPrompt = null;
+          return;
+        } catch (err) {
+          console.warn('Install prompt error:', err);
+        }
+      }
+      setShowModal(true);
+    };
+
     syncGlobalPrompt();
     window.addEventListener('beforeinstallprompt', handler);
     window.addEventListener('vms-pwa-prompt-ready', syncGlobalPrompt);
     window.addEventListener('appinstalled', handleInstalled);
+    window.addEventListener('vms-open-pwa-install', handleExternalOpenInstall);
 
     return () => {
       window.removeEventListener('online', handleOnline);
@@ -98,6 +156,7 @@ export const PWAInstallBanner: React.FC = () => {
       window.removeEventListener('beforeinstallprompt', handler);
       window.removeEventListener('vms-pwa-prompt-ready', syncGlobalPrompt);
       window.removeEventListener('appinstalled', handleInstalled);
+      window.removeEventListener('vms-open-pwa-install', handleExternalOpenInstall);
     };
   }, []);
 
@@ -126,26 +185,28 @@ export const PWAInstallBanner: React.FC = () => {
     <>
       {/* Offline Mode Bar */}
       {!isOnline && (
-        <div className="bg-[#1e3a8a] text-white border-b border-white/15 px-3 py-1.5 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 w-full">
-          <WifiOff className="w-3.5 h-3.5 text-[#93c5fd] shrink-0" />
+        <div className="bg-[#0c1526] text-white border-b border-[#1c2d4a] px-3 py-1.5 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 w-full">
+          <WifiOff className="w-3.5 h-3.5 text-[#00e5ff] shrink-0" />
           <span>অফলাইন মোড — ইন্টারনেট সংযোগ বিচ্ছিন্ন রয়েছে, ক্যাশ করা তথ্য প্রদর্শিত হচ্ছে</span>
         </div>
       )}
 
       {/* Top Install Notification Banner */}
-      {!isInstalled && !dismissed && (
-        <div className="bg-[#1e40af] text-white px-3 sm:px-4 py-1.5 shadow-sm flex items-center justify-between gap-2 text-xs border-b border-white/15 w-full max-w-full overflow-hidden">
+      {!hideTopBanner && !isInstalled && !dismissed && (
+        <div className="vms-bevel-shell-bar text-slate-900 dark:text-white px-3 sm:px-4 py-1.5 shadow-sm flex items-center justify-between gap-2 text-xs border-b w-full max-w-full overflow-hidden">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <img
-              src={brandLogoUrl}
-              alt="Transport Organization Management System"
-              className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg object-cover border border-white/25 shrink-0"
+              src={bannerLogoUrl}
+              alt={installTargetName}
+              className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg object-cover border border-[#cbd7e6] dark:border-[#243b61] shrink-0"
             />
             <div className="min-w-0 truncate">
-              <span className="font-bold text-white tracking-wide text-[11px] sm:text-xs">
-                অ্যাপ ইনস্টল (PWA)
+              <span className="font-bold text-slate-900 dark:text-white tracking-wide text-[11px] sm:text-xs">
+                {activeCompanyName
+                  ? `অ্যাপ ইনস্টল (${activeCompanyName})`
+                  : 'অ্যাপ ইনস্টল (Transport Org)'}
               </span>
-              <span className="text-[#bfdbfe] hidden md:inline ml-1.5 text-xs">
+              <span className="text-slate-600 dark:text-[#94a3b8] hidden md:inline ml-1.5 text-xs">
                 — মোবাইল বা কম্পিউটারে সরাসরি ইনস্টল করে দ্রুত ব্যবহার করুন।
               </span>
             </div>
@@ -157,37 +218,37 @@ export const PWAInstallBanner: React.FC = () => {
                 href={directUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-2.5 py-1 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] font-extrabold rounded-lg shadow-xs flex items-center gap-1 transition-all text-[11px] whitespace-nowrap"
+                className="px-2.5 py-1 vms-bevel-btn vms-glow-cyan text-slate-900 dark:text-white font-extrabold rounded-lg flex items-center gap-1 transition-all text-[11px] whitespace-nowrap"
                 title="অ্যাপটি নতুন ট্যাবে খুলুন"
               >
-                <ExternalLink className="w-3 h-3 shrink-0" />
+                <ExternalLink className="w-3 h-3 text-[#0284c7] dark:text-[#00e5ff] shrink-0" />
                 <span>নতুন ট্যাবে</span>
               </a>
             ) : (
               <button
                 type="button"
                 onClick={handleInstallButtonClick}
-                className="px-2.5 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/25 font-extrabold rounded-lg shadow-xs flex items-center gap-1 transition-all text-[11px] cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 vms-bevel-btn vms-glow-emerald text-slate-900 dark:text-white font-extrabold rounded-lg flex items-center gap-1 transition-all text-[11px] cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3 h-3 shrink-0" />
-                <span>{deferredPrompt ? 'ইনস্টল করুন' : 'ইনস্টল'}</span>
+                <Download className="w-3 h-3 text-[#059669] dark:text-[#10e888] shrink-0" />
+                <span>ইনস্টল</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setShowModal(true)}
-              className="px-2 py-1 bg-white/15 hover:bg-white/25 text-white rounded-lg transition-colors text-[11px] font-semibold flex items-center gap-1 cursor-pointer border border-white/20"
+              className="px-2 py-1 vms-bevel-btn vms-glow-blue text-slate-800 dark:text-white rounded-lg transition-colors text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
               title="ইনস্টল সহায়িকা ও নির্দেশিকা"
             >
-              <HelpCircle className="w-3.5 h-3.5 text-[#bfdbfe]" />
+              <HelpCircle className="w-3.5 h-3.5 text-[#2563eb] dark:text-[#00e5ff]" />
               <span className="hidden md:inline">সহায়িকা</span>
             </button>
 
             <button
               type="button"
               onClick={() => setDismissed(true)}
-              className="p-1 text-[#bfdbfe] hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer"
+              className="p-1 vms-bevel-btn text-slate-600 dark:text-slate-300 rounded-lg transition-colors cursor-pointer"
               title="ব্যানার বন্ধ করুন"
             >
               <X className="w-3.5 h-3.5" />
@@ -199,18 +260,22 @@ export const PWAInstallBanner: React.FC = () => {
       {/* Comprehensive PWA Installation Guide Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh]">
+          <div className="bg-white dark:bg-[#0c1526] text-slate-900 dark:text-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 dark:border-[#1c2d4a] overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh]">
             {/* Modal Header */}
-            <div className="shrink-0 bg-[#1d4ed8] text-white p-4 flex items-center justify-between border-b border-[#1e40af]">
+            <div className="shrink-0 bg-[#1d4ed8] dark:bg-[#0f1b30] text-white p-4 flex items-center justify-between border-b border-[#1e40af] dark:border-[#1c2d4a]">
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src={brandLogoUrl}
-                  alt="Transport Organization Management System"
+                  src={bannerLogoUrl}
+                  alt={installTargetName}
                   className="w-9 h-9 rounded-xl object-cover border border-white/25 shrink-0"
                 />
                 <div className="min-w-0">
-                  <h3 className="font-bold text-sm sm:text-base text-white truncate">Transport Organization Management System (Transport Org)</h3>
-                  <p className="text-[11px] text-[#bfdbfe] truncate">মোবাইল ও পিসিতে ইনস্টল করার সহজ নিয়ম</p>
+                  <h3 className="font-bold text-sm sm:text-base text-white truncate">
+                    {installTargetName}
+                  </h3>
+                  <p className="text-[11px] text-[#bfdbfe] dark:text-[#38bdf8] truncate">
+                    মোবাইল ও পিসিতে ইনস্টল করার সহজ নিয়ম
+                  </p>
                 </div>
               </div>
               <button
@@ -250,7 +315,7 @@ export const PWAInstallBanner: React.FC = () => {
               {deferredPrompt && (
                 <div className="p-3.5 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-center">
                   <p className="text-xs text-[#1e3a8a] font-semibold mb-2">
-                    আপনার ক্রোম ব্রাউজার অ্যাপটি সরাসরি ইনস্টল করার জন্য প্রস্তুত!
+                    আপনার ক্রোম ব্রাউজার <strong>{installTargetName}</strong> ইনস্টল করার জন্য প্রস্তুত!
                   </p>
                   <button
                     type="button"
@@ -258,7 +323,7 @@ export const PWAInstallBanner: React.FC = () => {
                     className="w-full py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold rounded-lg flex items-center justify-center gap-2 shadow-sm cursor-pointer text-xs sm:text-sm"
                   >
                     <Download className="w-4 h-4" />
-                    <span>সরাসরি অ্যাপ ইনস্টল করুন</span>
+                    <span>{installTargetName} ইনস্টল করুন</span>
                   </button>
                 </div>
               )}

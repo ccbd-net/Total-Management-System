@@ -47,6 +47,11 @@ import type {
   CounterDepartureLog,
   CounterDepartureStatus,
   CounterBookingTimingStat,
+  DemoPortalConfig,
+  DemoLoginSlot,
+  DemoButtonInfo,
+  SubscriptionInquiry,
+  SubscriptionInquiryStatus,
 } from '../types/index.ts';
 import { browserDb } from './browserDb.ts';
 import { sortVehiclesAscending } from '../utils/sortUtils.ts';
@@ -196,10 +201,75 @@ export const api = {
   },
 
   // Auth & Company Portal
-  async getCompanyPortal(slug: string): Promise<{ company: Company }> {
+  async getCompanyPortal(slug: string): Promise<{
+    company: Company;
+    isDemoCompany?: boolean;
+    demoConfig?: DemoPortalConfig;
+    demoButtons?: DemoButtonInfo[];
+  }> {
     await api.ensureServerHydrated();
     const res = await fetch(`${API_BASE}/auth/company-portal?slug=${encodeURIComponent(slug)}`);
-    return handleResponse<{ company: Company }>(res);
+    return handleResponse<{
+      company: Company;
+      isDemoCompany?: boolean;
+      demoConfig?: DemoPortalConfig;
+      demoButtons?: DemoButtonInfo[];
+    }>(res);
+  },
+
+  async getPublicDemoPortal(): Promise<{
+    config: DemoPortalConfig;
+    demoAvailable: boolean;
+    company?: { id: string; name: string; slug?: string; logoUrl?: string };
+    buttons: DemoButtonInfo[];
+  }> {
+    await api.ensureServerHydrated();
+    const res = await fetch(`${API_BASE}/public/demo-portal`);
+    return handleResponse<{
+      config: DemoPortalConfig;
+      demoAvailable: boolean;
+      company?: { id: string; name: string; slug?: string; logoUrl?: string };
+      buttons: DemoButtonInfo[];
+    }>(res);
+  },
+
+  async demoLogin(params: {
+    companySlug?: string;
+    slot: DemoLoginSlot;
+  }): Promise<{ success: boolean; token: string; user: User; company?: Company }> {
+    await api.ensureServerHydrated(true);
+    const res = await fetch(`${API_BASE}/auth/demo-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const result = await handleResponse<{ success: boolean; token: string; user: User; company?: Company }>(res);
+    if (result.success) {
+      if (result.user?.companyId) {
+        await browserDb.purgeOrphanedRecords([result.user.companyId], []).catch(() => {});
+      }
+      setTimeout(() => {
+        api.syncVaultSnapshot({ force: true }).catch(() => {});
+      }, 100);
+    }
+    return result;
+  },
+
+  async submitSubscriptionInquiry(params: {
+    visitorName: string;
+    companyName?: string;
+    phone: string;
+    whatsapp?: string;
+    preferredPlan?: string;
+    message?: string;
+    sourceSlug?: string;
+  }): Promise<{ success: boolean; inquiry: SubscriptionInquiry }> {
+    const res = await fetch(`${API_BASE}/public/subscription-inquiry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return handleResponse<{ success: boolean; inquiry: SubscriptionInquiry }>(res);
   },
 
   async login(params: {
@@ -2613,5 +2683,66 @@ export const api = {
       browserDb.broadcastSync({ type: 'TEAM_MESSAGE_UPDATED', companyId: localStorage.getItem('zb_active_company_id') || undefined });
     }
     return result;
+  },
+
+  // System Developer: Demo Portal Config & Subscription Lead Inbox
+  async getDemoPortalConfig(): Promise<{ config: DemoPortalConfig; unreadCount: number }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/demo-portal/config`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ config: DemoPortalConfig; unreadCount: number }>(res);
+  },
+
+  async updateDemoPortalConfig(
+    patch: Partial<DemoPortalConfig>
+  ): Promise<{ success: boolean; config: DemoPortalConfig }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/demo-portal/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify(patch),
+    });
+    return handleResponse<{ success: boolean; config: DemoPortalConfig }>(res);
+  },
+
+  async seedDemoCompany(): Promise<{
+    success: boolean;
+    company?: Company;
+    buttons: DemoButtonInfo[];
+  }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/demo-portal/seed`, {
+      method: 'POST',
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean; company?: Company; buttons: DemoButtonInfo[] }>(res);
+  },
+
+  async getSubscriptionInquiries(): Promise<{
+    inquiries: SubscriptionInquiry[];
+    newCount: number;
+  }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/subscription-inquiries`, {
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ inquiries: SubscriptionInquiry[]; newCount: number }>(res);
+  },
+
+  async updateSubscriptionInquiryStatus(
+    id: string,
+    status: SubscriptionInquiryStatus
+  ): Promise<{ success: boolean; inquiry: SubscriptionInquiry }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/subscription-inquiries/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
+      body: JSON.stringify({ status }),
+    });
+    return handleResponse<{ success: boolean; inquiry: SubscriptionInquiry }>(res);
+  },
+
+  async deleteSubscriptionInquiry(id: string): Promise<{ success: boolean }> {
+    const res = await fetchWithAutoRehydrate(`${API_BASE}/subscription-inquiries/${id}`, {
+      method: 'DELETE',
+      headers: { ...getAuthHeader() },
+    });
+    return handleResponse<{ success: boolean }>(res);
   },
 };

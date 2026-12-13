@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
 import type { Schedule, Booking, Supervisor } from '../types/index.ts';
 import { downloadWaybillPDF, printElementById } from '../utils/pdfGenerator.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   formatTaka,
   toBengaliDigits,
@@ -177,10 +178,10 @@ export const SupervisorPanelPage: React.FC = () => {
           <button
             type="button"
             onClick={fetchSchedules}
-            className="px-3 py-2 bg-white/15 hover:bg-white/25 text-white rounded-xl text-xs font-bold border border-white/25 transition-colors flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 vms-bevel-btn vms-glow-cyan rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#dbeafe] ${loading ? 'animate-spin' : ''}`} />
-            <span>রিফ্রেশ</span>
+            <RefreshCw className={`w-3.5 h-3.5 text-[#0284c7] dark:text-[#00f0ff] ${loading ? 'animate-spin' : ''}`} />
+            <span className="vms-neon-label">রিফ্রেশ</span>
           </button>
 
           {selectedSchedule && (
@@ -188,20 +189,20 @@ export const SupervisorPanelPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => downloadWaybillPDF(selectedSchedule, scheduleBookings)}
-                className="px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 vms-bevel-btn vms-glow-rose rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                 title="ওয়েবিল চালান পিডিএফ আকারে ডাউনলোড করুন"
               >
-                <Download className="w-4 h-4 text-[#dbeafe]" />
-                <span>পিডিএফ ডাউনলোড</span>
+                <Download className="w-4 h-4 text-[#e11d48] dark:text-[#ff4769]" />
+                <span className="vms-neon-label">পিডিএফ ডাউনলোড</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPrintModalOpen(true)}
-                className="px-3.5 py-2 bg-white hover:bg-[#eff6ff] text-[#1d4ed8] border border-white/80 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 vms-bevel-btn vms-glow-blue rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
-                <span>চালান / ওয়েবিল প্রিন্ট</span>
+                <Printer className="w-4 h-4 text-[#1d63ff] dark:text-[#2b95ff]" />
+                <span className="vms-neon-label">চালান / ওয়েবিল প্রিন্ট</span>
               </button>
             </>
           )}
@@ -209,29 +210,29 @@ export const SupervisorPanelPage: React.FC = () => {
       </div>
 
       {/* Waybill / Manifest Explained Card */}
-      <div className="bg-[#eff6ff] border border-[#bfdbfe] rounded-2xl p-4 text-xs text-slate-800 space-y-2">
-        <div className="flex items-center gap-2 font-black text-[#1e3a8a] text-sm">
-          <Info className="w-4 h-4 text-[#1d4ed8]" />
+      <div className="bg-[#eff6ff] dark:bg-[#0d182b] border border-[#bfdbfe] dark:border-[#1e3358] rounded-2xl p-4 text-xs text-slate-800 dark:text-slate-200 space-y-2">
+        <div className="flex items-center gap-2 font-black text-[#1e3a8a] dark:text-[#5ceeff] text-sm">
+          <Info className="w-4 h-4 text-[#1d4ed8] dark:text-[#38bdf8]" />
           <span>সুপারভাইজার প্যানেলে ওয়েবিল ম্যানুফেস্টের (Waybill Manifest) কাজ ও প্রয়োজনীয়তা:</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-slate-700 leading-relaxed">
-          <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-            <strong className="block text-[#1d4ed8] mb-0.5">১. যাত্রী তালিকা যাচাইকরণ:</strong>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+          <div className="p-3 bg-white dark:bg-[#0b1424] rounded-xl border border-slate-200 dark:border-[#1e3358] shadow-2xs">
+            <strong className="block text-[#1d4ed8] dark:text-[#5ceeff] mb-0.5">১. যাত্রী তালিকা যাচাইকরণ:</strong>
             গাড়ি ছাড়ার পূর্বে টিকিট নং, সিট নম্বর, যাত্রীর নাম, মোবাইল ও বোর্ডিং পয়েন্টের সঠিক তালিকা ড্রাইভার ও সুপারভাইজারের হাতে তুলে দেওয়া।
           </div>
-          <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-            <strong className="block text-[#1d4ed8] mb-0.5">২. কাউন্টার ভিত্তিক আর্থিক হিসাব:</strong>
+          <div className="p-3 bg-white dark:bg-[#0b1424] rounded-xl border border-slate-200 dark:border-[#1e3358] shadow-2xs">
+            <strong className="block text-[#1d4ed8] dark:text-[#5ceeff] mb-0.5">২. কাউন্টার ভিত্তিক আর্থিক হিসাব:</strong>
             কোন কাউন্টার থেকে কতজন যাত্রী উঠেছে এবং মোট কত টাকা ক্যাশ বা অনলাইন বুকিং হয়েছে তার নির্ভুল যোগফল ও হিসাব নিশ্চিত করা।
           </div>
-          <div className="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-            <strong className="block text-[#1d4ed8] mb-0.5">৩. অফিশিয়াল স্বাক্ষর ও ট্রিপ ছাড়পত্র:</strong>
+          <div className="p-3 bg-white dark:bg-[#0b1424] rounded-xl border border-slate-200 dark:border-[#1e3358] shadow-2xs">
+            <strong className="block text-[#1d4ed8] dark:text-[#5ceeff] mb-0.5">৩. অফিশিয়াল স্বাক্ষর ও ট্রিপ ছাড়পত্র:</strong>
             কাউন্টার মাস্টার ও সুপারভাইজারের যৌথ স্বাক্ষরে ট্রিপের ছাড়পত্র হিসেবে এটি গাড়িতে সংরক্ষণ করা হয়। এক ক্লিকে প্রিন্ট বা পিডিএফ ডাউনলোড করা যায়।
           </div>
         </div>
       </div>
 
       {/* Filter Bar: Date, Direction, Supervisor */}
-      <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#0d182b] p-3.5 rounded-xl border border-slate-200 dark:border-[#1e3358] shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Date Picker */}
           <div className="flex items-center gap-2 bg-[#f8fafc] dark:bg-[#0b162c] px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1e3358] text-xs font-semibold">
@@ -250,28 +251,28 @@ export const SupervisorPanelPage: React.FC = () => {
               type="button"
               onClick={() => setDirection('ALL')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                direction === 'ALL' ? 'vms-tab-selected' : 'vms-tab-idle'
+                direction === 'ALL' ? 'vms-tab-selected vms-glow-blue' : 'vms-tab-idle vms-glow-blue'
               }`}
             >
-              সব ট্রিপ ({toBengaliDigits(schedules.length)})
+              <span className="vms-neon-label">সব ট্রিপ ({toBengaliDigits(schedules.length)})</span>
             </button>
             <button
               type="button"
               onClick={() => setDirection('UP')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                direction === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
+                direction === 'UP' ? 'vms-tab-selected vms-glow-cyan' : 'vms-tab-idle vms-glow-cyan'
               }`}
             >
-              আপ ট্রিপ
+              <span className="vms-neon-label">আপ ট্রিপ</span>
             </button>
             <button
               type="button"
               onClick={() => setDirection('DOWN')}
               className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                direction === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
+                direction === 'DOWN' ? 'vms-tab-selected vms-glow-emerald' : 'vms-tab-idle vms-glow-emerald'
               }`}
             >
-              ডাউন ট্রিপ
+              <span className="vms-neon-label">ডাউন ট্রিপ</span>
             </button>
           </div>
 
@@ -692,7 +693,25 @@ export const SupervisorPanelPage: React.FC = () => {
             <div id="printable-supervisor-waybill" className="p-6 border border-slate-300 rounded-xl bg-white text-slate-900 font-sans space-y-4">
               {/* Waybill Header */}
               <div className="text-center border-b pb-3 space-y-1">
-                <h2 className="text-xl font-black text-slate-900">কাউন্টার বুকিং ও বাস সার্ভিস</h2>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                  <img
+                    src={resolveCompanyPrintLogoUrl(user?.company)}
+                    crossOrigin="anonymous"
+                    alt={user?.company?.name || 'কাউন্টার বুকিং ও বাস সার্ভিস'}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      objectFit: 'contain',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      backgroundColor: '#ffffff',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <h2 className="text-xl font-black text-slate-900" style={{ margin: 0 }}>
+                    {user?.company?.name || 'কাউন্টার বুকিং ও বাস সার্ভিস'}
+                  </h2>
+                </div>
                 <p className="text-xs font-semibold text-slate-600">
                   অফিসিয়াল যাত্রী চালান ও ট্রিপ ওয়েবিল (Passenger Trip Sheet)
                 </p>
@@ -832,6 +851,103 @@ export const SupervisorPanelPage: React.FC = () => {
                 <Printer className="w-4 h-4" />
                 <span>প্রিন্ট করুন</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden Printable Waybill Sheet for Direct PDF Export without Opening Modal */}
+      {!printModalOpen && selectedSchedule && (
+        <div className="hidden print:block" aria-hidden="true">
+          <div id="printable-supervisor-waybill" style={{ padding: '20px', backgroundColor: '#ffffff', color: '#0f172a', fontFamily: "'Noto Sans Bengali', 'Plus Jakarta Sans', sans-serif" }}>
+            <div style={{ textAlign: 'center', borderBottom: '1.5px solid #cbd5e1', paddingBottom: '10px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                <img
+                  src={resolveCompanyPrintLogoUrl(user?.company)}
+                  crossOrigin="anonymous"
+                  alt={user?.company?.name || 'কাউন্টার বুকিং ও বাস সার্ভিস'}
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    objectFit: 'contain',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    flexShrink: 0,
+                  }}
+                />
+                <h2 style={{ fontSize: '20px', fontWeight: 900, color: '#0f172a', margin: 0 }}>
+                  {user?.company?.name || 'কাউন্টার বুকিং ও বাস সার্ভিস'}
+                </h2>
+              </div>
+              <p style={{ fontSize: '12px', fontWeight: 600, color: '#475569', margin: '3px 0' }}>
+                অফিসিয়াল যাত্রী চালান ও ট্রিপ ওয়েবিল (Passenger Trip Sheet)
+              </p>
+              <div style={{ display: 'inline-block', padding: '3px 10px', backgroundColor: '#f1f5f9', borderRadius: '999px', fontSize: '12px', fontWeight: 800, color: '#1e293b' }}>
+                ট্রিপ নং: {selectedSchedule.tripNo} {selectedSchedule.tripSequenceLabel ? `(${selectedSchedule.tripSequenceLabel})` : ''} — {selectedSchedule.direction === 'UP' ? 'আপ ট্রিপ' : 'ডাউন ট্রিপ'}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '8px', fontSize: '11.5px', borderBottom: '1px solid #cbd5e1', paddingBottom: '10px', marginBottom: '12px' }}>
+              <div><span style={{ color: '#64748b', display: 'block' }}>তারিখ:</span><strong>{formatBengaliDate(selectedSchedule.date)}</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>ছাড়ার সময়:</span><strong>{formatTime12Hour(selectedSchedule.departureTime)}</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>গাড়ি নম্বর:</span><strong>{selectedSchedule.vehicleRegNo}</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>গাড়ির মালিক:</span><strong>{selectedSchedule.vehicleOwnerName || 'সাধারণ'}</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>রুট:</span><strong>{selectedSchedule.routeName}</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>সুপারভাইজার:</span><strong>{selectedSchedule.supervisor} ({selectedSchedule.supervisorPhone})</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>মোট আসন:</span><strong>{toBengaliDigits(getEffectiveSeatCapacity(selectedSchedule.seatCapacity, selectedSchedule.hasEngineCoverSeats))} টি</strong></div>
+              <div><span style={{ color: '#64748b', display: 'block' }}>বুকড যাত্রী সংখ্যা:</span><strong>{toBengaliDigits(totalBookedSeats)} জন</strong></div>
+            </div>
+
+            <table className="report-table" style={{ width: '100%', fontSize: '11px', borderCollapse: 'collapse', border: '1px solid #cbd5e1' }}>
+              <thead>
+                <tr style={{ backgroundColor: '#f1f5f9', color: '#1e293b', fontWeight: 700 }}>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>ক্র.</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>সিট নং</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'left' }}>যাত্রীর নাম</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'left' }}>মোবাইল নম্বর</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'left' }}>বোর্ডিং পয়েন্ট</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'left' }}>গন্তব্য</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>সিট ভাড়া</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>মালের ভাড়া</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>মোট টাকা</th>
+                  <th style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>কাউন্টার</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scheduleBookings.map((b: Booking, idx: number) => {
+                  const parts = getBookingFareParts(b);
+                  return (
+                    <tr key={b.id}>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>{toBengaliDigits(idx + 1)}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center', fontWeight: 700 }}>{b.seatNumbers.length > 0 ? b.seatNumbers.join(', ') : 'মালামাল'}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px' }}>{b.passengerName}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px' }}>{b.passengerPhone}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px' }}>{b.boardingPoint || 'কাউন্টার'}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px' }}>{b.destination || (selectedSchedule.direction === 'UP' ? 'ঢাকা' : 'মাদারীপুর')}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{formatTaka(parts.seatFare)}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>{formatTaka(parts.cargoFare)}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right', fontWeight: 700 }}>{formatTaka(parts.totalFare)}</td>
+                      <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>{b.counterName}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr style={{ backgroundColor: '#f8fafc', fontWeight: 700 }}>
+                  <td colSpan={6} style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right' }}>মোট আদায়কৃত টাকা (সিট + মাল):</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right', color: '#1e40af' }}>{formatTaka(totalSeatRevenue)}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right', color: '#92400e' }}>{formatTaka(totalCargoRevenue)}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'right', color: '#065f46', fontWeight: 800 }}>{formatTaka(totalRevenue)}</td>
+                  <td style={{ border: '1px solid #cbd5e1', padding: '6px', textAlign: 'center' }}>{toBengaliDigits(totalBookedSeats)} সিট</td>
+                </tr>
+              </tfoot>
+            </table>
+
+            <div style={{ paddingTop: '36px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '24px', textAlign: 'center', fontSize: '11.5px', fontWeight: 600, color: '#334155' }}>
+              <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '4px' }}>কাউন্টার মাস্টার স্বাক্ষর</div>
+              <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '4px' }}>সুপারভাইজার স্বাক্ষর</div>
+              <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '4px' }}>যানবাহন ইনচার্জ স্বাক্ষর</div>
             </div>
           </div>
         </div>

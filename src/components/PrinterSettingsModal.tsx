@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Printer, X, Check, Save, Sliders, FileText, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { openPrintWindow } from '../utils/pdfGenerator.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import { formatBengaliDateTime } from '../utils/formatters.ts';
 
 export interface PrinterSettings {
@@ -77,10 +78,14 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
   const handleTestPrint = () => {
     const companyName = user?.company?.name || 'কাউন্টার ম্যানেজমেন্ট সিস্টেম';
     const companyPhone = user?.company?.phone || '০১৭১১-২২৩৩৪৪';
+    const companyLogoUrl = resolveCompanyPrintLogoUrl(user?.company);
 
     const testHtml = `
       <div style="text-align: center; border: 1.5px solid #000; padding: 8px; border-radius: 4px; font-family: 'Noto Sans Bengali', 'Plus Jakarta Sans', sans-serif;">
-        <div style="font-size: 14px; font-weight: 800; margin-bottom: 2px;">${companyName}</div>
+        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 2px;">
+          <img src="${companyLogoUrl}" crossorigin="anonymous" alt="${companyName}" style="width: 24px; height: 24px; object-fit: contain; border-radius: 4px; border: 1px solid #cbd5e1; background: #ffffff; flex-shrink: 0;" />
+          <div style="font-size: 14px; font-weight: 800;">${companyName}</div>
+        </div>
         <div style="font-size: 10px; color: #475569; margin-bottom: 6px;">প্রিন্টার টেস্ট স্লিপ (${settings.paperSize.toUpperCase()})</div>
         <div style="display: inline-block; padding: 2px 6px; border: 1px solid #000; font-weight: bold; font-size: 10px; margin: 4px 0;">টেস্ট প্রিন্ট সফল</div>
         <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>

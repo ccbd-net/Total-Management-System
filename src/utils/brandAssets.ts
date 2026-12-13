@@ -13,9 +13,18 @@ let currentVersion: string = (() => {
   return DEFAULT_VERSION;
 })();
 
+export interface ActivePortalBrand {
+  id?: string;
+  slug?: string;
+  name?: string;
+  logoUrl?: string;
+  isDemo: boolean;
+}
+
 let initialized = false;
 let activePortalSlug: string | null = null;
 let activeCompanyBrand: { id: string; logoVersion: string } | null = null;
+let activePortalBrandInfo: ActivePortalBrand | null = null;
 
 function computeQuickHash(str: string): string {
   let hash = 0;
@@ -75,22 +84,38 @@ function applyIconsToDom(version: string = currentVersion): void {
       ogImg.content = `/logo.png?v=${v}`;
     }
   }
+
+  const brandName = activePortalBrandInfo?.name?.trim();
+  const resolvedTitle = brandName || 'Transport Organization Management System';
+  const resolvedShortTitle = brandName ? brandName.slice(0, 20) : 'Transport Org';
+  document.title = resolvedTitle;
+  const appNameMeta = document.querySelector<HTMLMetaElement>('meta[name="application-name"]');
+  if (appNameMeta) appNameMeta.content = resolvedTitle;
+  const appleTitleMeta = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+  if (appleTitleMeta) appleTitleMeta.content = resolvedShortTitle;
 }
 
 export function setManifestCompanyPortal(slug?: string | null): void {
   activePortalSlug = slug && slug.trim() ? slug.trim() : null;
+  if (!activePortalSlug) {
+    activePortalBrandInfo = null;
+  }
   if (typeof document !== 'undefined') {
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (manifestLink) {
       manifestLink.href = buildManifestHref(currentVersion, activePortalSlug, activeCompanyBrand);
     }
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BRAND_EVENT, { detail: { version: currentVersion } }));
+  }
 }
 
 export function setCompanyPortalBrand(
-  company?: { id?: string; slug?: string; logoUrl?: string } | null
+  company?: { id?: string; slug?: string; name?: string; logoUrl?: string } | null
 ): void {
-  activePortalSlug = company?.slug && company.slug.trim() ? company.slug.trim() : null;
+  const slug = company?.slug && company.slug.trim() ? company.slug.trim() : null;
+  activePortalSlug = slug;
   if (company?.id && company.logoUrl && company.logoUrl.startsWith('data:image/')) {
     activeCompanyBrand = {
       id: company.id,
@@ -100,6 +125,20 @@ export function setCompanyPortalBrand(
     activeCompanyBrand = null;
   }
 
+  if (company && (slug || company.id || company.name)) {
+    const checkSlug = (slug || '').toLowerCase();
+    const checkName = company.name || '';
+    activePortalBrandInfo = {
+      id: company.id,
+      slug: slug || undefined,
+      name: company.name || undefined,
+      logoUrl: company.logoUrl,
+      isDemo: checkSlug === 'transport-org' || checkName.includes('ডেমো'),
+    };
+  } else {
+    activePortalBrandInfo = null;
+  }
+
   applyIconsToDom(currentVersion);
   if (typeof document !== 'undefined') {
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
@@ -107,6 +146,13 @@ export function setCompanyPortalBrand(
       manifestLink.href = buildManifestHref(currentVersion, activePortalSlug, activeCompanyBrand);
     }
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BRAND_EVENT, { detail: { version: currentVersion } }));
+  }
+}
+
+export function getActivePortalBrand(): ActivePortalBrand | null {
+  return activePortalBrandInfo;
 }
 
 export function getCompanyIconUrl(
@@ -131,6 +177,18 @@ export function getCurrentBrandVersion(): string {
 
 export function getBrandLogoUrl(version: string = currentVersion): string {
   return `/logo.png?v=${encodeURIComponent(version)}`;
+}
+
+export function resolveCompanyPrintLogoUrl(
+  company?: { id?: string; logoUrl?: string } | null
+): string {
+  if (company?.logoUrl && company.logoUrl.startsWith('data:image/')) {
+    return company.logoUrl;
+  }
+  if (company?.id) {
+    return getCompanyIconUrl(company.id, 'logo.png', company.logoUrl);
+  }
+  return getBrandLogoUrl();
 }
 
 export function getBrandMaskableUrl(version: string = currentVersion): string {
@@ -288,4 +346,21 @@ export function useBrandLogoUrl(): string {
   }, []);
 
   return getBrandLogoUrl(version);
+}
+
+export function useActivePortalBrand(): ActivePortalBrand | null {
+  const [brand, setBrand] = useState<ActivePortalBrand | null>(() => activePortalBrandInfo);
+
+  useEffect(() => {
+    const handler = () => {
+      setBrand(activePortalBrandInfo ? { ...activePortalBrandInfo } : null);
+    };
+    window.addEventListener(BRAND_EVENT, handler);
+    setBrand(activePortalBrandInfo ? { ...activePortalBrandInfo } : null);
+    return () => {
+      window.removeEventListener(BRAND_EVENT, handler);
+    };
+  }, []);
+
+  return brand;
 }

@@ -11,6 +11,7 @@ import type {
 import { useAuth } from '../context/AuthContext.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import {
+  formatTaka,
   toBengaliDigits,
   getTodayDhakaDate,
   formatBengaliDate,
@@ -79,6 +80,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
     isModerator,
     isAdvisor,
     isCoordinator,
+    isBookingPoint,
     isFuelManager,
     isChecker,
     isSupervisor,
@@ -221,6 +223,8 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
   const totalVehicleDownTrips = vehicleRows.reduce((acc, v) => acc + (v.downTripCount || 0), 0);
   const totalVehicleAllTrips =
     Math.round((totalVehicleUpTrips + totalVehicleDownTrips) * 0.5 * 10) / 10;
+  const totalVehicleSeatsSold = vehicleRows.reduce((acc, v) => acc + (v.seatsSold || 0), 0);
+  const totalVehicleBookingsCount = vehicleRows.reduce((acc, v) => acc + (v.bookingsCount || 0), 0);
 
   const counterRows = summary?.counterWiseSales || [];
   const upCounters = counterRows.filter((c) => c.tripDirection !== 'DOWN');
@@ -254,18 +258,22 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
     }
     if (isAdvisor) {
       return {
-        title: 'এ্যাডভাইজার / শেয়ারহোল্ডার ড্যাশবোর্ড',
+        title: 'পরিচালক / এ্যাডভাইজার ড্যাশবোর্ড',
         subtitle: 'সকল ট্রিপ, গাড়ি পরিচালনা, ফুয়েল ও ডাটাবেইজ রিপোর্ট ভিউ, প্রিন্ট ও পিডিএফ অ্যাক্সেস',
       };
     }
     if (isCompanyMasterAdmin) {
       const managerTitle =
         user?.role === 'manager_1' || user?.role === 'master_admin' || user?.role === 'company_admin'
-          ? 'ম্যানেজার-১ ড্যাশবোর্ড'
-          : user?.role === 'manager_2' || user?.role === 'moderator'
-          ? 'ম্যানেজার-২ ড্যাশবোর্ড'
+          ? 'সিস্টেম এডমিনিস্ট্রেটর ড্যাশবোর্ড'
+          : user?.role === 'md_1' || user?.role === 'manager_2' || user?.role === 'moderator'
+          ? 'ব্যবস্থাপনা পরিচালক-১ ড্যাশবোর্ড'
+          : user?.role === 'md_2'
+          ? 'ব্যবস্থাপনা পরিচালক-২ ড্যাশবোর্ড'
+          : user?.role === 'md_3'
+          ? 'ব্যবস্থাপনা পরিচালক-৩ ড্যাশবোর্ড'
           : user?.role === 'manager_3'
-          ? 'ম্যানেজার-৩ ড্যাশবোর্ড'
+          ? 'ম্যানেজার ড্যাশবোর্ড'
           : 'ম্যানেজার ড্যাশবোর্ড';
       return {
         title: managerTitle,
@@ -316,13 +324,13 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
       >
         <div className="vms-seatplan-route-header px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Bell className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <Bell className="w-4 h-4 shrink-0 text-[#d97706] dark:text-[#ffd000]" />
             <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
               নোটিশ বোর্ড ও জরুরি নির্দেশনা
             </h3>
           </div>
           {pinnedTodos.length > 0 && (
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200 border border-amber-300 dark:border-amber-700 shrink-0 tabular-nums">
+            <span className="px-2 py-0.5 vms-info-chip text-[10px] font-extrabold shrink-0 tabular-nums">
               পিন করা {toBengaliDigits(pinnedTodos.length)} টি
             </span>
           )}
@@ -330,7 +338,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
 
         <div className="p-2.5 sm:p-3 space-y-2 bg-white dark:bg-[#0f1d36]">
           {officialNoticeText && (
-            <div className="px-3 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-xs font-bold text-slate-900 dark:text-amber-100 leading-relaxed">
+            <div className="px-3 py-2 rounded-[6px] bg-amber-50 dark:bg-[#0d192e] border border-amber-300 dark:border-[#ffd000]/40 text-xs font-bold text-slate-900 dark:text-white leading-relaxed">
               {officialNoticeText}
             </div>
           )}
@@ -340,10 +348,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
               {pinnedTodos.map((todo) => (
                 <div
                   key={todo.id}
-                  className="px-3 py-2 rounded-lg border border-[#b6c5d8] dark:border-[#4163a1] bg-[#f8fafc] dark:bg-[#132544] flex items-start justify-between gap-2"
+                  className="px-3 py-2 rounded-[6px] border border-[#b6c5d8] dark:border-[#243c64] bg-[#f8fafc] dark:bg-[#0d192e] flex items-start justify-between gap-2"
                 >
                   <div className="flex items-start gap-2 min-w-0">
-                    <Pin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+                    <Pin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
                     <div className="min-w-0">
                       <div className="text-xs font-extrabold text-slate-950 dark:text-white leading-snug">
                         {todo.title}
@@ -356,12 +364,12 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                     </div>
                   </div>
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold shrink-0 border ${
+                    className={`px-1.5 py-0.5 vms-info-chip text-[9.5px] font-extrabold shrink-0 ${
                       todo.priority === 'high'
-                        ? 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-700'
+                        ? 'border-[#e11d48]/50 dark:border-[#ff2e6a]/70'
                         : todo.priority === 'medium'
-                        ? 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700'
-                        : 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600'
+                        ? 'border-[#d97706]/50 dark:border-[#ffd000]/70'
+                        : ''
                     }`}
                   >
                     {todo.priority === 'high'
@@ -402,7 +410,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           style={{ borderLeft: `4px solid ${accentColor}` }}
         >
           <span className="text-slate-900 dark:text-white">{title}</span>
-          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+          <span className="px-2 py-0.5 vms-info-chip text-[10px] font-bold tabular-nums">
             {toBengaliDigits(rows.length)} টি কাউন্টার
           </span>
         </div>
@@ -489,13 +497,13 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
       {/* Compact Top Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 vms-bevel-card px-3 py-2 rounded-xl">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-[#eef2f7] dark:bg-[#152647] border border-[#b6c5d8] dark:border-[#4163a1] text-[#0284c7] dark:text-[#38bdf8] flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-[6px] vms-info-chip text-[#1d63ff] dark:text-[#2b95ff] flex items-center justify-center shrink-0">
             {isDeveloperOverview ? (
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 text-[#00a854] dark:text-[#00ff7f]" />
             ) : isDriver ? (
-              <Bus className="w-4 h-4" />
+              <Bus className="w-4 h-4 text-[#00a854] dark:text-[#00ff7f]" />
             ) : (
-              <BarChart3 className="w-4 h-4" />
+              <BarChart3 className="w-4 h-4 text-[#1d63ff] dark:text-[#2b95ff]" />
             )}
           </div>
           <div className="min-w-0">
@@ -510,11 +518,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {!isDeveloperOverview && !isDriver && (
-            <div className="flex items-center vms-tab-group p-0.5 rounded-xl gap-0.5">
+            <div className="flex items-center vms-tab-group p-0.5 rounded-[8px] gap-0.5">
               <button
                 type="button"
                 onClick={() => setPeriodMode('last')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 rounded-[6px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap vms-glow-blue ${
                   periodMode === 'last' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -523,7 +531,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
               <button
                 type="button"
                 onClick={() => setPeriodMode('month')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1 rounded-[6px] text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap vms-glow-emerald ${
                   periodMode === 'month' ? 'vms-tab-selected' : 'vms-tab-idle'
                 }`}
               >
@@ -533,11 +541,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           )}
 
           <div
-            className={`flex items-center gap-1.5 vms-bevel-btn px-2.5 py-1 rounded-xl text-[11px] ${
-              periodMode === 'date' ? 'ring-1 ring-[#64748b] dark:ring-[#496dad]' : ''
+            className={`flex items-center gap-1.5 vms-bevel-btn vms-glow-blue px-2.5 py-1 rounded-[6px] text-[11px] ${
+              periodMode === 'date' ? 'vms-bevel-btn-active vms-glow-active' : ''
             }`}
           >
-            <Calendar className="w-3.5 h-3.5 text-[#0284c7] dark:text-[#38bdf8] shrink-0" />
+            <Calendar className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
             <DateInput
               value={selectedDate}
               onChange={(e) => handleDateChange(e.target.value)}
@@ -549,11 +557,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             <button
               type="button"
               onClick={() => onNavigateTo('switchboard')}
-              className="px-2.5 py-1 vms-bevel-btn text-[11px] font-bold text-emerald-700 dark:text-emerald-400 rounded-xl flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 vms-bevel-btn vms-glow-emerald text-[11px] font-bold rounded-[6px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title="সুইচবোর্ডে যান"
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">সুইচবোর্ড</span>
+              <LayoutGrid className="w-3.5 h-3.5 text-[#00a854] dark:text-[#00ff7f]" />
+              <span className="hidden sm:inline vms-neon-label">সুইচবোর্ড</span>
             </button>
           )}
 
@@ -564,10 +572,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
               fetchAnalytics(periodMode, selectedDate);
               fetchWeeklyTrends(weekStartDate);
             }}
-            className="p-1.5 vms-bevel-btn text-slate-800 dark:text-[#38bdf8] rounded-xl transition-all cursor-pointer"
+            className="p-1.5 vms-bevel-btn vms-glow-cyan rounded-[6px] transition-all cursor-pointer"
             title="রিফ্রেশ করুন"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading || weeklyLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#0284c7] dark:text-[#00f0ff] ${loading || weeklyLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
@@ -580,7 +588,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
         <div className="vms-seatplan-route-card rounded-xl overflow-hidden">
           <div className="vms-seatplan-route-header px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <TableProperties className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <TableProperties className="w-4 h-4 shrink-0 text-[#0091d5] dark:text-[#00f0ff]" />
               <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
                 দৈনিক ডিজিটাল ট্রিপ চার্ট (আপ ও ডাউন)
               </h3>
@@ -616,10 +624,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
         </div>
       ) : isDeveloperOverview ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">মোট কোম্পানি</span>
-              <Building2 className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <Building2 className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
               <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
@@ -632,10 +641,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">সক্রিয় সাবস্ক্রিপশন</span>
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
-              <span className="text-sm sm:text-base font-black text-emerald-700 dark:text-[#38bdf8] tabular-nums">
+              <span className="text-sm sm:text-base font-black text-[#00a854] dark:text-[#00ff7f] tabular-nums">
                 {toBengaliDigits(activeCompaniesCount)}
               </span>
               <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">টি চালু</span>
@@ -645,10 +654,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">মেয়াদ শেষ / স্থগিত</span>
-              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[#d97706] dark:text-[#ffd000]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
-              <span className="text-sm sm:text-base font-black text-amber-800 dark:text-amber-400 tabular-nums">
+              <span className="text-sm sm:text-base font-black text-[#d97706] dark:text-[#ffd000] tabular-nums">
                 {toBengaliDigits(expiredOrSuspendedCount)}
               </span>
               <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">টি নবায়ন বাকি</span>
@@ -660,7 +669,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">সক্রিয় ট্রিপ</span>
-              <Bus className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <Bus className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
               <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
@@ -673,10 +682,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">নাইট হোল্ড ট্রিপ</span>
-              <Moon className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <Moon className="w-3.5 h-3.5 shrink-0 text-[#d97706] dark:text-[#ffd000]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
-              <span className="text-sm sm:text-base font-black text-[#7c3f06] dark:text-amber-400 tabular-nums">
+              <span className="text-sm sm:text-base font-black text-[#7c3f06] dark:text-[#ffd000] tabular-nums">
                 {toBengaliDigits(summary?.nightHoldTrips || 0)}
               </span>
               <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">টি গাড়ি হোল্ড</span>
@@ -686,10 +695,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">এভেইলেবল গাড়ি</span>
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-[#2dd4bf]" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
             </div>
             <div className="px-2.5 py-2">
-              <div className="text-sm sm:text-base font-black text-[#0f594d] dark:text-[#2dd4bf] tabular-nums leading-tight">
+              <div className="text-sm sm:text-base font-black text-[#00a854] dark:text-[#00ff7f] tabular-nums leading-tight">
                 {toBengaliDigits(summary?.availableVehicles ?? 0)}
               </div>
               <div className="text-[9.5px] text-slate-600 dark:text-slate-400 tabular-nums truncate mt-0.5">
@@ -701,10 +710,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">সাপ্তাহিক ফুয়েল (লিটার)</span>
-              <Fuel className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+              <Fuel className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
             </div>
             <div className="px-2.5 py-2">
-              <div className="text-sm sm:text-base font-black text-[#0f594d] dark:text-[#38bdf8] tabular-nums leading-tight">
+              <div className="text-sm sm:text-base font-black text-[#00a854] dark:text-[#00ff7f] tabular-nums leading-tight">
                 {toBengaliDigits(weeklyTrends?.totals?.totalFuelLiters || 0)} লিটার
               </div>
               <div className="text-[9.5px] text-slate-600 dark:text-slate-400 tabular-nums truncate mt-0.5">
@@ -716,11 +725,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <button
             type="button"
             onClick={() => setTripChartModalOpen(true)}
-            className="vms-bevel-card rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all col-span-2 lg:col-span-1"
+            className="vms-bevel-card vms-glow-blue rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all col-span-2 lg:col-span-1"
           >
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">ডিজিটাল ট্রিপ চার্ট</span>
-              <TableProperties className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <TableProperties className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
             </div>
             <div className="px-2.5 py-2 flex items-center justify-between gap-1">
               <div>
@@ -731,7 +740,88 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                   PDF ও PNG ডাউনলোড
                 </div>
               </div>
-              <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
+            </div>
+          </button>
+        </div>
+      ) : isBookingPoint ? (
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
+          {/* 1. Own Counter Bookings */}
+          <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
+            <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
+              <span className="text-[10.5px] font-bold truncate">মোট বুকিং</span>
+              <Ticket className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
+            </div>
+            <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
+              <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
+                {toBengaliDigits(summary?.totalBookings || 0)}
+              </span>
+              <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">টি টিকিট</span>
+            </div>
+          </div>
+
+          {/* 2. Own Counter Seats Sold */}
+          <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
+            <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
+              <span className="text-[10.5px] font-bold truncate">বিক্রিত আসন</span>
+              <Armchair className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
+            </div>
+            <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
+              <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
+                {toBengaliDigits(summary?.seatsSold || 0)}
+              </span>
+              <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">টি আসন</span>
+            </div>
+          </div>
+
+          {/* 3. Vehicles Sold On */}
+          <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
+            <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
+              <span className="text-[10.5px] font-bold truncate">বিক্রয়কৃত গাড়ি</span>
+              <Bus className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
+            </div>
+            <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
+              <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
+                {toBengaliDigits(vehicleRows.length)}
+              </span>
+              <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">টি গাড়ি</span>
+            </div>
+          </div>
+
+          {/* 4. Own Counter Net Collection */}
+          <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
+            <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
+              <span className="text-[10.5px] font-bold truncate">নিজস্ব মোট জমা</span>
+              <TrendingUp className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
+            </div>
+            <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
+              <span className="text-sm sm:text-base font-black text-[#00a854] dark:text-[#00ff7f] tabular-nums truncate">
+                {formatTaka(summary?.totalCollections || 0)}
+              </span>
+              <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">নিট</span>
+            </div>
+          </div>
+
+          {/* 5. Clickable ডিজিটাল ট্রিপ চার্ট */}
+          <button
+            type="button"
+            onClick={() => setTripChartModalOpen(true)}
+            className="vms-bevel-card vms-glow-blue rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all col-span-2 lg:col-span-1"
+          >
+            <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
+              <span className="text-[10.5px] font-bold truncate">ডিজিটাল ট্রিপ চার্ট</span>
+              <TableProperties className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
+            </div>
+            <div className="px-2.5 py-2 flex items-center justify-between gap-1">
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-black text-slate-950 dark:text-white leading-tight truncate">
+                  ট্রিপ চার্ট দেখুন
+                </div>
+                <div className="text-[9.5px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
+                  PDF ও PNG ডাউনলোড
+                </div>
+              </div>
+              <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
             </div>
           </button>
         </div>
@@ -741,7 +831,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">মোট বুকিং</span>
-              <Ticket className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <Ticket className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
               <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
@@ -755,7 +845,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">বিক্রিত আসন</span>
-              <Armchair className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" />
+              <Armchair className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
               <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
@@ -769,11 +859,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <button
             type="button"
             onClick={() => setTripChartModalOpen(true)}
-            className="vms-bevel-card rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all"
+            className="vms-bevel-card vms-glow-blue rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all"
           >
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">ডিজিটাল ট্রিপ চার্ট</span>
-              <TableProperties className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <TableProperties className="w-3.5 h-3.5 shrink-0 text-[#1d63ff] dark:text-[#2b95ff]" />
             </div>
             <div className="px-2.5 py-2 flex items-center justify-between gap-1">
               <div className="min-w-0">
@@ -784,7 +874,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                   PDF ও PNG ডাউনলোড
                 </div>
               </div>
-              <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#38bdf8]" />
+              <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
             </div>
           </button>
 
@@ -792,7 +882,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">সক্রিয় ট্রিপ</span>
-              <Bus className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-cyan-400" />
+              <Bus className="w-3.5 h-3.5 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
             </div>
             <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
               <span className="text-sm sm:text-base font-black text-slate-950 dark:text-white tabular-nums">
@@ -809,7 +899,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
               <Moon
                 className={`w-3.5 h-3.5 shrink-0 ${
                   (summary?.nightHoldTrips || 0) > 0
-                    ? 'text-amber-600 dark:text-amber-400'
+                    ? 'text-[#d97706] dark:text-[#ffd000]'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               />
@@ -818,7 +908,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
               <span
                 className={`text-sm sm:text-base font-black tabular-nums ${
                   (summary?.nightHoldTrips || 0) > 0
-                    ? 'text-[#7c3f06] dark:text-amber-400'
+                    ? 'text-[#7c3f06] dark:text-[#ffd000]'
                     : 'text-slate-950 dark:text-white'
                 }`}
               >
@@ -832,10 +922,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">এভেইলেবল গাড়ি</span>
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-[#2dd4bf]" />
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
             </div>
             <div className="px-2.5 py-2">
-              <div className="text-sm sm:text-base font-black text-[#0f594d] dark:text-[#2dd4bf] tabular-nums leading-tight">
+              <div className="text-sm sm:text-base font-black text-[#00a854] dark:text-[#00ff7f] tabular-nums leading-tight">
                 {toBengaliDigits(summary?.availableVehicles ?? 0)}
               </div>
               <div className="text-[9.5px] text-slate-600 dark:text-slate-400 tabular-nums truncate mt-0.5">
@@ -910,8 +1000,8 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                           <span
                             className={`font-bold ${
                               comp.status === 'active'
-                                ? 'text-emerald-700 dark:text-[#38bdf8]'
-                                : 'text-amber-700 dark:text-amber-400'
+                                ? 'text-[#00a854] dark:text-[#00ff7f]'
+                                : 'text-[#d97706] dark:text-[#ffd000]'
                             }`}
                           >
                             {comp.status === 'active'
@@ -922,8 +1012,8 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                           </span>
                         </td>
                         <td className="py-2 px-2 text-right whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#eef2f7] dark:bg-[#152647] border border-[#b6c5d8] dark:border-[#4163a1] text-slate-900 dark:text-[#38bdf8] rounded-md text-[10.5px] font-bold">
-                            <ShieldCheck className="w-3 h-3 text-[#0284c7] dark:text-[#38bdf8]" />
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 vms-info-chip text-[10.5px] font-bold">
+                            <ShieldCheck className="w-3 h-3 text-[#00a854] dark:text-[#00ff7f]" />
                             <span>সুরক্ষিত (গোপন)</span>
                           </span>
                         </td>
@@ -963,25 +1053,29 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                     className="vms-seatplan-route-header w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <Bus className="w-4 h-4 shrink-0 text-emerald-700 dark:text-[#109b82]" />
+                      <Bus className="w-4 h-4 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
                       <div className="min-w-0">
                         <h3 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
-                          গাড়ি তালিকা
+                          {isBookingPoint ? 'গাড়ি ভিত্তিক নিজস্ব বিক্রয়' : 'গাড়ি তালিকা'}
                         </h3>
-                        <p className="text-[10px] text-slate-600 dark:text-[#93c5fd] leading-tight truncate">
-                          {toBengaliDigits(vehicleRows.length)} টি গাড়ি · মোট {toBengaliDigits(totalVehicleAllTrips)} ট্রিপ ·{' '}
+                        <p className="text-[10px] text-slate-600 dark:text-[#7cc4ff] leading-tight truncate">
+                          {isBookingPoint
+                            ? `${toBengaliDigits(vehicleRows.length)} টি গাড়ি · মোট ${toBengaliDigits(totalVehicleSeatsSold)} আসন · `
+                            : `${toBengaliDigits(vehicleRows.length)} টি গাড়ি · মোট ${toBengaliDigits(totalVehicleAllTrips)} ট্রিপ · `}
                           {vehicleListOpen ? 'বন্ধ করতে টার্চ করুন' : 'দেখতে টার্চ/ক্লিক করুন'}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#effbe0] text-[#365314] border border-[#a3d977] tabular-nums">
-                        {toBengaliDigits(totalVehicleAllTrips)} ট্রিপ
+                      <span className="px-2 py-0.5 vms-info-chip text-[10px] font-extrabold tabular-nums">
+                        {isBookingPoint
+                          ? `${toBengaliDigits(totalVehicleSeatsSold)} আসন`
+                          : `${toBengaliDigits(totalVehicleAllTrips)} ট্রিপ`}
                       </span>
                       {vehicleListOpen ? (
-                        <ChevronUp className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                        <ChevronUp className="w-4 h-4 text-slate-700 dark:text-white" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                        <ChevronDown className="w-4 h-4 text-slate-700 dark:text-white" />
                       )}
                     </div>
                   </button>
@@ -1010,91 +1104,174 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                         )}
 
                         <div className="w-full overflow-x-auto">
-                          <table className="w-full table-fixed sm:table-auto border-collapse text-[10px] sm:text-[11px] tabular-nums">
-                            <thead>
-                              <tr>
-                                <th className="py-1.5 px-1 sm:px-2 text-left font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[26%] sm:w-auto">
-                                  গাড়ি নং
-                                </th>
-                                <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[10%] sm:w-auto">
-                                  আপ
-                                </th>
-                                <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[12%] sm:w-auto">
-                                  ডাউন
-                                </th>
-                                <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[12%] sm:w-auto">
-                                  মোট
-                                </th>
-                                <th className="py-1.5 px-1.5 sm:px-2 text-left font-bold w-[40%] sm:w-auto">
-                                  রুট সমুহ
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
-                              {vehicleRows.length > 0 ? (
-                                vehicleRows.map((veh, idx) => (
-                                  <tr
-                                    key={veh.vehicleId || `${veh.regNo}-${idx}`}
-                                    className="odd:bg-white even:bg-[#f1f5f9] dark:odd:bg-[#0f1d36] dark:even:bg-[#132544] hover:bg-[#eff6ff] dark:hover:bg-[#1a3158] transition-colors"
-                                  >
-                                    <td className="py-1.5 px-1 sm:px-2 font-bold text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1] truncate">
-                                      <span title={veh.regNo}>{veh.regNo}</span>
-                                      {veh.isNightHold && (
-                                        <span className="ml-1 inline-block px-1 py-0 rounded text-[8.5px] font-bold bg-[#fef5df] text-[#7c3f06] border border-[#f4bf5e] align-middle">
-                                          হোল্ড
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td className="py-1.5 px-1 sm:px-2 text-center font-semibold text-slate-900 dark:text-slate-200 border-r border-[#b6c5d8] dark:border-[#4163a1]">
-                                      {toBengaliDigits(veh.upTripCount || 0)}
-                                    </td>
-                                    <td className="py-1.5 px-1 sm:px-2 text-center font-semibold text-[#0f594d] dark:text-[#2dd4bf] border-r border-[#b6c5d8] dark:border-[#4163a1]">
-                                      {toBengaliDigits(veh.downTripCount || 0)}
-                                    </td>
-                                    <td className="py-1.5 px-1 sm:px-2 text-center font-black text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1]">
-                                      {toBengaliDigits(veh.totalTrips || 0)}
-                                    </td>
-                                    <td
-                                      className="py-1.5 px-1.5 sm:px-2 text-left text-slate-700 dark:text-slate-300 truncate sm:whitespace-normal"
-                                      title={veh.routesText || '-'}
+                          {isBookingPoint ? (
+                            <table className="w-full table-fixed sm:table-auto border-collapse text-[10px] sm:text-[11px] tabular-nums">
+                              <thead>
+                                <tr>
+                                  <th className="py-1.5 px-1 sm:px-2 text-left font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[26%] sm:w-auto">
+                                    গাড়ি নং
+                                  </th>
+                                  <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[14%] sm:w-auto">
+                                    টিকিট
+                                  </th>
+                                  <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[16%] sm:w-auto">
+                                    আসন
+                                  </th>
+                                  <th className="py-1.5 px-1 sm:px-2 text-right font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[20%] sm:w-auto">
+                                    নিট জমা
+                                  </th>
+                                  <th className="py-1.5 px-1.5 sm:px-2 text-left font-bold w-[24%] sm:w-auto">
+                                    রুট
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
+                                {vehicleRows.length > 0 ? (
+                                  vehicleRows.map((veh, idx) => (
+                                    <tr
+                                      key={veh.vehicleId || `${veh.regNo}-${idx}`}
+                                      className="odd:bg-white even:bg-[#f1f5f9] dark:odd:bg-[#0f1d36] dark:even:bg-[#132544] hover:bg-[#eff6ff] dark:hover:bg-[#1a3158] transition-colors"
                                     >
-                                      {veh.routesText || '-'}
+                                      <td className="py-1.5 px-1 sm:px-2 font-bold text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1] truncate">
+                                        <span title={veh.regNo}>{veh.regNo}</span>
+                                      </td>
+                                      <td className="py-1.5 px-1 sm:px-2 text-center font-semibold text-slate-900 dark:text-slate-200 border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                        {toBengaliDigits(veh.bookingsCount || 0)}
+                                      </td>
+                                      <td className="py-1.5 px-1 sm:px-2 text-center font-black text-[#00a854] dark:text-[#00ff7f] border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                        {toBengaliDigits(veh.seatsSold || 0)}
+                                      </td>
+                                      <td className="py-1.5 px-1 sm:px-2 text-right font-bold text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1] whitespace-nowrap">
+                                        {formatTaka(veh.total || 0)}
+                                      </td>
+                                      <td
+                                        className="py-1.5 px-1.5 sm:px-2 text-left text-slate-700 dark:text-slate-300 truncate sm:whitespace-normal"
+                                        title={veh.routesText || '-'}
+                                      >
+                                        {veh.routesText || '-'}
+                                      </td>
+                                    </tr>
+                                  ))
+                                ) : (
+                                  <tr>
+                                    <td
+                                      colSpan={5}
+                                      className="py-5 text-center text-[11px] text-slate-500 dark:text-slate-400"
+                                    >
+                                      এই সময়কালে আপনার কাউন্টার থেকে কোনো গাড়িতে আসন বিক্রয় হয়নি
                                     </td>
                                   </tr>
-                                ))
-                              ) : (
-                                <tr>
-                                  <td
-                                    colSpan={5}
-                                    className="py-5 text-center text-[11px] text-slate-500 dark:text-slate-400"
-                                  >
-                                    এই সময়কালে কোনো গাড়ির ট্রিপ তথ্য পাওয়া যায়নি
-                                  </td>
-                                </tr>
+                                )}
+                              </tbody>
+                              {vehicleRows.length > 0 && (
+                                <tfoot>
+                                  <tr className="bg-[#eef2f7] dark:bg-[#152647] border-t-2 border-[#b6c5d8] dark:border-[#4163a1] font-bold text-slate-950 dark:text-white">
+                                    <td className="py-1.5 px-1 sm:px-2 text-left border-r border-[#b6c5d8] dark:border-[#4163a1] truncate">
+                                      মোট ({toBengaliDigits(vehicleRows.length)})
+                                    </td>
+                                    <td className="py-1.5 px-1 sm:px-2 text-center border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                      {toBengaliDigits(totalVehicleBookingsCount)}
+                                    </td>
+                                    <td className="py-1.5 px-1 sm:px-2 text-center font-black text-[#00a854] dark:text-[#00ff7f] border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                      {toBengaliDigits(totalVehicleSeatsSold)}
+                                    </td>
+                                    <td className="py-1.5 px-1 sm:px-2 text-right font-black border-r border-[#b6c5d8] dark:border-[#4163a1] whitespace-nowrap">
+                                      {formatTaka(summary?.totalCollections || 0)}
+                                    </td>
+                                    <td className="py-1.5 px-1.5 sm:px-2 text-left text-[10px]">
+                                      নিজস্ব বিক্রয়
+                                    </td>
+                                  </tr>
+                                </tfoot>
                               )}
-                            </tbody>
-                            {vehicleRows.length > 0 && (
-                              <tfoot>
-                                <tr className="bg-[#eef2f7] dark:bg-[#152647] border-t-2 border-[#b6c5d8] dark:border-[#4163a1] font-bold text-slate-950 dark:text-white">
-                                  <td className="py-1.5 px-1 sm:px-2 text-left border-r border-[#b6c5d8] dark:border-[#4163a1] truncate">
-                                    মোট ({toBengaliDigits(vehicleRows.length)})
-                                  </td>
-                                  <td className="py-1.5 px-1 sm:px-2 text-center border-r border-[#b6c5d8] dark:border-[#4163a1]">
-                                    {toBengaliDigits(totalVehicleUpTrips)}
-                                  </td>
-                                  <td className="py-1.5 px-1 sm:px-2 text-center border-r border-[#b6c5d8] dark:border-[#4163a1]">
-                                    {toBengaliDigits(totalVehicleDownTrips)}
-                                  </td>
-                                  <td className="py-1.5 px-1 sm:px-2 text-center font-black border-r border-[#b6c5d8] dark:border-[#4163a1]">
-                                    {toBengaliDigits(totalVehicleAllTrips)}
-                                  </td>
-                                  <td className="py-1.5 px-1.5 sm:px-2 text-left text-[10px]">
-                                    ট্রিপ (১+১=১)
-                                  </td>
+                            </table>
+                          ) : (
+                            <table className="w-full table-fixed sm:table-auto border-collapse text-[10px] sm:text-[11px] tabular-nums">
+                              <thead>
+                                <tr>
+                                  <th className="py-1.5 px-1 sm:px-2 text-left font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[26%] sm:w-auto">
+                                    গাড়ি নং
+                                  </th>
+                                  <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[10%] sm:w-auto">
+                                    আপ
+                                  </th>
+                                  <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[12%] sm:w-auto">
+                                    ডাউন
+                                  </th>
+                                  <th className="py-1.5 px-1 sm:px-2 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] w-[12%] sm:w-auto">
+                                    মোট
+                                  </th>
+                                  <th className="py-1.5 px-1.5 sm:px-2 text-left font-bold w-[40%] sm:w-auto">
+                                    রুট সমুহ
+                                  </th>
                                 </tr>
-                              </tfoot>
-                            )}
-                          </table>
+                              </thead>
+                              <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
+                                {vehicleRows.length > 0 ? (
+                                  vehicleRows.map((veh, idx) => (
+                                    <tr
+                                      key={veh.vehicleId || `${veh.regNo}-${idx}`}
+                                      className="odd:bg-white even:bg-[#f1f5f9] dark:odd:bg-[#0f1d36] dark:even:bg-[#132544] hover:bg-[#eff6ff] dark:hover:bg-[#1a3158] transition-colors"
+                                    >
+                                      <td className="py-1.5 px-1 sm:px-2 font-bold text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1] truncate">
+                                        <span title={veh.regNo}>{veh.regNo}</span>
+                                        {veh.isNightHold && (
+                                          <span className="ml-1 inline-block px-1.5 py-0 text-[8.5px] font-bold vms-info-chip align-middle">
+                                            হোল্ড
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 px-1 sm:px-2 text-center font-semibold text-slate-900 dark:text-slate-200 border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                        {toBengaliDigits(veh.upTripCount || 0)}
+                                      </td>
+                                      <td className="py-1.5 px-1 sm:px-2 text-center font-semibold text-[#00a854] dark:text-[#00ff7f] border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                        {toBengaliDigits(veh.downTripCount || 0)}
+                                      </td>
+                                      <td className="py-1.5 px-1 sm:px-2 text-center font-black text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                        {toBengaliDigits(veh.totalTrips || 0)}
+                                      </td>
+                                      <td
+                                        className="py-1.5 px-1.5 sm:px-2 text-left text-slate-700 dark:text-slate-300 truncate sm:whitespace-normal"
+                                        title={veh.routesText || '-'}
+                                      >
+                                        {veh.routesText || '-'}
+                                      </td>
+                                    </tr>
+                                  ))
+                                ) : (
+                                  <tr>
+                                    <td
+                                      colSpan={5}
+                                      className="py-5 text-center text-[11px] text-slate-500 dark:text-slate-400"
+                                    >
+                                      এই সময়কালে কোনো গাড়ির ট্রিপ তথ্য পাওয়া যায়নি
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                              {vehicleRows.length > 0 && (
+                                <tfoot>
+                                  <tr className="bg-[#eef2f7] dark:bg-[#152647] border-t-2 border-[#b6c5d8] dark:border-[#4163a1] font-bold text-slate-950 dark:text-white">
+                                    <td className="py-1.5 px-1 sm:px-2 text-left border-r border-[#b6c5d8] dark:border-[#4163a1] truncate">
+                                      মোট ({toBengaliDigits(vehicleRows.length)})
+                                    </td>
+                                    <td className="py-1.5 px-1 sm:px-2 text-center border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                      {toBengaliDigits(totalVehicleUpTrips)}
+                                    </td>
+                                    <td className="py-1.5 px-1 sm:px-2 text-center border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                      {toBengaliDigits(totalVehicleDownTrips)}
+                                    </td>
+                                    <td className="py-1.5 px-1 sm:px-2 text-center font-black border-r border-[#b6c5d8] dark:border-[#4163a1]">
+                                      {toBengaliDigits(totalVehicleAllTrips)}
+                                    </td>
+                                    <td className="py-1.5 px-1.5 sm:px-2 text-left text-[10px]">
+                                      ট্রিপ (১+১=১)
+                                    </td>
+                                  </tr>
+                                </tfoot>
+                              )}
+                            </table>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1110,25 +1287,33 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                     className="vms-seatplan-route-header w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <TrendingUp className="w-4 h-4 shrink-0 text-[#15803d] dark:text-[#8cc63f]" />
+                      <TrendingUp className="w-4 h-4 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
                       <div className="min-w-0">
                         <h3 className="font-extrabold text-xs text-slate-900 dark:text-white truncate">
-                          কাউন্টার তালিকা (আপ ও ডাউন)
+                          {isBookingPoint
+                            ? user?.counterName
+                              ? `${user.counterName} — নিজস্ব হিসাব`
+                              : 'নিজস্ব কাউন্টার বিক্রয়'
+                            : 'কাউন্টার তালিকা (আপ ও ডাউন)'}
                         </h3>
-                        <p className="text-[10px] text-slate-600 dark:text-[#93c5fd] leading-tight truncate">
-                          আপ {toBengaliDigits(upCounters.length)} · ডাউন {toBengaliDigits(downCounters.length)} ·{' '}
+                        <p className="text-[10px] text-slate-600 dark:text-[#7cc4ff] leading-tight truncate">
+                          {isBookingPoint
+                            ? `আসন ${toBengaliDigits(summary?.seatsSold || 0)} · বুকিং ${toBengaliDigits(summary?.totalBookings || 0)} · `
+                            : `আপ ${toBengaliDigits(upCounters.length)} · ডাউন ${toBengaliDigits(downCounters.length)} · `}
                           {counterListOpen ? 'বন্ধ করতে টার্চ করুন' : 'দেখতে টার্চ/ক্লিক করুন'}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#e2faf4] text-[#0f594d] border border-[#5dd3b8] tabular-nums">
-                        {toBengaliDigits(counterRows.length)} কাউন্টার
+                      <span className="px-2 py-0.5 vms-info-chip text-[10px] font-extrabold tabular-nums">
+                        {isBookingPoint
+                          ? formatTaka(summary?.totalCollections || 0)
+                          : `${toBengaliDigits(counterRows.length)} কাউন্টার`}
                       </span>
                       {counterListOpen ? (
-                        <ChevronUp className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                        <ChevronUp className="w-4 h-4 text-slate-700 dark:text-white" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                        <ChevronDown className="w-4 h-4 text-slate-700 dark:text-white" />
                       )}
                     </div>
                   </button>
@@ -1155,7 +1340,8 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                         </div>
                       )}
 
-                      {(upCounters.length > 0 || downCounters.length === 0) &&
+                      {((isBookingPoint && upCounters.length > 0) ||
+                        (!isBookingPoint && (upCounters.length > 0 || downCounters.length === 0))) &&
                         renderCounterSubTable(
                           'আপ কাউন্টার',
                           upCounters,
@@ -1192,6 +1378,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
               canManageFuel={canManageFuel}
               canBookSeats={canBookSeats}
               defaultView={isFuelManager ? 'weekly_trends' : 'vehicle_trips'}
+              isCounterView={isBookingPoint}
             />
           </>
         )

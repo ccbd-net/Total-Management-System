@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { api } from '../services/api.ts';
-import type { Company } from '../types/index.ts';
+import type { Company, DemoPortalConfig, SubscriptionInquiry } from '../types/index.ts';
 import { toBengaliDigits, formatBengaliDate, getTodayDhakaDate } from '../utils/formatters.ts';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 import { DateInput } from '../components/DateInput.tsx';
+import { DeveloperDemoPortalManager } from '../components/DeveloperDemoPortalManager.tsx';
 import {
   Building2,
+  Inbox,
   Plus,
   Search,
   Edit,
@@ -82,6 +84,30 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
   const [cleaningOrphans, setCleaningOrphans] = useState<boolean>(false);
   const [savingLocal, setSavingLocal] = useState<boolean>(false);
 
+  // Developer Tabs: Companies vs Subscription Inbox
+  const [activeSection, setActiveSection] = useState<'companies' | 'inbox'>('companies');
+  const [demoConfig, setDemoConfig] = useState<DemoPortalConfig | null>(null);
+  const [inquiries, setInquiries] = useState<SubscriptionInquiry[]>([]);
+  const [unreadInquiriesCount, setUnreadInquiriesCount] = useState<number>(0);
+  const [loadingDemoAdmin, setLoadingDemoAdmin] = useState<boolean>(false);
+
+  const fetchDemoAdminData = async () => {
+    setLoadingDemoAdmin(true);
+    try {
+      const [cfgRes, inqRes] = await Promise.all([
+        api.getDemoPortalConfig(),
+        api.getSubscriptionInquiries(),
+      ]);
+      if (cfgRes?.config) setDemoConfig(cfgRes.config);
+      setInquiries(inqRes?.inquiries || []);
+      setUnreadInquiriesCount(inqRes?.newCount ?? 0);
+    } catch (err) {
+      console.error('Failed to load demo admin data:', err);
+    } finally {
+      setLoadingDemoAdmin(false);
+    }
+  };
+
   const fetchCompanies = async () => {
     setLoading(true);
     try {
@@ -104,7 +130,10 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
 
   useEffect(() => {
     fetchCompanies();
-  }, []);
+    if (isMasterAdmin) {
+      fetchDemoAdminData();
+    }
+  }, [isMasterAdmin]);
 
   const calculateDaysRemaining = (expiryDate: string): number => {
     const today = new Date(getTodayDhakaDate()).getTime();
@@ -162,7 +191,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
         throw new Error('ঐচ্ছিক পিন অবশ্যই ৪ থেকে ৬ ডিজিটের সংখ্যা হতে হবে।');
       }
       if (cleanPwd && cleanPwd.length < 4) {
-        throw new Error('ম্যানেজার-১ পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+        throw new Error('সিস্টেম এডমিনিস্ট্রেটর পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
       }
 
       if (editingCompany) {
@@ -182,7 +211,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
         setSuccessMsg(`কোম্পানি "${name}" এর সাবস্ক্রিপশন ও লোগো তথ্য সফলভাবে আপডেট হয়েছে!`);
       } else {
         if (!cleanPin && !cleanPwd) {
-          throw new Error('নতুন কোম্পানির ম্যানেজার-১ এর জন্য পাসওয়ার্ড (অথবা ঐচ্ছিক পিন) দিন।');
+          throw new Error('নতুন কোম্পানির সিস্টেম এডমিনিস্ট্রেটরের জন্য পাসওয়ার্ড (অথবা ঐচ্ছিক পিন) দিন।');
         }
         await api.createCompany({
           name,
@@ -197,7 +226,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
           password: cleanPwd || undefined,
           pin: cleanPin || undefined,
         });
-        setSuccessMsg(`নতুন কোম্পানি "${name}" সফলভাবে যুক্ত হয়েছে! ম্যানেজার-১ নিজের আইডি ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।`);
+        setSuccessMsg(`নতুন কোম্পানি "${name}" সফলভাবে যুক্ত হয়েছে! সিস্টেম এডমিনিস্ট্রেটর নিজের আইডি ও পাসওয়ার্ড দিয়ে লগইন করতে পারবেন।`);
       }
       setIsModalOpen(false);
       await fetchCompanies();
@@ -326,7 +355,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
     e.preventDefault();
     if (!resetModalCompany) return;
     if (!newAdminLoginId.trim() && !newAdminEmail.trim()) {
-      setResetErrorMsg('ম্যানেজার-১ লগইন আইডি অথবা ইমেইল দিন।');
+      setResetErrorMsg('সিস্টেম এডমিনিস্ট্রেটর লগইন আইডি অথবা ইমেইল দিন।');
       return;
     }
     const cleanPin = newPin.trim();
@@ -352,7 +381,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
         password: cleanPwd || undefined,
         pin: cleanPin || undefined,
       });
-      setSuccessMsg(`কোম্পানি "${resetModalCompany.name}" এর ম্যানেজার-১ অ্যাক্সেস সফলভাবে রিসেট হয়েছে!`);
+      setSuccessMsg(`কোম্পানি "${resetModalCompany.name}" এর সিস্টেম এডমিনিস্ট্রেটর অ্যাক্সেস সফলভাবে রিসেট হয়েছে!`);
       setResetModalCompany(null);
       await fetchCompanies();
     } catch (err: any) {
@@ -586,6 +615,65 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
         </div>
       )}
 
+      {/* Developer Section Switcher */}
+      {isMasterAdmin && (
+        <div className="vms-tab-group p-1.5 rounded-xl grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveSection('companies')}
+            className={`px-3 py-2 min-h-[42px] rounded-lg text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              activeSection === 'companies' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">কোম্পানি তালিকা ({toBengaliDigits(companies.length)})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('inbox')}
+            className={`px-3 py-2 min-h-[42px] rounded-lg text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+              activeSection === 'inbox' ? 'vms-tab-selected' : 'vms-tab-idle'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">সাবস্ক্রিপশন ইনবক্স</span>
+            {unreadInquiriesCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                  activeSection === 'inbox'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-rose-600 text-white'
+                }`}
+              >
+                {toBengaliDigits(unreadInquiriesCount)}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {isMasterAdmin && activeSection !== 'companies' ? (
+        <DeveloperDemoPortalManager
+          mode={activeSection}
+          config={demoConfig}
+          inquiries={inquiries}
+          loadingData={loadingDemoAdmin}
+          onConfigUpdated={(nextCfg) => setDemoConfig(nextCfg)}
+          onRefreshAll={async () => {
+            await Promise.all([fetchDemoAdminData(), fetchCompanies()]);
+          }}
+          onNotifySuccess={(msg) => {
+            setErrorMsg('');
+            setSuccessMsg(msg);
+          }}
+          onNotifyError={(msg) => {
+            setSuccessMsg('');
+            setErrorMsg(msg);
+          }}
+        />
+      ) : (
+      <>
       {/* Excel-Sheet 3-Column KPI Matrix */}
       <div className="bg-slate-200 border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
         <div className="grid grid-cols-3 gap-px">
@@ -700,7 +788,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                       <h3 className="font-bold text-xs truncate">{c.name}</h3>
                       <div className="text-[10px] text-[#dbeafe] flex items-center gap-1">
                         <Lock className="w-2.5 h-2.5" />
-                        <span>ম্যানেজার-১ আইডি গোপন</span>
+                        <span>সিস্টেম এডমিন আইডি গোপন</span>
                       </div>
                     </div>
                   </div>
@@ -809,7 +897,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                         setResetErrorMsg('');
                       }}
                       className="p-1 text-[#1d4ed8] dark:text-[#5ceeff] hover:bg-[#eff6ff] dark:hover:bg-[#1d345e] rounded transition-colors cursor-pointer"
-                      title="ম্যানেজার-১ আইডি, ইমেইল ও পাসওয়ার্ড/পিন রিসেট করুন"
+                      title="সিস্টেম এডমিনিস্ট্রেটর আইডি, ইমেইল ও পাসওয়ার্ড/পিন রিসেট করুন"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
                     </button>
@@ -853,6 +941,8 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
           </p>
         </div>
       )}
+      </>
+      )}
 
       {/* Add / Edit Company Modal */}
       {isModalOpen && (
@@ -864,7 +954,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                   {editingCompany ? 'কোম্পানি তথ্য ও সাবস্ক্রিপশন সম্পাদনা' : 'নতুন কোম্পানি ও সাবস্ক্রিপশন তৈরি'}
                 </h3>
                 <p className="text-[11px] text-[#dbeafe] truncate">
-                  কোম্পানির নাম, লোগো, ম্যানেজার-১ এর প্রাথমিক আইডি/পাসওয়ার্ড ও মেয়াদ দিন
+                  কোম্পানির নাম, লোগো, সিস্টেম এডমিনের প্রাথমিক আইডি/পাসওয়ার্ড ও মেয়াদ দিন
                 </p>
               </div>
               <button
@@ -990,7 +1080,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      ম্যানেজার-১ লগইন আইডি {editingCompany ? '(রিসেট করতে চাইলে)' : '*'}
+                      সিস্টেম এডমিন লগইন আইডি {editingCompany ? '(রিসেট করতে চাইলে)' : '*'}
                     </label>
                     <input
                       type="text"
@@ -1005,7 +1095,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1">
                       <Mail className="w-3.5 h-3.5 text-[#1d4ed8]" />
-                      <span>ম্যানেজার-১ ইমেইল (ঐচ্ছিক)</span>
+                      <span>সিস্টেম এডমিন ইমেইল (ঐচ্ছিক)</span>
                     </label>
                     <input
                       type="email"
@@ -1020,7 +1110,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-800 mb-1">
-                      ম্যানেজার-১ পাসওয়ার্ড (৪+ অক্ষর, ইচ্ছেমতো) {editingCompany ? '(বদলাতে চাইলে)' : '*'}
+                      সিস্টেম এডমিন পাসওয়ার্ড (৪+ অক্ষর, ইচ্ছেমতো) {editingCompany ? '(বদলাতে চাইলে)' : '*'}
                     </label>
                     <input
                       type="password"
@@ -1141,7 +1231,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                   <KeyRound className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="font-bold text-sm text-white truncate">ম্যানেজার-১ লগইন আইডি ও পাসওয়ার্ড রিসেট</h3>
+                  <h3 className="font-bold text-sm text-white truncate">সিস্টেম এডমিন লগইন আইডি ও পাসওয়ার্ড রিসেট</h3>
                   <div className="text-[11px] text-[#dbeafe] truncate">{resetModalCompany.name}</div>
                 </div>
               </div>
@@ -1165,7 +1255,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    ম্যানেজার-১ লগইন আইডি
+                    সিস্টেম এডমিন লগইন আইডি
                   </label>
                   <input
                     type="text"
@@ -1178,7 +1268,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800 mb-1">
-                    ম্যানেজার-১ ইমেইল (ঐচ্ছিক)
+                    সিস্টেম এডমিন ইমেইল (ঐচ্ছিক)
                   </label>
                   <input
                     type="email"
@@ -1199,7 +1289,7 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="পাসওয়ার্ড সেট করুন"
-                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     />
                   </div>
 
@@ -1213,13 +1303,13 @@ export const CompanyAdminPage: React.FC<CompanyAdminPageProps> = ({ onOpenSettin
                       value={newPin}
                       onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="ঐচ্ছিক (খালি রাখতে পারেন)"
-                      className="w-full px-3 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
+                      className="w-full px-3.5 py-2.5 bg-[#f8fafc] border border-slate-200 rounded-xl text-xs text-slate-900 font-mono font-bold outline-none focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]"
                     />
                   </div>
                 </div>
 
                 <div className="text-[10px] text-slate-600">
-                  এই নতুন আইডি/ইমেইল এবং পাসওয়ার্ড (অথবা ঐচ্ছিক পিন) দিয়ে ম্যানেজার-১ লগইন করতে পারবেন এবং পরে ভেতর থেকে নিজেই পরিবর্তন করে নিতে পারবেন।
+                  এই নতুন আইডি/ইমেইল এবং পাসওয়ার্ড (অথবা ঐচ্ছিক পিন) দিয়ে সিস্টেম এডমিনিস্ট্রেটর লগইন করতে পারবেন এবং পরে ভেতর থেকে নিজেই পরিবর্তন করে নিতে পারবেন।
                 </div>
               </div>
 

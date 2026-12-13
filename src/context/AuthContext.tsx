@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { User } from '../types/index.ts';
+import type { User, DemoLoginSlot } from '../types/index.ts';
 import { api } from '../services/api.ts';
 
 interface LoginParams {
@@ -27,9 +27,13 @@ interface AuthContextType {
   activeCompanyId: string | null;
   setActiveCompanyId: (id: string | null) => void;
   login: (params: LoginParams) => Promise<void>;
+  demoLogin: (params: { companySlug?: string; slot: DemoLoginSlot }) => Promise<void>;
   logout: () => Promise<void>;
   hasRole: (roles: Array<User['role']>) => boolean;
   isSystemDeveloper: boolean;
+  isSystemAdmin: boolean;
+  isManagingDirector: boolean;
+  isManagerRole: boolean;
   isCompanyMasterAdmin: boolean;
   isCompanyAdmin: boolean;
   isMasterAdmin: boolean;
@@ -46,6 +50,14 @@ interface AuthContextType {
   canAccessRoadBooking: boolean;
   canManageFuel: boolean;
   canManageTrips: boolean;
+  canAccessSettings: boolean;
+  canManageUsers: boolean;
+  canManageStaffDirectory: boolean;
+  canManageVehicles: boolean;
+  canDeleteTrips: boolean;
+  canDeleteTripExpenses: boolean;
+  canDeleteFuelEntries: boolean;
+  canEditOwnCredentials: boolean;
   refreshUser: () => Promise<void>;
   updateOwnCredentials: (params: UpdateCredentialsParams) => Promise<{ message: string }>;
 }
@@ -145,6 +157,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(res.user);
   };
 
+  const demoLogin = async (params: { companySlug?: string; slot: DemoLoginSlot }) => {
+    const res = await api.demoLogin(params);
+    localStorage.setItem('zb_auth_token', res.token);
+    if (res.user.companyId && !isUserSystemDev(res.user)) {
+      localStorage.setItem('zb_active_company_id', res.user.companyId);
+      setActiveCompanyIdState(res.user.companyId);
+    } else {
+      localStorage.removeItem('zb_active_company_id');
+      setActiveCompanyIdState(null);
+    }
+    setToken(res.token);
+    setUser(res.user);
+  };
+
   const logout = async () => {
     try {
       await api.logout();
@@ -173,23 +199,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isSystemDeveloper = Boolean(
     (user?.role === 'system_developer' || user?.role === 'super_admin') && !user?.companyId
   );
-  const isCompanyManager = Boolean(
-    user?.companyId &&
-      (user?.role === 'manager_1' ||
-        user?.role === 'manager_2' ||
-        user?.role === 'manager_3' ||
-        user?.role === 'master_admin' ||
-        user?.role === 'company_admin' ||
-        user?.role === 'moderator')
-  );
-  const isCompanyMasterAdmin = isCompanyManager;
-  const isCompanyAdmin = isCompanyManager;
-  const isManager1Only = Boolean(
+  const isSystemAdmin = Boolean(
     user?.companyId &&
       (user?.role === 'manager_1' ||
         user?.role === 'master_admin' ||
         user?.role === 'company_admin')
   );
+  const isManagingDirector = Boolean(
+    user?.companyId &&
+      (user?.role === 'md_1' ||
+        user?.role === 'md_2' ||
+        user?.role === 'md_3' ||
+        user?.role === 'manager_2' ||
+        user?.role === 'moderator')
+  );
+  const isManagerRole = Boolean(user?.companyId && user?.role === 'manager_3');
+  const isCompanyManager = isSystemAdmin || isManagingDirector || isManagerRole;
+  const isCompanyMasterAdmin = isCompanyManager;
+  const isCompanyAdmin = isCompanyManager;
+  const isManager1Only = isSystemAdmin;
   const isAdvisor = user?.role === 'advisor';
   const isMasterAdmin = isSystemDeveloper || isCompanyManager;
   const isModerator = isMasterAdmin;
@@ -206,6 +234,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const canManageFuel = isModerator || isFuelManager;
   const canManageTrips = isMasterAdmin || isCoordinator;
+  const canAccessSettings = isSystemDeveloper || isSystemAdmin;
+  const canManageUsers = isSystemAdmin;
+  const canManageStaffDirectory = isCompanyManager;
+  const canManageVehicles = isSystemAdmin;
+  const canDeleteTrips = isSystemAdmin || isCoordinator;
+  const canDeleteTripExpenses = isSystemAdmin;
+  const canDeleteFuelEntries = isSystemAdmin || isFuelManager;
+  const canEditOwnCredentials = Boolean(user && !isManagingDirector && !isManagerRole);
 
   return (
     <AuthContext.Provider
@@ -219,6 +255,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         hasRole,
         isSystemDeveloper,
+        isSystemAdmin,
+        isManagingDirector,
+        isManagerRole,
         isCompanyMasterAdmin,
         isCompanyAdmin,
         isMasterAdmin,
@@ -235,8 +274,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canAccessRoadBooking,
         canManageFuel,
         canManageTrips,
+        canAccessSettings,
+        canManageUsers,
+        canManageStaffDirectory,
+        canManageVehicles,
+        canDeleteTrips,
+        canDeleteTripExpenses,
+        canDeleteFuelEntries,
+        canEditOwnCredentials,
         refreshUser,
         updateOwnCredentials,
+        demoLogin,
       }}
     >
       {children}

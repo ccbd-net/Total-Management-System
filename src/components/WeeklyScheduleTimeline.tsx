@@ -222,26 +222,26 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
   return (
     <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
       {/* Top Timeline Controls Bar */}
-      <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#f8fafc]">
-        <div>
-          <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#1d4ed8]" />
-            <span>সাপ্তাহিক গাড়ি ও ট্রিপ টাইমলাইন ক্যালেন্ডার</span>
+      <div className="p-2.5 sm:p-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 sm:gap-3 bg-[#f8fafc]">
+        <div className="min-w-0">
+          <h3 className="text-xs sm:text-base font-black text-slate-900 flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-[#1d4ed8] shrink-0" />
+            <span className="truncate">সাপ্তাহিক গাড়ি ও ট্রিপ টাইমলাইন ক্যালেন্ডার</span>
           </h3>
-          <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#1e3a8a]" />
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[11px] sm:text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm bg-[#1e3a8a]" />
               <span>আপ ট্রিপ (UP)</span>
             </span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#1d4ed8]" />
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-sm bg-[#1d4ed8]" />
               <span>ডাউন ট্রিপ (DOWN)</span>
             </span>
             {canManageTrips && (
               <>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#1d4ed8] font-medium">
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span className="text-[#1d4ed8] font-medium hidden sm:inline">
                   ট্রিপ কার্ড টেনে অন্য দিন বা গাড়িতে পরিবর্তন করুন অথবা পুনর্বিন্যাস বোতামে ক্লিক করুন
                 </span>
               </>
@@ -249,21 +249,22 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
           </div>
         </div>
 
-        {/* Week Navigation */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Week Navigation — Always Fits 100% Inside Screen Width */}
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5 w-full lg:w-auto shrink-0">
           <button
             type="button"
             onClick={() => onChangeWeekStartDate(addDaysToDateStr(weekStartDate, -7))}
-            className="px-3 py-1.5 bg-white hover:bg-[#eff6ff] text-slate-800 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            className="px-2 sm:px-3 py-1.5 bg-white hover:bg-[#eff6ff] text-slate-800 border border-slate-200 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-0.5 sm:gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ChevronLeft className="w-3.5 h-3.5" />
-            <span>পূর্ববর্তী সপ্তাহ</span>
+            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">আগের</span>
+            <span className="hidden sm:inline">পূর্ববর্তী সপ্তাহ</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeWeekStartDate(getWeekStartSaturday(todayStr))}
-            className="px-3.5 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+            className="px-2 sm:px-3.5 py-1.5 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums text-center truncate"
           >
             {startHeader.shortDate} — {endHeader.shortDate}
           </button>
@@ -271,10 +272,11 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
           <button
             type="button"
             onClick={() => onChangeWeekStartDate(addDaysToDateStr(weekStartDate, 7))}
-            className="px-3 py-1.5 bg-white hover:bg-[#eff6ff] text-slate-800 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            className="px-2 sm:px-3 py-1.5 bg-white hover:bg-[#eff6ff] text-slate-800 border border-slate-200 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-0.5 sm:gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <span>পরবর্তী সপ্তাহ</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            <span className="sm:hidden">পরবর্তী</span>
+            <span className="hidden sm:inline">পরবর্তী সপ্তাহ</span>
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
       </div>
@@ -289,7 +291,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto relative">
+        <div className="w-full max-w-full overflow-x-auto overscroll-x-contain touch-pan-x touch-pan-y [WebkitOverflowScrolling:touch] relative">
           {loading && (
             <div className="absolute inset-0 z-20 bg-white/60 backdrop-blur-[1px] flex items-center justify-center">
               <div className="flex items-center gap-2 px-4 py-2 bg-[#1d4ed8] text-white rounded-xl text-xs font-bold shadow-md">
@@ -299,11 +301,12 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
             </div>
           )}
 
-          <table className="w-full min-w-[1080px] border-collapse text-xs">
+          <table className="w-full min-w-[880px] sm:min-w-[1060px] border-collapse text-xs">
             <thead>
               <tr className="bg-[#1d4ed8] text-white border-b border-[#1e40af]">
-                <th className="w-52 min-w-[208px] sticky left-0 z-10 bg-[#1d4ed8] border-r border-[#1e40af] px-4 py-3 text-left font-black text-white">
-                  গাড়ি ও মালিক (সপ্তাহের লেন)
+                <th className="w-[106px] min-w-[106px] sm:w-44 sm:min-w-[176px] sticky left-0 z-10 bg-[#1d4ed8] border-r border-[#1e40af] px-2 py-2 sm:px-3 sm:py-2.5 text-left font-black text-white whitespace-normal">
+                  <span className="sm:hidden">গাড়ি ও মালিক</span>
+                  <span className="hidden sm:inline">গাড়ি ও মালিক (সপ্তাহের লেন)</span>
                 </th>
                 {weekDays.map((dayStr) => {
                   const { dayName, shortDate } = formatDayColumnHeader(dayStr);
@@ -313,19 +316,19 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                   return (
                     <th
                       key={dayStr}
-                      className={`min-w-[130px] border-r last:border-r-0 border-[#1e40af] px-2.5 py-2.5 text-left align-top ${
+                      className={`min-w-[110px] sm:min-w-[130px] border-r last:border-r-0 border-[#1e40af] px-2 py-2 text-left align-top ${
                         isToday ? 'bg-[#1e40af]' : ''
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-black text-xs text-white">
+                        <span className="font-black text-[11px] sm:text-xs text-white">
                           {dayName} {isToday ? '· আজ' : ''}
                         </span>
-                        <span className="text-[11px] font-mono tabular-nums text-[#dbeafe] font-semibold">
+                        <span className="text-[10px] sm:text-[11px] font-mono tabular-nums text-[#dbeafe] font-semibold">
                           {toBengaliDigits(dayCount)} ট্রিপ
                         </span>
                       </div>
-                      <div className="text-[11px] font-semibold mt-0.5 tabular-nums text-[#bfdbfe]">
+                      <div className="text-[10px] sm:text-[11px] font-semibold mt-0.5 tabular-nums text-[#bfdbfe]">
                         {shortDate}
                       </div>
                     </th>
@@ -343,15 +346,15 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                 return (
                   <tr key={veh.id} className="group odd:bg-white even:bg-[#f1f5f9]">
                     {/* Sticky Vehicle Swimlane Header */}
-                    <td className="sticky left-0 z-10 bg-white group-even:bg-[#f1f5f9] group-hover:bg-[#eff6ff] border-r border-slate-200 px-4 py-3 align-top transition-colors">
-                      <div className="font-mono tabular-nums font-black text-slate-900 text-xs">
+                    <td className="w-[106px] min-w-[106px] sm:w-44 sm:min-w-[176px] sticky left-0 z-10 bg-white group-even:bg-[#f1f5f9] group-hover:bg-[#eff6ff] border-r border-slate-200 px-2 py-2 sm:px-3 sm:py-2.5 align-top transition-colors">
+                      <div className="font-mono tabular-nums font-black text-slate-900 text-[11px] sm:text-xs leading-tight">
                         {veh.regNo}
                       </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5 truncate max-w-[170px]">
+                      <div className="text-[10px] sm:text-[11px] text-slate-600 mt-0.5 truncate max-w-[92px] sm:max-w-[160px]">
                         {veh.ownerName || 'সাধারণ'} · {toBengaliDigits(getEffectiveSeatCapacity(veh.seatCapacity, veh.hasEngineCoverSeats))} সিট
                       </div>
-                      <div className="text-[11px] font-semibold text-[#1d4ed8] mt-1 tabular-nums">
-                        সাপ্তাহিক: {toBengaliDigits(vehWeekTrips.length)} টি ট্রিপ
+                      <div className="text-[10px] sm:text-[11px] font-semibold text-[#1d4ed8] mt-0.5 tabular-nums">
+                        {toBengaliDigits(vehWeekTrips.length)} ট্রিপ
                       </div>
                     </td>
 
@@ -371,7 +374,7 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                           onDragOver={(e) => handleDragOver(e, veh.id, dayStr)}
                           onDragLeave={() => setDragOverCell(null)}
                           onDrop={(e) => handleDrop(e, veh.id, dayStr)}
-                          className={`border-r last:border-r-0 border-slate-200 p-2 align-top min-h-[96px] transition-colors ${
+                          className={`border-r last:border-r-0 border-slate-200 p-1.5 sm:p-2 align-top transition-colors ${
                             isDragOver
                               ? 'bg-[#eff6ff] ring-2 ring-inset ring-[#1d4ed8]'
                               : isToday
@@ -379,9 +382,9 @@ export const WeeklyScheduleTimeline: React.FC<WeeklyScheduleTimelineProps> = ({
                               : ''
                           }`}
                         >
-                          <div className="space-y-2 min-h-[76px]">
+                          <div className="space-y-1.5 min-h-[54px] sm:min-h-[64px]">
                             {cellTrips.length === 0 ? (
-                              <div className="h-[72px] rounded-xl border border-dashed border-slate-300 flex items-center justify-center text-[10px] text-slate-500">
+                              <div className="h-[52px] sm:h-[62px] rounded-xl border border-dashed border-slate-300 flex items-center justify-center text-[10px] text-slate-500">
                                 {isDragOver ? 'এখানে ছেড়ে দিন' : 'ফাঁকা স্লট'}
                               </div>
                             ) : (

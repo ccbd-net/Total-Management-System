@@ -8,10 +8,10 @@ const PUBLIC_DIR = path.resolve(ROOT_DIR, 'public');
 const DIST_DIR = path.resolve(ROOT_DIR, 'dist');
 const BRAND_DATA_DIR = path.resolve(ROOT_DIR, 'data', 'brand');
 const DEFAULT_SOURCE_IMAGE = path.resolve(
-  PUBLIC_DIR,
+  ROOT_DIR,
+  'server',
   'assets',
-  'aistudio',
-  '1795788013102_417ccb35.jpg'
+  'default-logo.jpg'
 );
 
 export const BRAND_ASSET_FILENAMES = [

@@ -27,6 +27,7 @@ import {
 import { compareVehicleRegNo, sortVehiclesAscending } from '../utils/sortUtils.ts';
 import { normalizeRegNo } from '../utils/whatsapp.ts';
 import { downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
+import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import { DateInput } from '../components/DateInput.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import {
@@ -76,8 +77,15 @@ interface TripExpensesPageProps {
 }
 
 export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybillReport }) => {
-  const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin, isManager1Only } =
-    useAuth();
+  const {
+    user,
+    isSystemDeveloper,
+    isMasterAdmin,
+    isModerator,
+    isCompanyAdmin,
+    isManager1Only,
+    canDeleteTripExpenses,
+  } = useAuth();
   const canEdit = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin));
   const canManageLocks = Boolean(!isSystemDeveloper && isManager1Only);
 
@@ -204,7 +212,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
   const handleDeleteCategory = (cat: TripExpenseCategoryConfig) => {
     if (!canEdit) return;
     if (isCatLockedForUser(cat)) {
-      setErrorMsg('লকড করা খাত শুধুমাত্র মাস্টার এডমিন (ম্যানেজার-০১) মুছতে পারবেন।');
+      setErrorMsg('লকড করা খাত শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর মুছতে পারবেন।');
       return;
     }
     setCategories((prev) => {
@@ -252,7 +260,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
   const handleCopyUpToDown = (cat: TripExpenseCategoryConfig) => {
     if (!canEdit) return;
     if (!canManageLocks && cat.isDownLocked) {
-      setErrorMsg('ডাউন এমাউন্ট লকড থাকায় শুধু মাস্টার এডমিন (ম্যানেজার-০১) বদলাতে পারবেন।');
+      setErrorMsg('ডাউন এমাউন্ট লকড থাকায় শুধু সিস্টেম এডমিনিস্ট্রেটর বদলাতে পারবেন।');
       return;
     }
     handleUpdateCategory(cat.id, { defaultDownAmount: cat.defaultUpAmount || 0 });
@@ -367,7 +375,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
   const handleSavePresets = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageLocks) {
-      setErrorMsg('অফিস খাত প্রিসেট ও লক কেবল মাস্টার এডমিন (ম্যানেজার-০১) সংরক্ষণ করতে পারবেন।');
+      setErrorMsg('অফিস খাত প্রিসেট ও লক কেবল সিস্টেম এডমিনিস্ট্রেটর সংরক্ষণ করতে পারবেন।');
       return;
     }
     setErrorMsg('');
@@ -473,7 +481,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
   }, [filteredDbRows]);
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget || !canEdit) return;
+    if (!deleteTarget || !canDeleteTripExpenses) return;
     setDeleting(true);
     setErrorMsg('');
     setSuccessMsg('');
@@ -587,7 +595,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
   return (
     <div className="space-y-3.5">
       {/* Top Header Banner */}
-      <div className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] shadow-2xs overflow-hidden print:hidden">
+      <div className="bg-white dark:bg-[#0f1d36] rounded-[8px] border border-slate-200 dark:border-[#1e3358] shadow-2xs overflow-hidden print:hidden">
         <div className="bg-[#1d4ed8] px-4 py-3 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <Factory className="w-5 h-5 text-[#bfdbfe] shrink-0" />
@@ -606,92 +614,76 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
               <button
                 type="button"
                 onClick={() => onOpenWaybillReport(todayStr)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#1e3a8a] hover:bg-slate-100 rounded-lg text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                className="vms-bevel-btn vms-glow-cyan inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-xs font-extrabold cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-4 h-4 text-[#1d4ed8]" />
-                <span>ওয়েবিলে সরাসরি খরচ এন্ট্রি দিন</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+                <FileSpreadsheet className="w-4 h-4 text-[#0091d5] dark:text-[#00f0ff]" />
+                <span className="vms-neon-label">ওয়েবিলে সরাসরি খরচ এন্ট্রি দিন</span>
+                <ExternalLink className="w-3.5 h-3.5 text-[#0091d5] dark:text-[#00f0ff]" />
               </button>
             )}
 
             <button
               type="button"
               onClick={loadData}
-              className="p-2 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-lg border border-[#3b82f6]/40 cursor-pointer"
+              className="vms-bevel-btn vms-glow-blue p-2 rounded-[6px] cursor-pointer"
               title="রিফ্রেশ"
             >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 text-[#1d63ff] dark:text-[#2b95ff] ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
 
         {/* 3 Clean Factory & Database Sub-Tabs (Single-line scrollable) */}
-        <div className="px-2.5 py-1.5 bg-[#f8fafc] dark:bg-[#0b162c] border-t border-slate-200 dark:border-[#1e3358] flex items-center gap-1.5 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('category_factory')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'category_factory'
-                ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
-                : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span>১. ট্রিপ খরচ খাত ফ্যাক্টরী</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+        <div className="px-2.5 py-2 bg-[#f8fafc] dark:bg-[#070d18] border-t border-slate-200 dark:border-[#1e3358]">
+          <div className="vms-tab-group rounded-[8px] p-1.5 flex items-center gap-1.5 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('category_factory')}
+              className={`px-2.5 py-1.5 rounded-[6px] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'category_factory'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
+                  ? 'vms-tab-selected vms-glow-blue'
+                  : 'vms-tab-idle vms-glow-blue'
               }`}
             >
-              {toBengaliDigits(categories.filter((c) => c.enabled).length)}
-            </span>
-          </button>
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#1d63ff] dark:text-[#2b95ff] shrink-0" />
+              <span className="vms-neon-label">১. ট্রিপ খরচ খাত ফ্যাক্টরী</span>
+              <span className="px-1.5 py-0.2 vms-info-chip text-[10px] font-bold">
+                {toBengaliDigits(categories.filter((c) => c.enabled).length)}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('office_factory')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'office_factory'
-                ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
-                : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5 shrink-0" />
-            <span>২. ৩য় অংশ অফিস খাত ও লক</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+            <button
+              type="button"
+              onClick={() => setActiveTab('office_factory')}
+              className={`px-2.5 py-1.5 rounded-[6px] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'office_factory'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
+                  ? 'vms-tab-selected vms-glow-amber'
+                  : 'vms-tab-idle vms-glow-amber'
               }`}
             >
-              {toBengaliDigits(presets.filter((p) => p.enabled).length)}
-            </span>
-          </button>
+              <Lock className="w-3.5 h-3.5 text-[#d97706] dark:text-[#ffd000] shrink-0" />
+              <span className="vms-neon-label">২. ৩য় অংশ অফিস খাত ও লক</span>
+              <span className="px-1.5 py-0.2 vms-info-chip text-[10px] font-bold">
+                {toBengaliDigits(presets.filter((p) => p.enabled).length)}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('expense_database')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1.5 border cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'expense_database'
-                ? 'bg-[#1d4ed8] text-white border-[#1e40af] shadow-xs'
-                : 'bg-white dark:bg-[#0f1d36] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-[#1e3358] hover:bg-slate-50'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5 shrink-0" />
-            <span>৩. খরচের ডাটাবেজ</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+            <button
+              type="button"
+              onClick={() => setActiveTab('expense_database')}
+              className={`px-2.5 py-1.5 rounded-[6px] text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'expense_database'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-100 dark:bg-[#162744] text-slate-600 dark:text-slate-300'
+                  ? 'vms-tab-selected vms-glow-emerald'
+                  : 'vms-tab-idle vms-glow-emerald'
               }`}
             >
-              {toBengaliDigits(dbExpenses.length)}
-            </span>
-          </button>
+              <Database className="w-3.5 h-3.5 text-[#00a854] dark:text-[#00ff7f] shrink-0" />
+              <span className="vms-neon-label">৩. খরচের ডাটাবেজ</span>
+              <span className="px-1.5 py-0.2 vms-info-chip text-[10px] font-bold">
+                {toBengaliDigits(dbExpenses.length)}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -727,13 +719,13 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold tabular-nums">
-              <span className="px-2 py-0.5 rounded-lg bg-[#eff6ff] dark:bg-[#0f1d36] border border-[#bfdbfe] dark:border-[#1e3358] text-[#1e3a8a] dark:text-[#38bdf8] whitespace-nowrap">
+              <span className="px-2 py-0.5 vms-info-chip whitespace-nowrap">
                 আপ ফিক্সড: {formatTaka(factoryUpLockedSum)}
               </span>
-              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-[#00ff88] whitespace-nowrap">
+              <span className="px-2 py-0.5 vms-info-chip whitespace-nowrap">
                 ডাউন ফিক্সড: {formatTaka(factoryDownLockedSum)}
               </span>
-              <span className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 whitespace-nowrap">
+              <span className="px-2 py-0.5 vms-info-chip whitespace-nowrap">
                 লকড খাত: {toBengaliDigits(factoryLockedCount)} টি
               </span>
             </div>
@@ -902,7 +894,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
                                   : 'bg-white dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-500'
                               }`}
-                              title={cat.isUpLocked ? 'আপ লকড (মাস্টার এডমিন)' : 'আপ লক করুন'}
+                              title={cat.isUpLocked ? 'আপ লকড (সিস্টেম এডমিন)' : 'আপ লক করুন'}
                             >
                               {cat.isUpLocked ? (
                                 <Lock className="w-3.5 h-3.5" />
@@ -955,7 +947,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300'
                                   : 'bg-white dark:bg-[#0b162c] border-slate-200 dark:border-[#1e3358] text-slate-500'
                               }`}
-                              title={cat.isDownLocked ? 'ডাউন লকড (মাস্টার এডমিন)' : 'ডাউন লক করুন'}
+                              title={cat.isDownLocked ? 'ডাউন লকড (সিস্টেম এডমিন)' : 'ডাউন লক করুন'}
                             >
                               {cat.isDownLocked ? (
                                 <Lock className="w-3.5 h-3.5" />
@@ -1074,7 +1066,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
               <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
                 {canManageLocks
                   ? 'এখানে সেট করা স্থায়ী খাত, এমাউন্ট ও তালা ওয়েবিলের ৩য় অংশে স্বয়ংক্রিয়ভাবে লোড হবে'
-                  : 'আপনি প্রিসেট তালিকা দেখতে পারছেন। পরিবর্তন কেবল মাস্টার এডমিন (ম্যানেজার-০১) করতে পারবেন।'}
+                  : 'আপনি প্রিসেট তালিকা দেখতে পারছেন। পরিবর্তন কেবল সিস্টেম এডমিনিস্ট্রেটর করতে পারবেন।'}
               </p>
             </div>
           </div>
@@ -1493,15 +1485,39 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
             className="bg-white dark:bg-[#0f1d36] rounded-xl border border-slate-200 dark:border-[#1e3358] overflow-hidden"
           >
             <div className="px-4 py-2.5 bg-[#1e3a8a] text-white flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs sm:text-sm font-black">
-                  {user?.company?.name || 'কোম্পানি'} — কেন্দ্রীয় খরচের ডাটাবেজ
-                </h3>
-                <p className="text-[10.5px] text-[#dbeafe]">
-                  {showAllDates
-                    ? 'সকল তারিখের সংরক্ষিত রেকর্ড'
-                    : `${formatBengaliDate(startDate)} থেকে ${formatBengaliDate(endDate)}`}
-                </p>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  minWidth: 0,
+                }}
+              >
+                <img
+                  src={resolveCompanyPrintLogoUrl(user?.company)}
+                  crossOrigin="anonymous"
+                  alt={user?.company?.name || 'কোম্পানি'}
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    objectFit: 'contain',
+                    borderRadius: '6px',
+                    backgroundColor: '#ffffff',
+                    padding: '2px',
+                    border: '1px solid #cbd5e1',
+                    flexShrink: 0,
+                  }}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <h3 className="text-xs sm:text-sm font-black" style={{ margin: 0, lineHeight: 1.25 }}>
+                    {user?.company?.name || 'কোম্পানি'} — কেন্দ্রীয় খরচের ডাটাবেজ
+                  </h3>
+                  <p className="text-[10.5px] text-[#dbeafe]" style={{ margin: 0 }}>
+                    {showAllDates
+                      ? 'সকল তারিখের সংরক্ষিত রেকর্ড'
+                      : `${formatBengaliDate(startDate)} থেকে ${formatBengaliDate(endDate)}`}
+                  </p>
+                </div>
               </div>
               <span className="text-xs font-black tabular-nums text-[#bfdbfe]">
                 মোট: {toBengaliDigits(dbSummary.count)} টি • লকড রেকর্ড:{' '}
@@ -1513,16 +1529,16 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
               <table className="w-full text-left border-collapse text-xs report-table">
                 <thead>
                   <tr className="bg-[#eff6ff] dark:bg-[#0b162c] text-[#1e3a8a] dark:text-[#93c5fd] border-b border-slate-300 dark:border-[#1e3358] font-extrabold">
-                    <th className="py-2.5 px-2.5 text-center w-12">ক্রম</th>
-                    <th className="py-2.5 px-3">তারিখ</th>
-                    <th className="py-2.5 px-3">গাড়ি নং</th>
-                    <th className="py-2.5 px-3">সুপারভাইজার</th>
-                    <th className="py-2.5 px-3 text-right">আপ খরচ</th>
-                    <th className="py-2.5 px-3 text-right">ডাউন খরচ</th>
-                    <th className="py-2.5 px-3 text-right">মোট খরচ</th>
-                    <th className="py-2.5 px-3 text-right">৩য় অংশ ফলাফল</th>
-                    <th className="py-2.5 px-3 text-center">লক অবস্থা</th>
-                    <th className="py-2.5 px-3 text-right print:hidden">একশন</th>
+                    <th className="py-1.5 px-2 text-center w-10">ক্রম</th>
+                    <th className="py-1.5 px-2">তারিখ</th>
+                    <th className="py-1.5 px-2">গাড়ি নং</th>
+                    <th className="py-1.5 px-2">সুপারভাইজার</th>
+                    <th className="py-1.5 px-2 text-right">আপ খরচ</th>
+                    <th className="py-1.5 px-2 text-right">ডাউন খরচ</th>
+                    <th className="py-1.5 px-2 text-right">মোট খরচ</th>
+                    <th className="py-1.5 px-2 text-right">৩য় অংশ ফলাফল</th>
+                    <th className="py-1.5 px-2 text-center">লক অবস্থা</th>
+                    <th className="py-1.5 px-2 text-center print:hidden w-[96px]">একশন</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-[#1e3358]">
@@ -1553,26 +1569,26 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                           key={exp.id}
                           className="odd:bg-white even:bg-[#f8fafc] dark:odd:bg-[#0f1d36] dark:even:bg-[#0b162c]"
                         >
-                          <td className="py-2 px-2.5 text-center font-mono tabular-nums">
+                          <td className="py-1.5 px-2 text-center font-mono tabular-nums">
                             {toBengaliDigits(idx + 1)}
                           </td>
-                          <td className="py-2 px-3 whitespace-nowrap font-semibold">
+                          <td className="py-1.5 px-2 whitespace-nowrap font-semibold">
                             {formatBengaliDate(exp.operationalDate)}
                           </td>
-                          <td className="py-2 px-3 font-black whitespace-nowrap">
+                          <td className="py-1.5 px-2 font-black whitespace-nowrap">
                             {exp.vehicleRegNo}
                           </td>
-                          <td className="py-2 px-3 whitespace-nowrap">{exp.supervisor || '—'}</td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#0284c7] dark:text-[#00f0ff] font-bold">
+                          <td className="py-1.5 px-2 whitespace-nowrap">{exp.supervisor || '—'}</td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums text-[#0284c7] dark:text-[#00f0ff] font-bold">
                             {formatTaka(up)}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-[#059669] dark:text-[#00ff88] font-bold">
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums text-[#059669] dark:text-[#00ff88] font-bold">
                             {formatTaka(down)}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums font-black text-slate-900 dark:text-white">
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums font-black text-slate-900 dark:text-white">
                             {formatTaka(tot)}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums font-bold whitespace-nowrap">
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums font-bold whitespace-nowrap">
                             {ws ? (
                               ws.finalDirection === 'OFFICE_PAY' ? (
                                 <span className="text-rose-600 dark:text-[#ff3b5c]">
@@ -1589,7 +1605,7 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                               '—'
                             )}
                           </td>
-                          <td className="py-2 px-3 text-center">
+                          <td className="py-1.5 px-2 text-center">
                             {hasLocks ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[10.5px] font-bold">
                                 <Lock className="w-3 h-3" />
@@ -1599,28 +1615,29 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                               <span className="text-[10.5px] text-slate-500">খোলা</span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right print:hidden">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                          <td className="py-1.5 px-1.5 text-center print:hidden w-[96px]">
+                            <div className="flex flex-col gap-1 items-stretch">
                               {onOpenWaybillReport && (
                                 <button
                                   type="button"
                                   onClick={() =>
                                     onOpenWaybillReport(exp.operationalDate, exp.vehicleRegNo)
                                   }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#eff6ff] dark:bg-[#1e3358] hover:bg-[#dbeafe] text-[#1d4ed8] dark:text-[#00f0ff] rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                                  className="w-full inline-flex items-center justify-center gap-1 px-2 py-0.5 bg-[#eff6ff] dark:bg-[#1e3358] hover:bg-[#dbeafe] text-[#1d4ed8] dark:text-[#00f0ff] border border-[#bfdbfe] dark:border-[#2a4a82] rounded text-[10px] font-bold cursor-pointer whitespace-nowrap"
                                 >
-                                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                                  <FileSpreadsheet className="w-3 h-3" />
                                   <span>ওয়েবিলে খুলুন</span>
                                 </button>
                               )}
-                              {canEdit && (!hasLocks || canManageLocks) && (
+                              {canDeleteTripExpenses && (
                                 <button
                                   type="button"
                                   onClick={() => setDeleteTarget(exp)}
-                                  className="p-1.5 text-rose-600 dark:text-[#ff3b5c] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
+                                  className="w-full inline-flex items-center justify-center gap-1 px-2 py-0.5 text-rose-600 dark:text-[#ff3b5c] bg-rose-50 dark:bg-rose-950/35 hover:bg-rose-100 dark:hover:bg-rose-950/55 border border-rose-200 dark:border-rose-900/50 rounded text-[10px] font-bold cursor-pointer"
                                   title="রেকর্ড মুছুন"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-2.5 h-2.5" />
+                                  <span>ডিলিট</span>
                                 </button>
                               )}
                             </div>
@@ -1633,16 +1650,16 @@ export const TripExpensesPage: React.FC<TripExpensesPageProps> = ({ onOpenWaybil
                 {filteredDbRows.length > 0 && (
                   <tfoot>
                     <tr className="bg-[#eff6ff] dark:bg-[#162744] font-black tabular-nums">
-                      <td colSpan={4} className="py-2.5 px-3 text-right">
+                      <td colSpan={4} className="py-1.5 px-2 text-right">
                         সর্বমোট ({toBengaliDigits(filteredDbRows.length)} টি):
                       </td>
-                      <td className="py-2.5 px-3 text-right text-[#0284c7] dark:text-[#00f0ff]">
+                      <td className="py-1.5 px-2 text-right text-[#0284c7] dark:text-[#00f0ff]">
                         {formatTaka(dbSummary.totalUp)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-[#059669] dark:text-[#00ff88]">
+                      <td className="py-1.5 px-2 text-right text-[#059669] dark:text-[#00ff88]">
                         {formatTaka(dbSummary.totalDown)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-slate-900 dark:text-white">
+                      <td className="py-1.5 px-2 text-right text-slate-900 dark:text-white">
                         {formatTaka(dbSummary.totalAll)}
                       </td>
                       <td colSpan={3} />
