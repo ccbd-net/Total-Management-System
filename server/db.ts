@@ -41,6 +41,7 @@ import type {
   TeamMessagePriority,
   TeamMessageAttachment,
   CounterGeoPoint,
+  CounterRouteMeta,
   CounterDepartureLog,
   CounterDepartureStatus,
   DemoPortalConfig,
@@ -113,6 +114,7 @@ export interface DatabaseSchema {
   routeTimeSchedules?: Record<string, RouteTimeSchedule[]>;
   teamMessages?: Record<string, TeamMessage[]>;
   counterGeoMeta?: Record<string, Record<string, CounterGeoPoint>>;
+  counterRouteMeta?: Record<string, Record<string, CounterRouteMeta>>;
   counterDepartureLogs?: Record<string, CounterDepartureLog[]>;
   demoPortalConfig?: DemoPortalConfig;
   subscriptionInquiries?: SubscriptionInquiry[];
@@ -475,6 +477,7 @@ class Database {
           if (!parsed.routeTimeSchedules) parsed.routeTimeSchedules = {};
           if (!parsed.teamMessages) parsed.teamMessages = {};
           if (!parsed.counterGeoMeta) parsed.counterGeoMeta = {};
+          if (!parsed.counterRouteMeta) parsed.counterRouteMeta = {};
           if (!parsed.counterDepartureLogs) parsed.counterDepartureLogs = {};
           parsed.demoPortalConfig = {
             ...getDefaultDemoPortalConfig(),
@@ -623,6 +626,13 @@ class Database {
               }
             }
           }
+          if (parsed.counterRouteMeta) {
+            for (const cmpKey of Object.keys(parsed.counterRouteMeta)) {
+              if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
+                delete parsed.counterRouteMeta[cmpKey];
+              }
+            }
+          }
           if (parsed.counterDepartureLogs) {
             for (const cmpKey of Object.keys(parsed.counterDepartureLogs)) {
               if (!validIds.has(cmpKey) || deletedIds.has(cmpKey)) {
@@ -633,7 +643,8 @@ class Database {
 
           const removedFixedRoad = this.removeFixedRoadCountersInData(parsed);
           this.hydrateCounterGeoInData(parsed);
-          if (removedFixedRoad) {
+          const backfilledRouteMeta = this.hydrateCounterRouteMetaInData(parsed);
+          if (removedFixedRoad || backfilledRouteMeta) {
             this.persistSync(parsed);
           }
 
@@ -780,6 +791,7 @@ class Database {
     if (!parsed.routeTimeSchedules) parsed.routeTimeSchedules = {};
     if (!parsed.teamMessages) parsed.teamMessages = {};
     if (!parsed.counterGeoMeta) parsed.counterGeoMeta = {};
+    if (!parsed.counterRouteMeta) parsed.counterRouteMeta = {};
     if (!parsed.counterDepartureLogs) parsed.counterDepartureLogs = {};
     parsed.demoPortalConfig = {
       ...getDefaultDemoPortalConfig(),
@@ -822,6 +834,7 @@ class Database {
 
     this.removeFixedRoadCountersInData(parsed);
     this.hydrateCounterGeoInData(parsed);
+    this.hydrateCounterRouteMetaInData(parsed);
 
     return parsed as DatabaseSchema;
   }
@@ -844,6 +857,75 @@ class Database {
         c.estimatedDistanceKm = meta.estimatedDistanceKm;
       }
     }
+  }
+
+  private hydrateCounterRouteMetaInData(targetData: Partial<DatabaseSchema>): boolean {
+    if (!targetData || !Array.isArray(targetData.counters)) return false;
+    if (!targetData.counterRouteMeta) targetData.counterRouteMeta = {};
+    const validRouteIdsByCompany = new Map<string, Set<string>>();
+    for (const r of targetData.routes || []) {
+      if (!r?.companyId || !r?.id) continue;
+      if (!validRouteIdsByCompany.has(r.companyId)) {
+        validRouteIdsByCompany.set(r.companyId, new Set<string>());
+      }
+      validRouteIdsByCompany.get(r.companyId)!.add(r.id);
+    }
+
+    let backfilled = false;
+    for (const c of targetData.counters) {
+      if (!c.companyId || !c.id) continue;
+      if (!targetData.counterRouteMeta[c.companyId]) {
+        targetData.counterRouteMeta[c.companyId] = {};
+      }
+      const companyMeta = targetData.counterRouteMeta[c.companyId];
+      const validSet = validRouteIdsByCompany.get(c.companyId) || new Set<string>();
+      const meta = companyMeta[c.id];
+
+      if (meta) {
+        if (Array.isArray(meta.routeIds)) {
+          const clean = Array.from(
+            new Set(
+              meta.routeIds
+                .map((rid) => String(rid || '').trim())
+                .filter((rid) => Boolean(rid) && (validSet.size === 0 || validSet.has(rid)))
+            )
+          );
+          if (clean.length > 0) {
+            c.routeIds = clean;
+          } else {
+            delete c.routeIds;
+          }
+        }
+        if (typeof meta.serialNumber === 'number' && Number.isFinite(meta.serialNumber)) {
+          c.serialNumber = meta.serialNumber;
+        }
+      } else {
+        const cleanExistingRoutes = Array.isArray(c.routeIds)
+          ? Array.from(
+              new Set(
+                c.routeIds
+                  .map((rid) => String(rid || '').trim())
+                  .filter((rid) => Boolean(rid) && (validSet.size === 0 || validSet.has(rid)))
+              )
+            )
+          : [];
+        const hasSerial = typeof c.serialNumber === 'number' && Number.isFinite(c.serialNumber);
+        if (cleanExistingRoutes.length > 0 || hasSerial) {
+          if (cleanExistingRoutes.length > 0) {
+            c.routeIds = cleanExistingRoutes;
+          } else {
+            delete c.routeIds;
+          }
+          companyMeta[c.id] = {
+            ...(cleanExistingRoutes.length > 0 ? { routeIds: cleanExistingRoutes } : {}),
+            ...(hasSerial ? { serialNumber: c.serialNumber } : {}),
+            updatedAt: new Date().toISOString(),
+          };
+          backfilled = true;
+        }
+      }
+    }
+    return backfilled;
   }
 
   private isSystemFixedRoadCounterEntry(c?: Partial<Counter> | null): boolean {
@@ -872,6 +954,9 @@ class Database {
         if (c.id) removedIds.add(c.id);
         if (c.companyId && c.id && targetData.counterGeoMeta?.[c.companyId]?.[c.id]) {
           delete targetData.counterGeoMeta[c.companyId][c.id];
+        }
+        if (c.companyId && c.id && targetData.counterRouteMeta?.[c.companyId]?.[c.id]) {
+          delete targetData.counterRouteMeta[c.companyId][c.id];
         }
       } else {
         keptCounters.push(c);
@@ -1215,6 +1300,14 @@ class Database {
         }
       }
     }
+    if (this.data.counterRouteMeta) {
+      for (const cmpKey of Object.keys(this.data.counterRouteMeta)) {
+        if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
+          delete this.data.counterRouteMeta[cmpKey];
+          removedCount++;
+        }
+      }
+    }
     if (this.data.counterDepartureLogs) {
       for (const cmpKey of Object.keys(this.data.counterDepartureLogs)) {
         if (!validIds.has(cmpKey) || deletedSet.has(cmpKey)) {
@@ -1357,6 +1450,10 @@ class Database {
       delete this.data.counterGeoMeta[id];
       removedCount++;
     }
+    if (this.data.counterRouteMeta && this.data.counterRouteMeta[id]) {
+      delete this.data.counterRouteMeta[id];
+      removedCount++;
+    }
     if (this.data.counterDepartureLogs && this.data.counterDepartureLogs[id]) {
       delete this.data.counterDepartureLogs[id];
       removedCount++;
@@ -1428,7 +1525,24 @@ class Database {
       (r) => r.id === id && (!companyId || r.companyId === companyId)
     );
     if (index === -1) throw new Error('রুট খুঁজে পাওয়া যায়নি!');
+    const removed = this.data.routes[index];
     this.data.routes.splice(index, 1);
+
+    // Strip deleted route ID from counters and counterRouteMeta
+    const targetCompanyId = companyId || removed.companyId;
+    for (const c of this.data.counters || []) {
+      if (targetCompanyId && c.companyId !== targetCompanyId) continue;
+      if (Array.isArray(c.routeIds) && c.routeIds.includes(id)) {
+        const nextIds = c.routeIds.filter((rid) => rid !== id);
+        if (nextIds.length > 0) {
+          c.routeIds = nextIds;
+        } else {
+          delete c.routeIds;
+        }
+        this.syncCounterRouteMeta(c.companyId || targetCompanyId || '', c.id, false);
+      }
+    }
+
     this.save();
   }
 
@@ -1908,6 +2022,9 @@ class Database {
     this.data.counters.splice(index, 1);
     if (counter.companyId && this.data.counterGeoMeta?.[counter.companyId]?.[counter.id]) {
       delete this.data.counterGeoMeta[counter.companyId][counter.id];
+    }
+    if (counter.companyId && this.data.counterRouteMeta?.[counter.companyId]?.[counter.id]) {
+      delete this.data.counterRouteMeta[counter.companyId][counter.id];
     }
     this.save();
     return counter;
@@ -3439,6 +3556,7 @@ class Database {
       routeTimeSchedules: this.data.routeTimeSchedules || {},
       teamMessages: this.data.teamMessages || {},
       counterGeoMeta: this.data.counterGeoMeta || {},
+      counterRouteMeta: this.data.counterRouteMeta || {},
       counterDepartureLogs: this.data.counterDepartureLogs || {},
       settings: this.data.settings,
     };
@@ -3552,6 +3670,9 @@ class Database {
         : {},
       counterGeoMeta: this.data.counterGeoMeta?.[companyId]
         ? { [companyId]: this.data.counterGeoMeta[companyId] }
+        : {},
+      counterRouteMeta: this.data.counterRouteMeta?.[companyId]
+        ? { [companyId]: this.data.counterRouteMeta[companyId] }
         : {},
       counterDepartureLogs: this.data.counterDepartureLogs?.[companyId]
         ? { [companyId]: this.data.counterDepartureLogs[companyId] }
@@ -3755,6 +3876,16 @@ class Database {
       }
     }
 
+    if (vault.counterRouteMeta && typeof vault.counterRouteMeta === 'object') {
+      if (!this.data.counterRouteMeta) this.data.counterRouteMeta = {};
+      for (const [cmpId, rMap] of Object.entries(vault.counterRouteMeta)) {
+        if (!deletedSet.has(cmpId) && rMap && typeof rMap === 'object' && (!this.data.counterRouteMeta[cmpId] || Object.keys(this.data.counterRouteMeta[cmpId]).length === 0)) {
+          this.data.counterRouteMeta[cmpId] = rMap;
+          restoredCount += Object.keys(rMap).length;
+        }
+      }
+    }
+
     if (vault.counterDepartureLogs && typeof vault.counterDepartureLogs === 'object') {
       if (!this.data.counterDepartureLogs) this.data.counterDepartureLogs = {};
       for (const [cmpId, logList] of Object.entries(vault.counterDepartureLogs)) {
@@ -3787,6 +3918,7 @@ class Database {
 
     this.removeFixedRoadCountersInData(this.data);
     this.hydrateCounterGeoInData(this.data);
+    this.hydrateCounterRouteMetaInData(this.data);
     this.purgeOrphanedCompanyRecords(false);
     if (restoredCount > 0) {
       this.save();
@@ -3865,6 +3997,9 @@ class Database {
     if (vault.counterGeoMeta && typeof vault.counterGeoMeta === 'object') {
       this.data.counterGeoMeta = vault.counterGeoMeta;
     }
+    if (vault.counterRouteMeta && typeof vault.counterRouteMeta === 'object') {
+      this.data.counterRouteMeta = vault.counterRouteMeta;
+    }
     if (vault.counterDepartureLogs && typeof vault.counterDepartureLogs === 'object') {
       this.data.counterDepartureLogs = vault.counterDepartureLogs;
     }
@@ -3874,6 +4009,7 @@ class Database {
 
     this.removeFixedRoadCountersInData(this.data);
     this.hydrateCounterGeoInData(this.data);
+    this.hydrateCounterRouteMetaInData(this.data);
     this.purgeOrphanedCompanyRecords(false);
     this.save();
 
@@ -4435,6 +4571,64 @@ class Database {
 
     this.save();
     return next;
+  }
+
+  public syncCounterRouteMeta(
+    companyId: string,
+    counterId: string,
+    shouldSave: boolean = true
+  ): CounterRouteMeta | null {
+    if (!companyId || !counterId) return null;
+    if (!this.data.counterRouteMeta) this.data.counterRouteMeta = {};
+    if (!this.data.counterRouteMeta[companyId]) this.data.counterRouteMeta[companyId] = {};
+
+    const targetCounter = this.data.counters.find(
+      (c) => c.id === counterId && c.companyId === companyId
+    );
+    if (!targetCounter) return null;
+
+    const validRouteIds = new Set(
+      this.getRoutes(companyId).map((r) => r.id)
+    );
+    const cleanRouteIds = Array.isArray(targetCounter.routeIds)
+      ? Array.from(
+          new Set(
+            targetCounter.routeIds
+              .map((rid) => String(rid || '').trim())
+              .filter((rid) => Boolean(rid) && validRouteIds.has(rid))
+          )
+        )
+      : [];
+
+    if (cleanRouteIds.length > 0) {
+      targetCounter.routeIds = cleanRouteIds;
+    } else {
+      delete targetCounter.routeIds;
+    }
+
+    const nextMeta: CounterRouteMeta = {
+      routeIds: cleanRouteIds,
+      ...(typeof targetCounter.serialNumber === 'number' && Number.isFinite(targetCounter.serialNumber)
+        ? { serialNumber: targetCounter.serialNumber }
+        : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.data.counterRouteMeta[companyId][counterId] = nextMeta;
+    if (shouldSave) {
+      this.save();
+    }
+    return nextMeta;
+  }
+
+  public syncCompanyCountersRouteMeta(companyId: string, shouldSave: boolean = true): void {
+    if (!companyId) return;
+    for (const c of this.getCounters(companyId)) {
+      this.syncCounterRouteMeta(companyId, c.id, false);
+    }
+    if (shouldSave) {
+      this.save();
+    }
   }
 
   public batchSaveCounterEtas(

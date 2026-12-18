@@ -17,7 +17,13 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useRealtime } from '../context/RealtimeContext.tsx';
 import { useDataSync } from '../hooks/useDataSync.ts';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
-import { printElementById, downloadElementAsPDF } from '../utils/pdfGenerator.ts';
+import {
+  printElementById,
+  downloadElementAsPDF,
+  generateElementPdfFile,
+  generateElementPngFile,
+  shareFilesWithFallback,
+} from '../utils/pdfGenerator.ts';
 import { renderSavedTripChartToImageFile } from '../utils/tripChartImageExport.ts';
 import {
   getTodayDhakaDate,
@@ -26,6 +32,7 @@ import {
   formatBengaliDate,
   formatTime12Hour,
   formatTaka,
+  getBengaliDayPeriod,
 } from '../utils/formatters.ts';
 import {
   sortRoutesByNumber,
@@ -141,7 +148,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
 
   // Single top operational date (default: tomorrow)
   const [targetDate, setTargetDate] = useState<string>(tomorrowDate);
-  const [shareBanner, setShareBanner] = useState<{ msg: string; waUrl: string } | null>(null);
+  const [shareBanner, setShareBanner] = useState<{
+    msg: string;
+    waUrl: string;
+    altFormat?: 'pdf' | 'png';
+  } | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [groupShareModalOpen, setGroupShareModalOpen] = useState<boolean>(false);
   const [groupShareFormat, setGroupShareFormat] = useState<'png' | 'jpeg'>('png');
@@ -1242,7 +1253,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       .filter((sec) => !q || sec.rows.length > 0);
   }, [sections, selectedSectionFilter, searchQuery, rowComputation, routeMap, vehicleMap]);
 
-  // Printable & Shareable A4 Excel Sheet Data (6 exact columns, NO fare/rent column)
+  // Printable & Shareable A4 Excel Sheet Data (7 columns with প্রহর, NO fare/rent column)
   const printableChartData = useMemo(() => {
     const hasAnyAssigned = visibleSections.some((sec) =>
       (sec.rows || []).some((row) => {
@@ -1262,6 +1273,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
       rows: Array<{
         id: string;
         serialBn: string;
+        prohor: string;
         timeText: string;
         vehicleNo: string;
         supervisor: string;
@@ -1297,6 +1309,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
           return {
             id: row.id,
             serialBn: toBengaliDigits(runningSerial),
+            prohor: getBengaliDayPeriod(row.departureTime),
             timeText: formatTime12Hour(row.departureTime),
             vehicleNo: vehObj?.regNo || fallbackCreatedReg || 'অনির্ধারিত',
             supervisor: info?.draft.supervisor || '-',
@@ -1344,53 +1357,46 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
     }
   };
 
-  const handleShareChart = async () => {
-    const headerLine = `${companyName}\nদৈনিক ট্রিপ চার্ট - ${printableChartData.dateBn}${
-      printableChartData.dayNameBn ? ` (${printableChartData.dayNameBn})` : ''
-    }`;
-    const bodyLines: string[] = [];
-    for (const grp of printableChartData.grouped) {
-      if (printableChartData.grouped.length > 1) {
-        bodyLines.push(`\n[${grp.sectionTitle}]`);
-      }
-      for (const r of grp.rows) {
-        bodyLines.push(
-          `${r.serialBn}. ${r.timeText} | গাড়ি: ${r.vehicleNo} | সুভা: ${r.supervisor} | রুট: ${r.routeName} | ড্রা: ${r.driver}`
-        );
-      }
-    }
-    const shareText = `${headerLine}\n${bodyLines.join('\n')}`.trim();
-    const waUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
-
+  const handleShareChart = async (format: 'png' | 'pdf' = 'png') => {
+    setDownloadingPdf(true);
+    setShareBanner(null);
     try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `দৈনিক ট্রিপ চার্ট - ${printableChartData.dateBn}`,
-          text: shareText,
-        });
+      const file =
+        format === 'pdf'
+          ? await generateElementPdfFile(
+              'printable-digital-trip-chart',
+              `Daily-Trip-Chart-${targetDate}.pdf`,
+              'portrait',
+              'a4'
+            )
+          : await generateElementPngFile(
+              'printable-digital-trip-chart',
+              `Daily-Trip-Chart-${targetDate}.png`,
+              'a4',
+              'portrait'
+            );
+
+      const res = await shareFilesWithFallback(file, {
+        title: `${companyName} — দৈনিক ট্রিপ চার্ট (${printableChartData.dateBn})`,
+      });
+
+      if (res === 'shared') {
         setShareBanner({
-          msg: 'ডিজিটাল ট্রিপ চার্ট সফলভাবে শেয়ার করা হয়েছে!',
-          waUrl,
+          msg: `ডিজিটাল ট্রিপ চার্ট (${format === 'pdf' ? 'PDF' : 'ইমেজ'}) সফলভাবে শেয়ার করা হয়েছে!`,
+          waUrl: 'https://wa.me/',
+          altFormat: format === 'png' ? 'pdf' : 'png',
         });
-        return;
+      } else if (res === 'downloaded') {
+        setShareBanner({
+          msg: `${file.name} ডাউনলোড হয়েছে! WhatsApp খুলে সরাসরি ${format === 'pdf' ? 'PDF' : 'ইমেজ'} ফাইলটি Attach করে পাঠান।`,
+          waUrl: 'https://wa.me/',
+          altFormat: format === 'png' ? 'pdf' : 'png',
+        });
       }
-    } catch {
-      // Fallback to clipboard below if user canceled or share not permitted inside iframe
-    }
-
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(shareText);
-      }
-      setShareBanner({
-        msg: 'ডিজিটাল ট্রিপ চার্টের তালিকা ক্লিপবোর্ডে কপি হয়েছে! নিচ থেকে WhatsApp-এও পাঠাতে পারবেন।',
-        waUrl,
-      });
-    } catch {
-      setShareBanner({
-        msg: 'শেয়ার করার জন্য নিচের WhatsApp বাটনে ক্লিক করুন।',
-        waUrl,
-      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'চার্টের ইমেজ বা PDF শেয়ার তৈরি করা যায়নি।');
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -1536,9 +1542,10 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
 
             <button
               type="button"
-              onClick={handleShareChart}
-              className="min-h-[32px] px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-              title="ডিজিটাল ট্রিপ চার্ট শেয়ার করুন"
+              onClick={() => handleShareChart('png')}
+              disabled={downloadingPdf}
+              className="min-h-[32px] px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+              title="ডিজিটাল ট্রিপ চার্টের ইমেজ বা PDF WhatsApp-এ শেয়ার করুন"
             >
               <Share2 className="w-3.5 h-3.5" />
               <span>শেয়ার</span>
@@ -2021,7 +2028,18 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             <Share2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-[#00ff88]" />
             <span>{shareBanner.msg}</span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {shareBanner.altFormat && (
+              <button
+                type="button"
+                onClick={() => handleShareChart(shareBanner.altFormat)}
+                disabled={downloadingPdf}
+                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{shareBanner.altFormat === 'pdf' ? 'PDF শেয়ার' : 'ইমেজ শেয়ার'}</span>
+              </button>
+            )}
             <a
               href={shareBanner.waUrl}
               target="_blank"
@@ -2029,7 +2047,7 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              <span>WhatsApp-এ পাঠান</span>
+              <span>WhatsApp খুলুন</span>
             </a>
             <button
               type="button"
@@ -3166,11 +3184,14 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
         </div>
 
         <table
-          className="report-table no-excel-table"
+          className="no-excel-table"
           style={{
             width: '100%',
-            borderCollapse: 'collapse',
-            fontSize: '11px',
+            borderCollapse: 'separate',
+            borderSpacing: 0,
+            borderTop: '1.5px solid #000000',
+            borderLeft: '1.5px solid #000000',
+            fontSize: '13.5px',
             color: '#000000',
             backgroundColor: '#ffffff',
           }}
@@ -3179,10 +3200,13 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             <tr style={{ backgroundColor: '#f1f5f9', color: '#000000' }}>
               <th
                 style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
                   textAlign: 'center',
                   fontWeight: 800,
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
                   width: '46px',
                 }}
               >
@@ -3190,52 +3214,81 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
               </th>
               <th
                 style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
                   textAlign: 'center',
                   fontWeight: 800,
-                  width: '82px',
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
+                  width: '68px',
+                }}
+              >
+                প্রহর
+              </th>
+              <th
+                style={{
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
+                  textAlign: 'center',
+                  fontWeight: 800,
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
+                  width: '92px',
                 }}
               >
                 সময়
               </th>
               <th
                 style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
                   textAlign: 'center',
                   fontWeight: 800,
-                  width: '105px',
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
+                  width: '108px',
                 }}
               >
                 গাড়ি নাম্বার
               </th>
               <th
                 style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
                   textAlign: 'left',
                   fontWeight: 800,
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
                 }}
               >
                 সুপারভাইজার
               </th>
               <th
                 style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
                   textAlign: 'left',
                   fontWeight: 800,
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
                 }}
               >
                 রুটের নাম
               </th>
               <th
                 style={{
-                  border: '1px solid #000000',
-                  padding: '5px 6px',
+                  borderRight: '1px solid #000000',
+                  borderBottom: '1.5px solid #000000',
+                  padding: '8px 7px 11px 7px',
                   textAlign: 'left',
                   fontWeight: 800,
+                  fontSize: '13px',
+                  verticalAlign: 'middle',
                 }}
               >
                 ড্রাইভার
@@ -3246,10 +3299,11 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             {printableChartData.grouped.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   style={{
-                    border: '1px solid #000000',
-                    padding: '12px',
+                    borderRight: '1px solid #000000',
+                    borderBottom: '1px solid #000000',
+                    padding: '14px 8px 16px 8px',
                     textAlign: 'center',
                     color: '#000000',
                   }}
@@ -3263,13 +3317,16 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                   {printableChartData.grouped.length > 1 && (
                     <tr style={{ backgroundColor: '#e2e8f0' }}>
                       <td
-                        colSpan={6}
+                        colSpan={7}
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '6px 8px 9px 8px',
                           fontWeight: 800,
+                          fontSize: '13px',
                           color: '#000000',
                           textAlign: 'left',
+                          verticalAlign: 'middle',
                         }}
                       >
                         {grp.sectionTitle}
@@ -3286,20 +3343,44 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                     >
                       <td
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
                           textAlign: 'center',
                           fontWeight: 700,
+                          color: '#0f172a',
                         }}
                       >
                         {r.serialBn}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
                           textAlign: 'center',
-                          fontWeight: 700,
+                          fontWeight: 800,
+                          color: '#0f172a',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {r.prohor}
+                      </td>
+                      <td
+                        style={{
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
+                          textAlign: 'center',
+                          fontWeight: 800,
+                          color: '#15803d',
+                          fontFamily: 'monospace',
                           whiteSpace: 'nowrap',
                         }}
                       >
@@ -3307,40 +3388,57 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
                       </td>
                       <td
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
                           textAlign: 'center',
                           fontWeight: 800,
+                          color: '#dc2626',
+                          whiteSpace: 'nowrap',
                         }}
                       >
                         {r.vehicleNo}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
                           textAlign: 'left',
-                          fontWeight: 600,
+                          fontWeight: 800,
+                          color: '#1d4ed8',
                         }}
                       >
                         {r.supervisor}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
                           textAlign: 'left',
                           fontWeight: 600,
+                          color: '#0f172a',
                         }}
                       >
                         {r.routeName}
                       </td>
                       <td
                         style={{
-                          border: '1px solid #000000',
-                          padding: '4px 6px',
+                          borderRight: '1px solid #000000',
+                          borderBottom: '1px solid #000000',
+                          padding: '7px 7px 11px 7px',
+                          lineHeight: 1.45,
+                          verticalAlign: 'middle',
                           textAlign: 'left',
                           fontWeight: 600,
+                          color: '#0f172a',
                         }}
                       >
                         {r.driver}
@@ -3358,7 +3456,8 @@ export const TripChartPage: React.FC<{ onNavigateTo?: (tab: NavTab) => void }> =
             marginTop: '10px',
             display: 'flex',
             justifyContent: 'space-between',
-            fontSize: '10px',
+            fontSize: '11.5px',
+            fontWeight: 700,
             color: '#334155',
             borderTop: '1px solid #cbd5e1',
             paddingTop: '6px',

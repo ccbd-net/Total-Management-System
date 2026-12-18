@@ -47,7 +47,12 @@ import {
   getCountersForScheduleBooking,
   sortCountersBySerial,
 } from '../utils/counterSort.ts';
-import { downloadElementAsPDF, printElementById } from '../utils/pdfGenerator.ts';
+import {
+  downloadElementAsPDF,
+  generateElementPngFile,
+  printElementById,
+  shareFilesWithFallback,
+} from '../utils/pdfGenerator.ts';
 import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   Armchair,
@@ -71,6 +76,7 @@ import {
   ChevronRight,
   ChevronUp,
   Timer,
+  Share2,
 } from 'lucide-react';
 
 export const BookingPage: React.FC<{
@@ -136,6 +142,7 @@ export const BookingPage: React.FC<{
   const { departureVersion } = useRealtime();
   const [departureLogs, setDepartureLogs] = useState<CounterDepartureLog[]>([]);
   const [counterTreeOpen, setCounterTreeOpen] = useState<boolean>(() => isRoadMode);
+  const [counterSummaryOpen, setCounterSummaryOpen] = useState<boolean>(() => isSupervisor);
   const [nowModalCounter, setNowModalCounter] = useState<Counter | null>(null);
   const [expandedBookingRoutes, setExpandedBookingRoutes] = useState<Record<string, boolean>>({});
 
@@ -1118,6 +1125,29 @@ export const BookingPage: React.FC<{
                     <Download className="w-3.5 h-3.5 text-[#e11d48] dark:text-[#ff4769]" />
                     <span className="vms-neon-label">PDF</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const file = await generateElementPngFile(
+                          'printable-booking-seat-plan',
+                          `SeatPlan-${currentSchedule.tripNo}-${currentSchedule.date}.png`,
+                          'a4',
+                          'portrait'
+                        );
+                        await shareFilesWithFallback(file, {
+                          title: `সিট প্ল্যান — ${currentSchedule.vehicleRegNo || currentSchedule.tripNo}`,
+                        });
+                      } catch {
+                        // silent fallback
+                      }
+                    }}
+                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    title="সিট প্ল্যান ইমেজ WhatsApp-এ শেয়ার করুন"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>শেয়ার</span>
+                  </button>
                 </div>
               </div>
 
@@ -1902,7 +1932,158 @@ export const BookingPage: React.FC<{
               },
               { seat: 0, cargo: 0, total: 0, grossTotal: 0 }
             );
+            const showAllCounterBreakdown =
+              (isSupervisor || isMasterAdmin || isModerator || isCoordinator || isAdvisor) &&
+              !isBookingPointUser &&
+              bookedSeats.length > 0;
+            const counterBreakdownRows = showAllCounterBreakdown
+              ? (() => {
+                  const map = new Map<
+                    string,
+                    {
+                      counterId: string;
+                      counterName: string;
+                      counterCode: string;
+                      color: string;
+                      seats: string[];
+                      seatFare: number;
+                      cargoFare: number;
+                      totalFare: number;
+                      ticketCount: number;
+                    }
+                  >();
+                  for (const b of bookedSeats) {
+                    if (b.status !== 'booked') continue;
+                    const cnt = counters.find((c) => c.id === b.counterId);
+                    const fp = getBookingFareParts(b);
+                    const key = b.counterId || b.counterName || 'counter';
+                    const row = map.get(key) || {
+                      counterId: key,
+                      counterName: cnt?.name || b.counterName || 'কাউন্টার',
+                      counterCode: cnt?.code || '',
+                      color: cnt?.seatColor || b.counterColor || '#1d4ed8',
+                      seats: [],
+                      seatFare: 0,
+                      cargoFare: 0,
+                      totalFare: 0,
+                      ticketCount: 0,
+                    };
+                    row.seats.push(...(Array.isArray(b.seatNumbers) ? b.seatNumbers : []));
+                    row.seatFare += fp.seatFare;
+                    row.cargoFare += fp.cargoFare;
+                    row.totalFare += fp.totalFare;
+                    row.ticketCount += 1;
+                    map.set(key, row);
+                  }
+                  return Array.from(map.values()).sort((a, b) => b.seats.length - a.seats.length);
+                })()
+              : [];
             return (
+              <div className="space-y-3">
+                {showAllCounterBreakdown && counterBreakdownRows.length > 0 && (
+                  <div className="vms-seatplan-route-card rounded-2xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setCounterSummaryOpen((prev) => !prev)}
+                      className="w-full vms-seatplan-route-header flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <h3 className="font-extrabold text-xs sm:text-sm truncate text-slate-900 dark:text-white">
+                          সকল কাউন্টারের সিট বুকিং সংখ্যা ও টাকার হিসাব ({toBengaliDigits(counterBreakdownRows.length)} কাউন্টার)
+                        </h3>
+                        <p className="text-[10.5px] text-slate-600 dark:text-[#7cc4ff] mt-0.5 tabular-nums truncate">
+                          মোট সিট: <strong className="text-slate-900 dark:text-white">{toBengaliDigits(visibleSoldSeatsCount)} টি</strong> ·{' '}
+                          মোট জমা: <strong className="text-emerald-700 dark:text-[#22ff66]">{formatTaka(totals.total)}</strong>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-2 py-0.5 vms-info-chip text-[10px] font-extrabold tabular-nums">
+                          {counterSummaryOpen ? 'লুকান' : 'দেখুন'}
+                        </span>
+                        {counterSummaryOpen ? (
+                          <ChevronUp className="w-4 h-4 text-slate-700 dark:text-white" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-700 dark:text-white" />
+                        )}
+                      </div>
+                    </button>
+
+                    {counterSummaryOpen && (
+                      <div className="overflow-x-auto border-t border-[#b6c5d8] dark:border-[#4163a1]">
+                        <table className="w-full text-left text-[11px] border-collapse tabular-nums">
+                          <thead>
+                            <tr className="font-bold">
+                              <th className="!py-1.5 !px-2">কাউন্টার</th>
+                              <th className="!py-1.5 !px-2">বুকড সিটসমূহ</th>
+                              <th className="!py-1.5 !px-2 text-center">সিট সংখ্যা</th>
+                              <th className="!py-1.5 !px-2 text-right">সিট ভাড়া</th>
+                              <th className="!py-1.5 !px-2 text-right">মাল ভাড়া</th>
+                              <th className="!py-1.5 !px-2 text-right">মোট টাকা</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#b6c5d8] dark:divide-[#4163a1]">
+                            {counterBreakdownRows.map((row) => (
+                              <tr
+                                key={row.counterId}
+                                className="odd:bg-white even:bg-[#f1f5f9] dark:odd:bg-[#0f1d36] dark:even:bg-[#132544] hover:bg-[#eff6ff] dark:hover:bg-[#1a3158]"
+                              >
+                                <td className="!py-1.5 !px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] font-bold text-slate-900 dark:text-white">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/15"
+                                      style={{ backgroundColor: row.color }}
+                                    />
+                                    <span className="truncate">{row.counterName}</span>
+                                    {row.counterCode && (
+                                      <span className="text-[9.5px] font-mono text-slate-500 dark:text-slate-400">
+                                        ({row.counterCode})
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="!py-1.5 !px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] font-mono font-bold text-slate-800 dark:text-slate-200">
+                                  {row.seats.length > 0 ? row.seats.join(', ') : 'শুধু মালামাল'}
+                                </td>
+                                <td className="!py-1.5 !px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] text-center font-black text-[#1d4ed8] dark:text-[#5ceeff]">
+                                  {toBengaliDigits(row.seats.length)} টি
+                                </td>
+                                <td className="!py-1.5 !px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] text-right font-semibold text-slate-900 dark:text-slate-200 whitespace-nowrap">
+                                  {formatTaka(row.seatFare)}
+                                </td>
+                                <td className="!py-1.5 !px-2 border-r border-[#b6c5d8] dark:border-[#4163a1] text-right font-semibold text-slate-900 dark:text-slate-200 whitespace-nowrap">
+                                  {formatTaka(row.cargoFare)}
+                                </td>
+                                <td className="!py-1.5 !px-2 text-right font-black text-[#00a854] dark:text-[#00ff7f] whitespace-nowrap">
+                                  {formatTaka(row.totalFare)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="bg-[#eff6ff] dark:bg-[#152647] border-t-2 border-[#bfdbfe] dark:border-[#4163a1] font-black text-[#1e3a8a] dark:text-white">
+                              <td colSpan={2} className="!py-1.5 !px-2 text-right border-r border-[#bfdbfe] dark:border-[#4163a1]">
+                                সর্বমোট ({toBengaliDigits(counterBreakdownRows.length)} কাউন্টার):
+                              </td>
+                              <td className="!py-1.5 !px-2 text-center border-r border-[#bfdbfe] dark:border-[#4163a1]">
+                                {toBengaliDigits(visibleSoldSeatsCount)} টি
+                              </td>
+                              <td className="!py-1.5 !px-2 text-right border-r border-[#bfdbfe] dark:border-[#4163a1] whitespace-nowrap">
+                                {formatTaka(totals.seat)}
+                              </td>
+                              <td className="!py-1.5 !px-2 text-right border-r border-[#bfdbfe] dark:border-[#4163a1] whitespace-nowrap">
+                                {formatTaka(totals.cargo)}
+                              </td>
+                              <td className="!py-1.5 !px-2 text-right text-[#00a854] dark:text-[#00ff7f] whitespace-nowrap">
+                                {formatTaka(totals.total)}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+
               <div className="vms-seatplan-route-card rounded-2xl overflow-hidden">
                 <div className="vms-seatplan-route-header">
                   <div className="min-w-0">
@@ -2108,6 +2289,7 @@ export const BookingPage: React.FC<{
                     </table>
                   </div>
                 )}
+              </div>
               </div>
             );
           })()}

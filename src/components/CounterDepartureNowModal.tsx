@@ -32,6 +32,8 @@ interface CounterDepartureNowModalProps {
   counter: Counter;
   existingLog?: CounterDepartureLog;
   bookingStat?: CounterBookingTimingStat;
+  resolvedEtaMinutes?: number | null;
+  isOriginCounter?: boolean;
   canRecord: boolean;
   canDelete?: boolean;
   onClose: () => void;
@@ -45,6 +47,8 @@ export const CounterDepartureNowModal: React.FC<CounterDepartureNowModalProps> =
   counter,
   existingLog,
   bookingStat,
+  resolvedEtaMinutes,
+  isOriginCounter,
   canRecord,
   canDelete = false,
   onClose,
@@ -74,11 +78,23 @@ export const CounterDepartureNowModal: React.FC<CounterDepartureNowModalProps> =
 
   if (!isOpen) return null;
 
-  const estMins = Number(counter.estimatedMinutesFromOrigin || 0);
-  const estimatedCounterTime = addMinutesToClock12H(schedule.departureTime, estMins);
+  const rawSavedEst = Number(counter.estimatedMinutesFromOrigin || 0);
+  const effectiveEstMins: number | null =
+    resolvedEtaMinutes !== undefined
+      ? resolvedEtaMinutes
+      : rawSavedEst > 0
+      ? rawSavedEst
+      : isOriginCounter
+      ? 0
+      : null;
+  const estimatedCounterTime =
+    effectiveEstMins !== null
+      ? addMinutesToClock12H(schedule.departureTime, effectiveEstMins)
+      : 'ETA সেট নেই';
 
   // Live delay computation preview
-  const estClockMins = parseClock12HToMinutes(estimatedCounterTime);
+  const estClockMins =
+    effectiveEstMins !== null ? parseClock12HToMinutes(estimatedCounterTime) : null;
   const actClockMins = parseClock12HToMinutes(actualTime);
   const previewDiffMins =
     estClockMins !== null && actClockMins !== null ? actClockMins - estClockMins : 0;
@@ -187,7 +203,11 @@ export const CounterDepartureNowModal: React.FC<CounterDepartureNowModalProps> =
               </span>
               <span className="font-mono font-extrabold text-emerald-700 dark:text-[#22ff66]">
                 {estimatedCounterTime}{' '}
-                {estMins > 0 ? `(+${toBengaliDigits(estMins)} মি.)` : '(মূল পয়েন্ট)'}
+                {effectiveEstMins === null
+                  ? ''
+                  : effectiveEstMins > 0
+                  ? `(+${toBengaliDigits(effectiveEstMins)} মি.)`
+                  : '(মূল পয়েন্ট)'}
               </span>
             </div>
           </div>

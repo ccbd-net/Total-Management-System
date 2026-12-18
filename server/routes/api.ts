@@ -1365,7 +1365,7 @@ apiRouter.post(
   authMiddleware,
   requireCompanyScope,
   requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const {
       name,
       code,
@@ -1461,6 +1461,7 @@ apiRouter.post(
     if (typeof parsedLat === 'number' && typeof parsedLng === 'number') {
       db.upsertCounterGeo(companyId, newCounter.id, { lat: parsedLat, lng: parsedLng });
     }
+    db.syncCounterRouteMeta(companyId, newCounter.id, false);
     db.save();
 
     db.logAudit({
@@ -1473,6 +1474,7 @@ apiRouter.post(
       details: `নতুন ${newCounter.counterType === 'master_booking' ? 'মাষ্টার বুকিং' : 'রোড বুকিং'} (${newCounter.tripDirection === 'UP' ? 'আপ কাউন্টার' : 'ডাউন কাউন্টার'}) "${newCounter.name}" (${newCounter.code}) তৈরি করা হয়েছে।`,
     });
 
+    await db.flushToSql();
     res.json({ success: true, counter: newCounter });
   }
 );
@@ -1513,7 +1515,7 @@ apiRouter.put(
   authMiddleware,
   requireCompanyScope,
   requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
     const {
       name,
@@ -1632,6 +1634,7 @@ apiRouter.put(
       });
     }
 
+    db.syncCounterRouteMeta(companyId || activeCompany!, counter.id, false);
     db.save();
 
     db.logAudit({
@@ -1644,6 +1647,7 @@ apiRouter.put(
       details: `কাউন্টার "${counter.name}" (${counter.code}) এর তথ্য আপডেট করা হয়েছে।`,
     });
 
+    await db.flushToSql();
     res.json({ success: true, counter });
   }
 );
@@ -1654,7 +1658,7 @@ apiRouter.delete(
   authMiddleware,
   requireCompanyScope,
   requireRole(['manager_1', 'md_1', 'md_2', 'md_3', 'manager_3']),
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     try {
       const existing = db.getCounters().find((c) => c.id === req.params.id);
       const activeCompany = getRequestCompanyId(req);
@@ -1677,6 +1681,7 @@ apiRouter.delete(
         entityId: req.params.id,
         details: `কাউন্টার "${deleted.name}" (${deleted.code}) মুছে ফেলা হয়েছে।`,
       });
+      await db.flushToSql();
       res.json({ success: true, message: 'কাউন্টার সফলভাবে মুছে ফেলা হয়েছে।' });
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -2263,7 +2268,7 @@ apiRouter.put(
   '/routes/:id/counters',
   authMiddleware,
   requireCompanyScope,
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({ error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক রুটের কাউন্টার নির্ধারণ করতে পারবেন।' });
     }
@@ -2291,6 +2296,7 @@ apiRouter.put(
       }
     }
 
+    db.syncCompanyCountersRouteMeta(companyId, false);
     db.save();
     db.logAudit({
       userId: req.user!.id,
@@ -2301,6 +2307,7 @@ apiRouter.put(
       entityId: route.id,
       details: `রুট "${route.name}" (${route.direction}) এর জন্য ${requestedIds.size}টি নির্দিষ্ট কাউন্টার সংরক্ষণ করা হয়েছে।`,
     });
+    await db.flushToSql();
     broadcastCompanyEvent(companyId, {
       type: 'time:schedule:updated',
       companyId,
@@ -2470,9 +2477,8 @@ apiRouter.get('/schedules', authMiddleware, requireCompanyScope, (req: Authentic
 
   const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
   const isDriverActor = actorRole === 'driver';
-  const isSupervisorActor = actorRole === 'supervisor';
   const isBookingPointActor = actorRole === 'booking_point';
-  const hideAllMoney = isDriverActor || isSupervisorActor;
+  const hideAllMoney = isDriverActor;
   const counterScopedBookings = isBookingPointActor
     ? activeBookings.filter((b) => Boolean(req.user?.counterId) && b.counterId === req.user!.counterId)
     : activeBookings;
@@ -2542,19 +2548,18 @@ apiRouter.get('/schedules/:id', authMiddleware, requireCompanyScope, (req: Authe
     totalFare: 0,
   });
 
-  const bookings =
-    isDriverActor || isSupervisorActor
-      ? rawBookings.map(redactMoneyOnly)
-      : isBookingPointActor
-      ? rawBookings.map((b) =>
-          req.user?.counterId && b.counterId === req.user.counterId
-            ? b
-            : redactForOtherCounterSeatMap(b)
-        )
-      : rawBookings;
+  const bookings = isDriverActor
+    ? rawBookings.map(redactMoneyOnly)
+    : isBookingPointActor
+    ? rawBookings.map((b) =>
+        req.user?.counterId && b.counterId === req.user.counterId
+          ? b
+          : redactForOtherCounterSeatMap(b)
+      )
+    : rawBookings;
 
   let safeSchedule = schedule;
-  if (isDriverActor || isSupervisorActor) {
+  if (isDriverActor) {
     safeSchedule = {
       ...schedule,
       fare: 0,
@@ -2774,6 +2779,11 @@ apiRouter.post(
 
     db.getSchedules().push(newSchedule);
     db.save();
+    broadcastCompanyEvent(targetCompanyId, {
+      type: 'time:schedule:updated',
+      companyId: targetCompanyId,
+      action: 'created',
+    });
 
     db.logAudit({
       userId: req.user!.id,
@@ -2931,6 +2941,11 @@ apiRouter.post(
 
     if (createdSchedules.length > 0) {
       db.save();
+      broadcastCompanyEvent(targetCompanyId, {
+        type: 'time:schedule:updated',
+        companyId: targetCompanyId,
+        action: 'created',
+      });
       db.logAudit({
         userId: req.user!.id,
         userName: req.user!.name,
@@ -3085,7 +3100,7 @@ apiRouter.put(
   '/trip-charts/:date',
   authMiddleware,
   requireCompanyScope,
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     if (!canManageSchedules(req.user)) {
       return res.status(403).json({
         error: 'শুধুমাত্র ম্যানেজার এবং সমন্বয়ক ডিজিটাল চার্ট সংরক্ষণ করতে পারবেন।',
@@ -3129,6 +3144,12 @@ apiRouter.put(
       details: `${targetDate} তারিখের ডিজিটাল আপ ট্রিপ চার্ট সংরক্ষণ/হালনাগাদ করা হয়েছে (${saved.filledCount || 0}টি এন্ট্রি)।`,
     });
 
+    await db.flushToSql();
+    broadcastCompanyEvent(companyId, {
+      type: 'time:schedule:updated',
+      companyId,
+      action: 'updated',
+    });
     res.json({ success: true, chart: saved });
   }
 );
@@ -3138,7 +3159,7 @@ apiRouter.delete(
   '/trip-charts/:date',
   authMiddleware,
   requireCompanyScope,
-  (req: AuthenticatedRequest, res) => {
+  async (req: AuthenticatedRequest, res) => {
     if (!canDeleteSchedules(req.user)) {
       return res.status(403).json({
         error: 'শুধুমাত্র সিস্টেম এডমিনিস্ট্রেটর ও সমন্বয়ক ডিজিটাল চার্ট ডিলিট করতে পারবেন।',
@@ -3201,6 +3222,13 @@ apiRouter.delete(
       details: `${targetDate} তারিখের ডিজিটাল ট্রিপ চার্ট মুছে ফেলা হয়েছে${
         deletedSchedulesCount > 0 ? ` এবং ${deletedSchedulesCount}টি খালি আপ ট্রিপ ডিলিট করা হয়েছে` : ''
       }${skippedBookedCount > 0 ? ` (${skippedBookedCount}টি বুকড/সমন্বিত ট্রিপ সুরক্ষিত রাখা হয়েছে)` : ''}।`,
+    });
+
+    await db.flushToSql();
+    broadcastCompanyEvent(companyId, {
+      type: 'time:schedule:updated',
+      companyId,
+      action: 'updated',
     });
 
     res.json({
@@ -3402,6 +3430,11 @@ apiRouter.post(
 
     if (createdSchedules.length > 0) {
       db.save();
+      broadcastCompanyEvent(targetCompanyId, {
+        type: 'time:schedule:updated',
+        companyId: targetCompanyId,
+        action: 'created',
+      });
       db.logAudit({
         userId: req.user!.id,
         userName: req.user!.name,
@@ -4632,7 +4665,7 @@ apiRouter.get('/reconciliations', authMiddleware, requireCompanyScope, (req: Aut
 
 apiRouter.get('/trip-expenses', authMiddleware, requireCompanyScope, (req: AuthenticatedRequest, res) => {
   const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
-  if (actorRole === 'booking_point' || actorRole === 'supervisor') {
+  if (actorRole === 'booking_point') {
     return res.status(403).json({
       error: 'আপনার রোল থেকে মেইন ডাটাবেইজ বা সম্পূর্ণ হিসাব রিপোর্ট দেখার অনুমতি নেই।',
     });
@@ -4857,9 +4890,10 @@ apiRouter.put(
   authMiddleware,
   requireCompanyScope,
   async (req: AuthenticatedRequest, res) => {
-    if (!canManageTripExpenses(req.user)) {
+    const actorRole = normalizeUserRole(req.user?.role, req.user?.companyId, req.user?.loginId);
+    if (!canManageTripExpenses(req.user) && actorRole !== 'supervisor') {
       return res.status(403).json({
-        error: 'শুধুমাত্র ম্যানেজার ট্রিপের খরচ এন্ট্রি ও হালনাগাদ করতে পারবেন।',
+        error: 'শুধুমাত্র ম্যানেজার এবং সুপারভাইজার ট্রিপের খরচ ও ওয়েবিল এন্ট্রি সংরক্ষণ করতে পারবেন।',
       });
     }
 

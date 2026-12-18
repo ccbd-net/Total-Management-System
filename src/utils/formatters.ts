@@ -173,3 +173,61 @@ export function formatBengaliDateTime(isoString?: string): string {
     return isoString;
   }
 }
+
+/**
+ * Maps a departure time string (12h/24h/ISO, English or Bengali digits) to Bengali day period (প্রহর):
+ * 4:30 AM – 6:59 AM   => ভোর
+ * 7:00 AM – 9:59 AM   => সকাল
+ * 10:00 AM – 11:59 AM => বেলা
+ * 12:00 PM – 3:00 PM  => দুপুর
+ * 3:01 PM – 4:59 PM   => বিকাল
+ * 5:00 PM – 6:59 PM   => সন্ধ্যা
+ * 7:00 PM – 4:29 AM   => রাত
+ */
+export function getBengaliDayPeriod(timeOrIso?: string): string {
+  if (!timeOrIso) return '-';
+  const ascii = String(timeOrIso)
+    .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+    .trim();
+
+  let totalMinutes: number | null = null;
+  const m12 = ascii.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+  if (m12) {
+    let h = parseInt(m12[1], 10);
+    const min = parseInt(m12[2], 10);
+    const p = m12[3].toUpperCase();
+    if (p === 'AM') {
+      if (h === 12) h = 0;
+    } else if (h !== 12) {
+      h += 12;
+    }
+    totalMinutes = h * 60 + min;
+  } else {
+    const m24 = ascii.match(/^(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*BST)?$/i);
+    if (m24) {
+      const h = parseInt(m24[1], 10);
+      const min = parseInt(m24[2], 10);
+      if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+        totalMinutes = h * 60 + min;
+      }
+    } else {
+      const dt = new Date(ascii);
+      if (!isNaN(dt.getTime())) {
+        const dhaka = new Date(dt.getTime() + 6 * 3600 * 1000);
+        totalMinutes = dhaka.getUTCHours() * 60 + dhaka.getUTCMinutes();
+      }
+    }
+  }
+
+  if (totalMinutes === null) return '-';
+  const mins = ((totalMinutes % 1440) + 1440) % 1440;
+
+  if (mins >= 270 && mins < 420) return 'ভোর';       // 04:30 AM - 06:59 AM
+  if (mins >= 420 && mins < 600) return 'সকাল';      // 07:00 AM - 09:59 AM
+  if (mins >= 600 && mins < 720) return 'বেলা';       // 10:00 AM - 11:59 AM
+  if (mins >= 720 && mins <= 900) return 'দুপুর';     // 12:00 PM - 03:00 PM
+  if (mins > 900 && mins < 1020) return 'বিকাল';     // 03:01 PM - 04:59 PM
+  if (mins >= 1020 && mins < 1140) return 'সন্ধ্যা'; // 05:00 PM - 06:59 PM
+  return 'রাত';                                       // 07:00 PM - 04:29 AM
+}
+

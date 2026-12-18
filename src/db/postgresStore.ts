@@ -39,6 +39,7 @@ import type {
   RouteTimeSchedule,
   TeamMessage,
   CounterGeoPoint,
+  CounterRouteMeta,
   CounterDepartureLog,
   DemoPortalConfig,
   SubscriptionInquiry,
@@ -88,6 +89,7 @@ export interface SqlDatabasePayload {
   routeTimeSchedules?: Record<string, RouteTimeSchedule[]>;
   teamMessages?: Record<string, TeamMessage[]>;
   counterGeoMeta?: Record<string, Record<string, CounterGeoPoint>>;
+  counterRouteMeta?: Record<string, Record<string, CounterRouteMeta>>;
   counterDepartureLogs?: Record<string, CounterDepartureLog[]>;
   demoPortalConfig?: DemoPortalConfig;
   subscriptionInquiries?: SubscriptionInquiry[];
@@ -103,6 +105,7 @@ const TRIP_EXPENSES_KEY = 'trip_expenses';
 const ROUTE_TIME_SCHEDULES_KEY = 'route_time_schedules';
 const TEAM_MESSAGES_KEY = 'team_messages';
 const COUNTER_GEO_META_KEY = 'counter_geo_metadata';
+const COUNTER_ROUTE_META_KEY = 'counter_route_metadata';
 const COUNTER_DEPARTURE_LOGS_KEY = 'counter_departure_logs';
 const DEMO_PORTAL_CONFIG_KEY = 'demo_portal_config';
 const SUBSCRIPTION_INQUIRIES_KEY = 'subscription_inquiries';
@@ -235,6 +238,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
     let routeTimeSchedules: Record<string, RouteTimeSchedule[]> = {};
     let teamMessages: Record<string, TeamMessage[]> = {};
     let counterGeoMeta: Record<string, Record<string, CounterGeoPoint>> = {};
+    let counterRouteMeta: Record<string, Record<string, CounterRouteMeta>> = {};
     let counterDepartureLogs: Record<string, CounterDepartureLog[]> = {};
     let demoPortalConfig: DemoPortalConfig | undefined = undefined;
     let subscriptionInquiries: SubscriptionInquiry[] = [];
@@ -260,6 +264,8 @@ export async function loadFullSnapshotFromSql(): Promise<{
         teamMessages = cfg.value as Record<string, TeamMessage[]>;
       } else if (cfg.key === COUNTER_GEO_META_KEY && cfg.value) {
         counterGeoMeta = cfg.value as Record<string, Record<string, CounterGeoPoint>>;
+      } else if (cfg.key === COUNTER_ROUTE_META_KEY && cfg.value) {
+        counterRouteMeta = cfg.value as Record<string, Record<string, CounterRouteMeta>>;
       } else if (cfg.key === COUNTER_DEPARTURE_LOGS_KEY && cfg.value) {
         counterDepartureLogs = cfg.value as Record<string, CounterDepartureLog[]>;
       } else if (cfg.key === DEMO_PORTAL_CONFIG_KEY && cfg.value) {
@@ -334,21 +340,34 @@ export async function loadFullSnapshotFromSql(): Promise<{
         totalTrips: d.totalTrips ?? undefined,
         createdAt: d.createdAt,
       })),
-      counters: cntRows.map((c) => ({
-        id: c.id,
-        companyId: c.companyId || undefined,
-        name: c.name,
-        code: c.code,
-        counterType: c.counterType as Counter['counterType'],
-        tripDirection: c.tripDirection as Counter['tripDirection'],
-        address: c.address,
-        phone: c.phone,
-        seatColor: c.seatColor,
-        passengerFare: c.passengerFare ?? undefined,
-        commissionPercent: c.commissionPercent ?? undefined,
-        status: (c.status as 'active' | 'inactive') || 'active',
-        createdAt: c.createdAt,
-      })),
+      counters: cntRows.map((c) => {
+        const cmpId = c.companyId || '';
+        const routeMeta = cmpId ? counterRouteMeta[cmpId]?.[c.id] : undefined;
+        const cleanRouteIds = Array.isArray(routeMeta?.routeIds)
+          ? routeMeta!.routeIds.filter((rid) => typeof rid === 'string' && rid.trim().length > 0)
+          : undefined;
+        const serialNum =
+          typeof routeMeta?.serialNumber === 'number' && Number.isFinite(routeMeta.serialNumber)
+            ? routeMeta.serialNumber
+            : undefined;
+        return {
+          id: c.id,
+          companyId: c.companyId || undefined,
+          name: c.name,
+          code: c.code,
+          counterType: c.counterType as Counter['counterType'],
+          tripDirection: c.tripDirection as Counter['tripDirection'],
+          address: c.address,
+          phone: c.phone,
+          seatColor: c.seatColor,
+          passengerFare: c.passengerFare ?? undefined,
+          commissionPercent: c.commissionPercent ?? undefined,
+          ...(serialNum !== undefined ? { serialNumber: serialNum } : {}),
+          ...(cleanRouteIds && cleanRouteIds.length > 0 ? { routeIds: cleanRouteIds } : {}),
+          status: (c.status as 'active' | 'inactive') || 'active',
+          createdAt: c.createdAt,
+        };
+      }),
       vehicles: vehRows.map((v) => ({
         id: v.id,
         companyId: v.companyId || undefined,
@@ -540,6 +559,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
       routeTimeSchedules,
       teamMessages,
       counterGeoMeta,
+      counterRouteMeta,
       counterDepartureLogs,
       demoPortalConfig,
       subscriptionInquiries,
@@ -570,6 +590,7 @@ export async function loadFullSnapshotFromSql(): Promise<{
     lastSectionDigests.set('routeTimeSchedules', digest(snapshot.routeTimeSchedules || {}));
     lastSectionDigests.set('teamMessages', digest(snapshot.teamMessages || {}));
     lastSectionDigests.set('counterGeoMeta', digest(snapshot.counterGeoMeta || {}));
+    lastSectionDigests.set('counterRouteMeta', digest(snapshot.counterRouteMeta || {}));
     lastSectionDigests.set('counterDepartureLogs', digest(snapshot.counterDepartureLogs || {}));
     lastSectionDigests.set('demoPortalConfig', digest(snapshot.demoPortalConfig || null));
     lastSectionDigests.set('subscriptionInquiries', digest(snapshot.subscriptionInquiries || []));
@@ -997,6 +1018,7 @@ export async function persistFullSnapshotToSql(
       await upsertConfig(ROUTE_TIME_SCHEDULES_KEY, snapshot.routeTimeSchedules || {}, 'routeTimeSchedules');
       await upsertConfig(TEAM_MESSAGES_KEY, snapshot.teamMessages || {}, 'teamMessages');
       await upsertConfig(COUNTER_GEO_META_KEY, snapshot.counterGeoMeta || {}, 'counterGeoMeta');
+      await upsertConfig(COUNTER_ROUTE_META_KEY, snapshot.counterRouteMeta || {}, 'counterRouteMeta');
       await upsertConfig(COUNTER_DEPARTURE_LOGS_KEY, snapshot.counterDepartureLogs || {}, 'counterDepartureLogs');
       if (snapshot.demoPortalConfig) {
         await upsertConfig(DEMO_PORTAL_CONFIG_KEY, snapshot.demoPortalConfig, 'demoPortalConfig');

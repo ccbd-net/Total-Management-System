@@ -167,6 +167,15 @@ export const SwitchboardPage: React.FC<SwitchboardPageProps> = ({
           onClick: () => onNavigateTo('road_booking'),
         },
         {
+          id: 'waybill_report',
+          label: 'ওয়েবিল রিপোর্ট',
+          subtitle: 'সরাসরি ওয়েবিল তৈরি, খরচ এন্ট্রি ও প্রিন্ট/PDF',
+          icon: FileSpreadsheet,
+          iconColor: 'text-[#1d63ff] dark:text-[#2b95ff]',
+          glowClass: 'vms-glow-blue',
+          onClick: () => onNavigateTo('waybill_report'),
+        },
+        {
           id: 'time_management',
           label: 'টাইম ম্যানেজমেন্ট ডাটাবেইজ',
           subtitle: 'রুট ও বাস ছাড়ার সময়সূচি ও স্টপেজ টাইমলাইন',

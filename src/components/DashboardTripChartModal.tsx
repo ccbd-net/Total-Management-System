@@ -8,16 +8,21 @@ import type {
   RouteItem,
 } from '../types/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
+import { useRealtime } from '../context/RealtimeContext.tsx';
+import { useDataSync } from '../hooks/useDataSync.ts';
 import { useBrandLogoUrl } from '../utils/brandAssets.ts';
 import {
   printElementById,
   downloadElementAsPDF,
   downloadElementAsPNG,
+  generateElementPngFile,
+  shareFilesWithFallback,
 } from '../utils/pdfGenerator.ts';
 import {
   toBengaliDigits,
   formatBengaliDate,
   formatTime12Hour,
+  getBengaliDayPeriod,
   getTodayDhakaDate,
   getTomorrowDhakaDate,
 } from '../utils/formatters.ts';
@@ -31,17 +36,20 @@ import {
   Calendar,
   RefreshCw,
   TableProperties,
+  Share2,
 } from 'lucide-react';
 
 interface DashboardTripChartModalProps {
   isOpen: boolean;
   initialDate: string;
+  initialDirection?: 'UP' | 'DOWN' | 'BOTH';
   onClose: () => void;
 }
 
 interface PrintableChartLine {
   id: string;
   serialBn: string;
+  prohor: string;
   timeText: string;
   routeName: string;
   vehicleNo: string;
@@ -84,14 +92,17 @@ function parseTimeToMinutes(timeStr: string): number {
 export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = ({
   isOpen,
   initialDate,
+  initialDirection = 'BOTH',
   onClose,
 }) => {
   const { user } = useAuth();
+  const { timeScheduleVersion } = useRealtime();
   const brandLogoUrl = useBrandLogoUrl();
   const companyName = user?.company?.name || 'Transport Organization Management System';
   const companyLogo = user?.company?.logoUrl || brandLogoUrl;
 
   const [chartDate, setChartDate] = useState<string>(initialDate || getTodayDhakaDate());
+  const [directionMode, setDirectionMode] = useState<'UP' | 'DOWN' | 'BOTH'>(initialDirection);
   const [loading, setLoading] = useState<boolean>(false);
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -107,6 +118,12 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
       setChartDate(initialDate);
     }
   }, [isOpen, initialDate]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDirectionMode(initialDirection || 'BOTH');
+    }
+  }, [isOpen, initialDirection]);
 
   const loadData = useCallback(async (targetDate: string) => {
     setLoading(true);
@@ -135,7 +152,15 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
   useEffect(() => {
     if (!isOpen) return;
     loadData(chartDate);
-  }, [isOpen, chartDate, loadData]);
+  }, [isOpen, chartDate, timeScheduleVersion, loadData]);
+
+  useDataSync(
+    useCallback(() => {
+      if (isOpen) {
+        loadData(chartDate);
+      }
+    }, [isOpen, chartDate, loadData])
+  );
 
   const vehicleMap = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles]);
   const routeMap = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
@@ -204,10 +229,12 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
             vehObj?.driverName?.trim() ||
             '-';
 
+          const rawTime = matchedSched?.departureTime || row.departureTime;
           groupRows.push({
             id: row.id,
             serialBn: toBengaliDigits(row.serialNo),
-            timeText: formatTime12Hour(matchedSched?.departureTime || row.departureTime),
+            prohor: getBengaliDayPeriod(rawTime),
+            timeText: formatTime12Hour(rawTime),
             routeName: stripRouteNumberPrefix(
               matchedSched?.routeName || routeObj?.name || '-'
             ),
@@ -237,6 +264,7 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
           return {
             id: s.id,
             serialBn: toBengaliDigits(idx + 1),
+            prohor: getBengaliDayPeriod(s.departureTime),
             timeText: formatTime12Hour(s.departureTime),
             routeName: stripRouteNumberPrefix(s.routeName || '-'),
             vehicleNo: s.vehicleRegNo || vehObj?.regNo || 'অনির্ধারিত',
@@ -252,6 +280,7 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
       return {
         id: s.id,
         serialBn: toBengaliDigits(idx + 1),
+        prohor: getBengaliDayPeriod(s.departureTime),
         timeText: formatTime12Hour(s.departureTime),
         routeName: stripRouteNumberPrefix(s.routeName || '-'),
         vehicleNo: s.vehicleRegNo || vehObj?.regNo || 'অনির্ধারিত',
@@ -277,8 +306,15 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
   const dateLabelBn = formatBengaliDate(chartDate);
   const dayLabelBn = getBengaliDayName(chartDate);
 
+  const filePrefix =
+    directionMode === 'UP'
+      ? 'UP-TripChart'
+      : directionMode === 'DOWN'
+      ? 'DOWN-TripChart'
+      : 'TripChart';
+
   const handlePrint = () => {
-    printElementById('dashboard-trip-chart-sheet', `TripChart-${chartDate}`, 'A4');
+    printElementById('dashboard-trip-chart-sheet', `${filePrefix}-${chartDate}`, 'A4');
   };
 
   const handleDownloadPDF = async () => {
@@ -287,7 +323,7 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
     try {
       await downloadElementAsPDF(
         'dashboard-trip-chart-sheet',
-        `TripChart-${chartDate}.pdf`,
+        `${filePrefix}-${chartDate}.pdf`,
         'portrait',
         'a4'
       );
@@ -304,12 +340,32 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
     try {
       await downloadElementAsPNG(
         'dashboard-trip-chart-sheet',
-        `TripChart-${chartDate}.png`,
+        `${filePrefix}-${chartDate}.png`,
         'a4',
         'portrait'
       );
     } catch (err: any) {
       setErrorMsg(err?.message || 'PNG ইমেজ ডাউনলোড করা যায়নি।');
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleSharePNG = async () => {
+    setExporting('png');
+    setErrorMsg('');
+    try {
+      const file = await generateElementPngFile(
+        'dashboard-trip-chart-sheet',
+        `${filePrefix}-${chartDate}.png`,
+        'a4',
+        'portrait'
+      );
+      await shareFilesWithFallback(file, {
+        title: `ডিজিটাল ট্রিপ চার্ট — ${dateLabelBn}`,
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'চার্ট ইমেজ শেয়ার করা যায়নি।');
     } finally {
       setExporting(null);
     }
@@ -384,6 +440,36 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
               </button>
             </div>
 
+            <div className="flex items-center vms-tab-group p-0.5 rounded-lg gap-0.5">
+              <button
+                type="button"
+                onClick={() => setDirectionMode('UP')}
+                className={`px-2 py-0.5 text-[11px] font-bold rounded cursor-pointer whitespace-nowrap ${
+                  directionMode === 'UP' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                আপ চার্ট
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionMode('DOWN')}
+                className={`px-2 py-0.5 text-[11px] font-bold rounded cursor-pointer whitespace-nowrap ${
+                  directionMode === 'DOWN' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                ডাউন (ফিরতি)
+              </button>
+              <button
+                type="button"
+                onClick={() => setDirectionMode('BOTH')}
+                className={`px-2 py-0.5 text-[11px] font-bold rounded cursor-pointer whitespace-nowrap ${
+                  directionMode === 'BOTH' ? 'vms-tab-selected' : 'vms-tab-idle'
+                }`}
+              >
+                উভয়
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => loadData(chartDate)}
@@ -424,6 +510,16 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
             >
               <ImageIcon className="w-3.5 h-3.5" />
               <span>{exporting === 'png' ? 'তৈরি হচ্ছে...' : 'PNG ইমেজ'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSharePNG}
+              disabled={loading || Boolean(exporting)}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>শেয়ার</span>
             </button>
           </div>
         </div>
@@ -501,224 +597,256 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
                       lineHeight: 1.35,
                     }}
                   >
-                    ডিজিটাল ট্রিপ চার্ট (আপ ও ডাউন) — {dateLabelBn}
+                    {directionMode === 'UP'
+                      ? 'ডিজিটাল আপ ট্রিপ চার্ট'
+                      : directionMode === 'DOWN'
+                      ? 'ডিজিটাল ডাউন ট্রিপ চার্ট (ফিরতি ট্রিপ)'
+                      : 'ডিজিটাল ট্রিপ চার্ট (আপ ও ডাউন)'}{' '}
+                    — {dateLabelBn}
                     {dayLabelBn ? `, ${dayLabelBn}` : ''}
                   </div>
                 </div>
 
                 {/* UP Trip Chart Section */}
-                <div style={{ marginBottom: '12px' }}>
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 800,
-                      color: '#000000',
-                      backgroundColor: '#e2e8f0',
-                      border: '1px solid #000000',
-                      borderBottom: 'none',
-                      padding: '4px 8px',
-                    }}
-                  >
-                    আপ ট্রিপ চার্ট (মোট {toBengaliDigits(chartGroups.totalUpCount)} টি)
-                  </div>
+                {(directionMode === 'UP' || directionMode === 'BOTH') && (
+                  <div style={{ marginBottom: directionMode === 'BOTH' ? '14px' : '0px' }}>
+                    <div
+                      style={{
+                        fontSize: '13.5px',
+                        fontWeight: 800,
+                        color: '#000000',
+                        backgroundColor: '#e2e8f0',
+                        border: '1.5px solid #000000',
+                        borderBottom: 'none',
+                        padding: '6px 8px',
+                      }}
+                    >
+                      আপ ট্রিপ চার্ট (মোট {toBengaliDigits(chartGroups.totalUpCount)} টি)
+                    </div>
 
-                  <table
-                    className="report-table no-excel-table"
-                    style={{
-                      width: '100%',
-                      borderCollapse: 'collapse',
-                      fontSize: '11.5px',
-                      color: '#000000',
-                      backgroundColor: '#ffffff',
-                    }}
-                  >
-                    <thead>
-                      <tr style={{ backgroundColor: '#f1f5f9', color: '#000000' }}>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'center', fontWeight: 800, width: '46px' }}>
-                          ক্রম
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'center', fontWeight: 800, width: '82px' }}>
-                          সময়
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left', fontWeight: 800 }}>
-                          রুট
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'center', fontWeight: 800, width: '115px' }}>
-                          গাড়ি নম্বর
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left', fontWeight: 800 }}>
-                          সুপারভাইজার
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left', fontWeight: 800 }}>
-                          ড্রাইভার
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {chartGroups.upGroups.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={6}
-                            style={{
-                              border: '1px solid #000000',
-                              padding: '10px',
-                              textAlign: 'center',
-                              color: '#334155',
-                            }}
-                          >
-                            এই তারিখে কোনো আপ ট্রিপ চার্ট এন্ট্রি পাওয়া যায়নি।
-                          </td>
+                    <table
+                      className="no-excel-table"
+                      style={{
+                        width: '100%',
+                        borderCollapse: 'separate',
+                        borderSpacing: 0,
+                        borderTop: '1.5px solid #000000',
+                        borderLeft: '1.5px solid #000000',
+                        fontSize: '13.5px',
+                        color: '#000000',
+                        backgroundColor: '#ffffff',
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ backgroundColor: '#f1f5f9', color: '#000000' }}>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '46px' }}>
+                            ক্রম
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '68px' }}>
+                            প্রহর
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '92px' }}>
+                            সময়
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '108px' }}>
+                            গাড়ি নাম্বার
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'left', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle' }}>
+                            সুপারভাইজার
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'left', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle' }}>
+                            রুটের নাম
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'left', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle' }}>
+                            ড্রাইভার
+                          </th>
                         </tr>
-                      ) : (
-                        chartGroups.upGroups.map((grp) => (
-                          <React.Fragment key={grp.id}>
-                            {chartGroups.upGroups.length > 1 && (
-                              <tr style={{ backgroundColor: '#f8fafc' }}>
-                                <td
-                                  colSpan={6}
-                                  style={{
-                                    border: '1px solid #000000',
-                                    padding: '4px 6px',
-                                    fontWeight: 800,
-                                    color: '#000000',
-                                    textAlign: 'left',
-                                  }}
-                                >
-                                  {grp.title}
-                                </td>
-                              </tr>
-                            )}
-                            {grp.rows.map((r, idx) => (
-                              <tr
-                                key={`${grp.id}-${r.id}`}
-                                style={{
-                                  backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
-                                  color: '#000000',
-                                }}
-                              >
-                                <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center', fontWeight: 700 }}>
-                                  {r.serialBn}
-                                </td>
-                                <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                                  {r.timeText}
-                                </td>
-                                <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'left', fontWeight: 600 }}>
-                                  {r.routeName}
-                                </td>
-                                <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center', fontWeight: 800 }}>
-                                  {r.vehicleNo}
-                                </td>
-                                <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'left', fontWeight: 600 }}>
-                                  {r.supervisor}
-                                </td>
-                                <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'left', fontWeight: 600 }}>
-                                  {r.driver}
-                                </td>
-                              </tr>
-                            ))}
-                          </React.Fragment>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* DOWN Trip Chart Section */}
-                <div>
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 800,
-                      color: '#000000',
-                      backgroundColor: '#e2e8f0',
-                      border: '1px solid #000000',
-                      borderBottom: 'none',
-                      padding: '4px 8px',
-                    }}
-                  >
-                    ডাউন ট্রিপ শিডিউল (মোট {toBengaliDigits(chartGroups.totalDownCount)} টি)
-                  </div>
-
-                  <table
-                    className="report-table no-excel-table"
-                    style={{
-                      width: '100%',
-                      borderCollapse: 'collapse',
-                      fontSize: '11.5px',
-                      color: '#000000',
-                      backgroundColor: '#ffffff',
-                    }}
-                  >
-                    <thead>
-                      <tr style={{ backgroundColor: '#f1f5f9', color: '#000000' }}>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'center', fontWeight: 800, width: '46px' }}>
-                          ক্রম
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'center', fontWeight: 800, width: '82px' }}>
-                          সময়
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left', fontWeight: 800 }}>
-                          রুট
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'center', fontWeight: 800, width: '115px' }}>
-                          গাড়ি নম্বর
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left', fontWeight: 800 }}>
-                          সুপারভাইজার
-                        </th>
-                        <th style={{ border: '1px solid #000000', padding: '5px 6px', textAlign: 'left', fontWeight: 800 }}>
-                          ড্রাইভার
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {chartGroups.downRows.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={6}
-                            style={{
-                              border: '1px solid #000000',
-                              padding: '10px',
-                              textAlign: 'center',
-                              color: '#334155',
-                            }}
-                          >
-                            এই তারিখে কোনো ডাউন ট্রিপ শিডিউল নেই।
-                          </td>
-                        </tr>
-                      ) : (
-                        chartGroups.downRows.map((r, idx) => (
-                          <tr
-                            key={`down-${r.id}`}
-                            style={{
-                              backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
-                              color: '#000000',
-                            }}
-                          >
-                            <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center', fontWeight: 700 }}>
-                              {r.serialBn}
-                            </td>
-                            <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                              {r.timeText}
-                            </td>
-                            <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'left', fontWeight: 600 }}>
-                              {r.routeName}
-                            </td>
-                            <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'center', fontWeight: 800 }}>
-                              {r.vehicleNo}
-                            </td>
-                            <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'left', fontWeight: 600 }}>
-                              {r.supervisor}
-                            </td>
-                            <td style={{ border: '1px solid #000000', padding: '4px 6px', textAlign: 'left', fontWeight: 600 }}>
-                              {r.driver}
+                      </thead>
+                      <tbody>
+                        {chartGroups.upGroups.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={7}
+                              style={{
+                                borderRight: '1px solid #000000',
+                                borderBottom: '1px solid #000000',
+                                padding: '14px 8px 16px 8px',
+                                textAlign: 'center',
+                                color: '#334155',
+                              }}
+                            >
+                              এই তারিখে কোনো আপ ট্রিপ চার্ট এন্ট্রি পাওয়া যায়নি।
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        ) : (
+                          chartGroups.upGroups.map((grp) => (
+                            <React.Fragment key={grp.id}>
+                              {chartGroups.upGroups.length > 1 && (
+                                <tr style={{ backgroundColor: '#e2e8f0' }}>
+                                  <td
+                                    colSpan={7}
+                                    style={{
+                                      borderRight: '1px solid #000000',
+                                      borderBottom: '1px solid #000000',
+                                      padding: '6px 8px 9px 8px',
+                                      fontWeight: 800,
+                                      fontSize: '13px',
+                                      color: '#000000',
+                                      textAlign: 'left',
+                                      verticalAlign: 'middle',
+                                    }}
+                                  >
+                                    {grp.title}
+                                  </td>
+                                </tr>
+                              )}
+                              {grp.rows.map((r, idx) => (
+                                <tr
+                                  key={`${grp.id}-${r.id}`}
+                                  style={{
+                                    backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
+                                    color: '#000000',
+                                  }}
+                                >
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
+                                    {r.serialBn}
+                                  </td>
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                    {r.prohor}
+                                  </td>
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
+                                    {r.timeText}
+                                  </td>
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 800, color: '#dc2626', whiteSpace: 'nowrap' }}>
+                                    {r.vehicleNo}
+                                  </td>
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'left', fontWeight: 800, color: '#1d4ed8' }}>
+                                    {r.supervisor}
+                                  </td>
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'left', fontWeight: 600, color: '#0f172a' }}>
+                                    {r.routeName}
+                                  </td>
+                                  <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'left', fontWeight: 600, color: '#0f172a' }}>
+                                    {r.driver}
+                                  </td>
+                                </tr>
+                              ))}
+                            </React.Fragment>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* DOWN Trip Chart Section */}
+                {(directionMode === 'DOWN' || directionMode === 'BOTH') && (
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '13.5px',
+                        fontWeight: 800,
+                        color: '#000000',
+                        backgroundColor: '#e0f2fe',
+                        border: '1.5px solid #000000',
+                        borderBottom: 'none',
+                        padding: '6px 8px',
+                      }}
+                    >
+                      ডাউন ট্রিপ চার্ট — ফিরতি ট্রিপ (মোট {toBengaliDigits(chartGroups.totalDownCount)} টি)
+                    </div>
+
+                    <table
+                      className="no-excel-table"
+                      style={{
+                        width: '100%',
+                        borderCollapse: 'separate',
+                        borderSpacing: 0,
+                        borderTop: '1.5px solid #000000',
+                        borderLeft: '1.5px solid #000000',
+                        fontSize: '13.5px',
+                        color: '#000000',
+                        backgroundColor: '#ffffff',
+                      }}
+                    >
+                      <thead>
+                        <tr style={{ backgroundColor: '#f1f5f9', color: '#000000' }}>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '46px' }}>
+                            ক্রম
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '68px' }}>
+                            প্রহর
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '92px' }}>
+                            সময়
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'center', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle', width: '108px' }}>
+                            গাড়ি নাম্বার
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'left', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle' }}>
+                            সুপারভাইজার
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'left', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle' }}>
+                            রুটের নাম
+                          </th>
+                          <th style={{ borderRight: '1px solid #000000', borderBottom: '1.5px solid #000000', padding: '8px 7px 11px 7px', textAlign: 'left', fontWeight: 800, fontSize: '13px', verticalAlign: 'middle' }}>
+                            ড্রাইভার
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {chartGroups.downRows.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={7}
+                              style={{
+                                borderRight: '1px solid #000000',
+                                borderBottom: '1px solid #000000',
+                                padding: '14px 8px 16px 8px',
+                                textAlign: 'center',
+                                color: '#334155',
+                              }}
+                            >
+                              এই তারিখে এখনো কোনো ডাউন (ফিরতি) ট্রিপ তৈরি হয়নি।
+                            </td>
+                          </tr>
+                        ) : (
+                          chartGroups.downRows.map((r, idx) => (
+                            <tr
+                              key={`down-${r.id}`}
+                              style={{
+                                backgroundColor: idx % 2 === 1 ? '#f8fafc' : '#ffffff',
+                                color: '#000000',
+                              }}
+                            >
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 700, color: '#0f172a' }}>
+                                {r.serialBn}
+                              </td>
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                {r.prohor}
+                              </td>
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap', fontFamily: 'monospace' }}>
+                                {r.timeText}
+                              </td>
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'center', fontWeight: 800, color: '#dc2626', whiteSpace: 'nowrap' }}>
+                                {r.vehicleNo}
+                              </td>
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'left', fontWeight: 800, color: '#1d4ed8' }}>
+                                {r.supervisor}
+                              </td>
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'left', fontWeight: 600, color: '#0f172a' }}>
+                                {r.routeName}
+                              </td>
+                              <td style={{ borderRight: '1px solid #000000', borderBottom: '1px solid #000000', padding: '7px 7px 11px 7px', lineHeight: 1.45, verticalAlign: 'middle', textAlign: 'left', fontWeight: 600, color: '#0f172a' }}>
+                                {r.driver}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
 
                 {/* Footer Signature */}
                 <div
@@ -733,8 +861,11 @@ export const DashboardTripChartModal: React.FC<DashboardTripChartModalProps> = (
                   }}
                 >
                   <span>
-                    মোট আপ: {toBengaliDigits(chartGroups.totalUpCount)} টি · মোট ডাউন:{' '}
-                    {toBengaliDigits(chartGroups.totalDownCount)} টি
+                    {directionMode === 'UP'
+                      ? `মোট আপ: ${toBengaliDigits(chartGroups.totalUpCount)} টি`
+                      : directionMode === 'DOWN'
+                      ? `মোট ডাউন (ফিরতি): ${toBengaliDigits(chartGroups.totalDownCount)} টি`
+                      : `মোট আপ: ${toBengaliDigits(chartGroups.totalUpCount)} টি · মোট ডাউন: ${toBengaliDigits(chartGroups.totalDownCount)} টি`}
                   </span>
                   <span>স্বাক্ষর (ম্যানেজার / সমন্বয়ক): ______________________</span>
                 </div>

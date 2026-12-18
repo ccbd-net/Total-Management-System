@@ -2956,6 +2956,8 @@ export const DailySchedulesPage: React.FC<{
             : `${formatBengaliDate(startDate)} হতে ${formatBengaliDate(endDate)}`
         }
         items={whatsappOwnerItems}
+        printableElementId="printable-trip-report"
+        printableOrientation="landscape"
       />
 
       {/* Single Trip Delete Confirmation Modal */}

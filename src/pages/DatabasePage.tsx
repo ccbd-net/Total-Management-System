@@ -2605,6 +2605,9 @@ export const DatabasePage: React.FC = () => {
           reportTitle="ডাটাবেইজ ও ফুয়েল +/- মূল্য রিপোর্ট"
           dateLabel={formatBengaliDate(date)}
           items={whatsappOwnerItems}
+          printableElementId="printable-database-report"
+          printableOrientation="landscape"
+          printablePaperFormat={printPaperSize === 'legal-landscape' ? 'legal' : 'a4'}
         />
       )}
 

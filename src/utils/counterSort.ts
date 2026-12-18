@@ -142,8 +142,9 @@ export function buildRouteCounterPlan(
   allCounters: Counter[],
   allRoutes: RouteItem[] = []
 ): RouteCounterPlan {
+  // Exclude roaming road_booking counters from physical route ETA & Now-Time timelines
   const activeNonFixed = sortCountersBySerial(
-    allCounters.filter((c) => c.status === 'active')
+    allCounters.filter((c) => c.status === 'active' && c.counterType !== 'road_booking')
   );
   const sameDirNonFixed = activeNonFixed.filter((c) => c.tripDirection === route.direction);
   const routeStops = (route.intermediateStops || [])
@@ -243,15 +244,17 @@ export function buildRouteCounterPlan(
     eligibleSameDirMasters[0] ||
     null;
 
-  // Destination counter: prefer matching destination place name (pinned + same dir first)
-  const destCandidates = eligibleAll.filter(
+  // Destination counter: prefer matching destination place name (even if tagged to reverse-direction route!)
+  const allDestCandidates = activeNonFixed.filter(
     (c) => c.id !== originCounter?.id && counterMatchesPlaceName(c, route.destination)
   );
+  const eligibleDestCandidates = allDestCandidates.filter(isEligibleForFallback);
+  const destPool = eligibleDestCandidates.length > 0 ? eligibleDestCandidates : allDestCandidates;
   const destinationCounter =
-    destCandidates.find((c) => isCounterGeoPinned(c) && c.tripDirection === route.direction) ||
-    destCandidates.find((c) => isCounterGeoPinned(c)) ||
-    destCandidates.find((c) => c.tripDirection === route.direction) ||
-    destCandidates[0] ||
+    destPool.find((c) => isCounterGeoPinned(c) && c.tripDirection === route.direction) ||
+    destPool.find((c) => isCounterGeoPinned(c)) ||
+    destPool.find((c) => c.tripDirection === route.direction) ||
+    destPool[0] ||
     null;
 
   // Other routes' exclusive destination terminals

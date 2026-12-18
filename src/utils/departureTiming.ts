@@ -3,6 +3,7 @@ import type {
   Counter,
   CounterBookingTimingStat,
   CounterDepartureLog,
+  RouteItem,
   Schedule,
 } from '../types/index.ts';
 
@@ -76,6 +77,106 @@ export function addMinutesToClock12H(baseTime: string, addMinutes: number): stri
   return formatMinutesToClock12H(baseMins + (Number(addMinutes) || 0));
 }
 
+export function haversineDistanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function hasValidGps(c?: Counter | null): boolean {
+  if (!c) return false;
+  const lat = Number(c.lat);
+  const lng = Number(c.lng);
+  return (
+    c.lat !== undefined &&
+    c.lat !== null &&
+    c.lng !== undefined &&
+    c.lng !== null &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    !(lat === 0 && lng === 0) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
+export interface ResolvedCounterEta {
+  minutes: number | null;
+  isOrigin: boolean;
+  source: 'origin' | 'saved' | 'gps_estimate' | 'route_estimate' | 'unset';
+}
+
+/**
+ * Resolves ETA minutes from origin strictly:
+ * - Only index 0 is treated as "মূল পয়েন্ট" (0 minutes).
+ * - Non-origin counters with missing/zero saved ETA fall back to GPS Haversine estimate or route distance
+ *   when available, or return `minutes: null` ('ETA সেট নেই') instead of showing 0 / মূল পয়েন্ট.
+ */
+export function resolveCounterEtaInfo(
+  counter: Counter,
+  index: number,
+  orderedCounters: Counter[],
+  matchedRoute?: RouteItem | null
+): ResolvedCounterEta {
+  if (index === 0) {
+    return { minutes: 0, isOrigin: true, source: 'origin' };
+  }
+
+  const savedMins = Number(counter.estimatedMinutesFromOrigin);
+  if (Number.isFinite(savedMins) && savedMins > 0) {
+    return { minutes: Math.round(savedMins), isOrigin: false, source: 'saved' };
+  }
+
+  const origin = orderedCounters[0];
+  if (origin && hasValidGps(origin) && hasValidGps(counter)) {
+    const straightKm = haversineDistanceKm(
+      Number(origin.lat),
+      Number(origin.lng),
+      Number(counter.lat),
+      Number(counter.lng)
+    );
+    const roadKm = straightKm * 1.25;
+    if (roadKm >= 0.4) {
+      return {
+        minutes: Math.max(2, Math.round((roadKm / 42) * 60)),
+        isOrigin: false,
+        source: 'gps_estimate',
+      };
+    }
+  }
+
+  if (
+    orderedCounters.length > 1 &&
+    index === orderedCounters.length - 1 &&
+    matchedRoute?.distanceKm &&
+    matchedRoute.distanceKm > 0
+  ) {
+    return {
+      minutes: Math.max(10, Math.round((matchedRoute.distanceKm / 42) * 60)),
+      isOrigin: false,
+      source: 'route_estimate',
+    };
+  }
+
+  return { minutes: null, isOrigin: false, source: 'unset' };
+}
+
 /**
  * Converts a YYYY-MM-DD calendar date and 12-hour Dhaka clock string (e.g. "07:35 AM")
  * into an ISO-8601 instant (+06:00 -> UTC ISO) for strict chronological comparison
@@ -105,7 +206,8 @@ export function computeCounterBookingTimingStats(
   schedule: Schedule,
   counters: Counter[],
   bookings: Booking[],
-  logs: CounterDepartureLog[]
+  logs: CounterDepartureLog[],
+  matchedRoute?: RouteItem | null
 ): Record<string, CounterBookingTimingStat> {
   const result: Record<string, CounterBookingTimingStat> = {};
   const logByCounter: Record<string, CounterDepartureLog> = {};
@@ -119,9 +221,11 @@ export function computeCounterBookingTimingStats(
     (b) => b.scheduleId === schedule.id && b.status !== 'cancelled'
   );
 
-  for (const counter of counters) {
+  for (let idx = 0; idx < counters.length; idx++) {
+    const counter = counters[idx];
     const log = logByCounter[counter.id];
-    const estMins = Number(counter.estimatedMinutesFromOrigin || 0);
+    const resolved = resolveCounterEtaInfo(counter, idx, counters, matchedRoute);
+    const estMins = resolved.minutes ?? 0;
     const estClock = addMinutesToClock12H(schedule.departureTime, estMins);
     const referenceTimeText = log?.actualDepartureTime || estClock;
     const referenceIso =
@@ -159,3 +263,4 @@ export function computeCounterBookingTimingStats(
 
   return result;
 }
+

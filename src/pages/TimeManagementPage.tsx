@@ -35,12 +35,13 @@ import {
   addMinutesToClock12H,
   computeCounterBookingTimingStats,
   getTodayDhakaDateKey,
+  resolveCounterEtaInfo,
 } from '../utils/departureTiming.ts';
-import { formatBengaliDate } from '../utils/formatters.ts';
+import { formatBengaliDate, formatTime12Hour } from '../utils/formatters.ts';
 import {
   buildRouteCounterPlan,
+  counterMatchesPlaceName,
   formatCounterSerial,
-  getCounterSerialNumber,
   sortCountersBySerial,
 } from '../utils/counterSort.ts';
 import {
@@ -157,6 +158,8 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
   const [nowModalTarget, setNowModalTarget] = useState<{
     schedule: Schedule;
     counter: Counter;
+    resolvedEtaMinutes?: number | null;
+    isOriginCounter?: boolean;
   } | null>(null);
 
   // Google Maps Route ETA Sub-Tab Direction
@@ -987,223 +990,19 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
             </div>
           ) : (
             (() => {
+              const physicalCounters = counters.filter(
+                (c) => c.status === 'active' && c.counterType !== 'road_booking'
+              );
               const liveRouteGroups = groupSchedulesByRouteNumber(filteredLiveTrips);
               const allLiveKeys = liveRouteGroups.map(
                 (g) => `${g.trips[0]?.direction || 'UP'}__${g.routeNumber}__${g.routeName}`
               );
-              const renderLiveTripCard = (trip: Schedule) => {
-                const tripLogs = liveLogs.filter((l) => l.scheduleId === trip.id);
-                const logByCounterId: Record<string, CounterDepartureLog> = {};
-                tripLogs.forEach((l) => {
-                  logByCounterId[l.counterId] = l;
-                });
 
-                const matchedRoute = routes.find(
-                  (r) => r.id === trip.routeId || r.name === trip.routeName
-                );
-                const tripCounters = (() => {
-                  if (matchedRoute) {
-                    const plan = buildRouteCounterPlan(matchedRoute, counters, routes);
-                    if (plan.orderedCounters.length > 0) {
-                      return plan.orderedCounters;
-                    }
-                  }
-                  return sortCountersBySerial(
-                    counters.filter(
-                      (c) => c.tripDirection === trip.direction && c.status === 'active'
-                    )
-                  );
-                })();
-
-                const isExpanded = Boolean(expandedTripIds[trip.id]);
-                const tripBookings = bookingsByScheduleId[trip.id] || [];
-                const bookingStats = computeCounterBookingTimingStats(
-                  trip,
-                  tripCounters,
-                  tripBookings,
-                  tripLogs
-                );
-
-                return (
-                  <div key={trip.id} className="vms-seatplan-route-card rounded-2xl overflow-hidden">
-                    <div className="p-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`px-2 py-0.5 rounded-lg text-[10.5px] font-extrabold border ${
-                              trip.direction === 'UP'
-                                ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-[#00f0ff] dark:border-sky-700/60'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-[#22ff66] dark:border-emerald-700/60'
-                            }`}
-                          >
-                            {trip.direction === 'UP' ? 'আপ (UP)' : 'ডাউন (DOWN)'}
-                          </span>
-                          <span className="font-mono font-extrabold text-sm text-[#1d4ed8] dark:text-[#5ceeff] inline-flex items-center gap-1">
-                            <Bus className="w-3.5 h-3.5" />
-                            {trip.vehicleRegNo || 'গাড়ি নেই'}
-                          </span>
-                          <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                            {trip.routeName}
-                          </span>
-                          <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300">
-                            · {trip.tripNo} · মূল সময়: {trip.departureTime}
-                          </span>
-                        </div>
-                        <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-2 flex-wrap">
-                          <span>সুপারভাইজার: {trip.supervisor || 'নেই'}</span>
-                          <span>·</span>
-                          <span className="text-emerald-700 dark:text-[#22ff66] font-bold">
-                            কাউন্টার ছাড়ার রেকর্ড: {toBengaliDigits(tripLogs.length)} /{' '}
-                            {toBengaliDigits(tripCounters.length)}টি
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleLiveTripExpand(trip)}
-                        className="vms-bevel-btn min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold text-[#1d4ed8] dark:text-[#5ceeff] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>কাউন্টার Now Time তালিকা</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="border-t border-slate-200/80 dark:border-[#1c335a] overflow-x-auto">
-                        {loadingBookingsForId === trip.id && (
-                          <div className="px-3 py-1.5 text-[11px] font-semibold text-[#1d4ed8] bg-[#eff6ff] dark:bg-[#0d1c36]">
-                            কাউন্টারের টিকেট ও বুকিং সময় বিশ্লেষণ লোড হচ্ছে...
-                          </div>
-                        )}
-                        <table className="w-full text-left text-xs border-collapse min-w-[640px]">
-                          <thead>
-                            <tr className="vms-bevel-header text-[11px] font-extrabold border-b border-slate-200 dark:border-[#2a4575]">
-                              <th className="py-1.5 px-2">কাউন্টার</th>
-                              <th className="py-1.5 px-2">গুগোল ETA</th>
-                              <th className="py-1.5 px-2">প্রকৃত ছাড়ার সময় (Now Time)</th>
-                              <th className="py-1.5 px-2">ছাড়ার আগে vs পরে বুকিং</th>
-                              <th className="py-1.5 px-2 text-right">অ্যাকশন</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-200/70 dark:divide-[#1c335a]">
-                            {tripCounters.map((cnt) => {
-                              const log = logByCounterId[cnt.id];
-                              const estMins = Number(cnt.estimatedMinutesFromOrigin || 0);
-                              const estClock = addMinutesToClock12H(trip.departureTime, estMins);
-                              const stat = bookingStats[cnt.id];
-                              const allowed = canRecordForCounter(cnt.id);
-
-                              return (
-                                <tr key={cnt.id} className="hover:bg-slate-50/70 dark:hover:bg-[#132544]/60">
-                                  <td className="py-1.5 px-2">
-                                    <div className="flex items-center gap-2">
-                                      <span
-                                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                                        style={{ backgroundColor: cnt.seatColor }}
-                                      />
-                                      {getCounterSerialNumber(cnt) !== null && (
-                                        <span className="min-w-[20px] h-5 px-1 rounded bg-slate-100 dark:bg-[#0b162c] border border-slate-300 dark:border-[#2a4575] text-[10px] font-mono font-extrabold text-slate-800 dark:text-[#5ceeff] inline-flex items-center justify-center shrink-0">
-                                          {formatCounterSerial(cnt, false)}
-                                        </span>
-                                      )}
-                                      <span className="font-extrabold text-slate-900 dark:text-white">
-                                        {cnt.name}
-                                      </span>
-                                      <span className="text-[10px] font-mono text-slate-500">
-                                        ({cnt.code})
-                                      </span>
-                                    </div>
-                                  </td>
-                                  <td className="py-1.5 px-2 font-mono text-[11px]">
-                                    <div className="font-bold text-slate-800 dark:text-slate-200">
-                                      {estClock}
-                                    </div>
-                                    <div className="text-[10px] text-slate-500">
-                                      {estMins > 0 ? `+${toBengaliDigits(estMins)} মি.` : 'মূল পয়েন্ট'}
-                                    </div>
-                                  </td>
-                                  <td className="py-1.5 px-2 font-mono text-[11px]">
-                                    {log ? (
-                                      <div className="space-y-0.5">
-                                        <span
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-extrabold ${
-                                            log.status === 'delayed'
-                                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-[#22ff66]'
-                                          }`}
-                                        >
-                                          {log.actualDepartureTime}
-                                        </span>
-                                        <div className="text-[10px] text-slate-500">
-                                          {log.recordedByName}
-                                          {log.delayMinutes > 0
-                                            ? ` · +${toBengaliDigits(log.delayMinutes)} মি.`
-                                            : ''}
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <span className="text-slate-400 font-semibold">অপেক্ষমাণ</span>
-                                    )}
-                                  </td>
-                                  <td className="py-1.5 px-2 text-[11px] font-mono">
-                                    {stat ? (
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-[#22ff66] font-bold">
-                                          আগে: {toBengaliDigits(stat.preDepartureSeats)} সিট
-                                        </span>
-                                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 font-bold">
-                                          পরে: {toBengaliDigits(stat.postDepartureSeats)} সিট
-                                        </span>
-                                      </div>
-                                    ) : (
-                                      '—'
-                                    )}
-                                  </td>
-                                  <td className="py-1.5 px-2 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setNowModalTarget({ schedule: trip, counter: cnt })
-                                      }
-                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
-                                        allowed
-                                          ? 'bg-[#1d4ed8] hover:bg-[#1e40af] text-white'
-                                          : 'vms-bevel-btn text-slate-600 dark:text-slate-300'
-                                      }`}
-                                    >
-                                      <Timer className="w-3 h-3" />
-                                      <span>
-                                        {log
-                                          ? allowed
-                                            ? 'সময় এডিট'
-                                            : 'বিস্তারিত'
-                                          : allowed
-                                          ? 'Now Time দিন'
-                                          : 'দেখুন'}
-                                      </span>
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                );
-              };
               return (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 px-1">
                     <span className="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">
-                      রুট ভিত্তিক ড্রয়ার ({toBengaliDigits(liveRouteGroups.length)}টি রুট)
+                      রুট ভিত্তিক এক্সেল শিট ড্রয়ার ({toBengaliDigits(liveRouteGroups.length)}টি রুট)
                     </span>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1234,6 +1033,57 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                     const dir = group.trips[0]?.direction || 'UP';
                     const drawerKey = `${dir}__${group.routeNumber}__${group.routeName}`;
                     const isOpen = expandedLiveRouteDrawers[drawerKey] ?? (gIdx === 0);
+
+                    const firstTrip = group.trips[0];
+                    const matchedRoute =
+                      routes.find(
+                        (r) =>
+                          r.id === firstTrip?.routeId ||
+                          r.name === firstTrip?.routeName ||
+                          r.name === group.routeName
+                      ) || null;
+
+                    const routeCounters = (() => {
+                      if (matchedRoute) {
+                        const plan = buildRouteCounterPlan(matchedRoute, physicalCounters, routes);
+                        if (plan.orderedCounters.length > 0) {
+                          return plan.orderedCounters;
+                        }
+                      }
+                      const sameDir = sortCountersBySerial(
+                        physicalCounters.filter((c) => c.tripDirection === dir)
+                      );
+                      return sameDir.length > 0 ? sameDir : sortCountersBySerial(physicalCounters);
+                    })();
+
+                    const colEtas = routeCounters.map((cnt, idx) =>
+                      resolveCounterEtaInfo(cnt, idx, routeCounters, matchedRoute)
+                    );
+
+                    const lastCounter =
+                      routeCounters.length > 0 ? routeCounters[routeCounters.length - 1] : null;
+                    const destName = matchedRoute?.destination?.trim() || '';
+                    const lastCounterMatchesDest =
+                      Boolean(lastCounter && destName) &&
+                      counterMatchesPlaceName(lastCounter!, destName);
+                    const needsVirtualDestCol = Boolean(destName) && !lastCounterMatchesDest;
+
+                    const virtualDestEtaMins: number | null = (() => {
+                      if (!needsVirtualDestCol) return null;
+                      if (matchedRoute?.distanceKm && matchedRoute.distanceKm > 0) {
+                        return Math.max(15, Math.round((matchedRoute.distanceKm / 42) * 60));
+                      }
+                      const lastKnownEta = [...colEtas]
+                        .reverse()
+                        .find((e) => e.minutes !== null)?.minutes;
+                      return lastKnownEta !== undefined && lastKnownEta !== null
+                        ? lastKnownEta + 20
+                        : null;
+                    })();
+
+                    const totalGridCols =
+                      2 + routeCounters.length + (needsVirtualDestCol ? 1 : 0);
+
                     return (
                       <div key={drawerKey} className="vms-seatplan-route-card rounded-xl overflow-hidden">
                         <button
@@ -1262,7 +1112,7 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                             <span className="px-2 py-0.5 rounded vms-seatplan-block text-[10.5px] font-bold">
-                              {toBengaliDigits(group.trips.length)}টি ট্রিপ
+                              {toBengaliDigits(group.trips.length)}টি ট্রিপ · {toBengaliDigits(routeCounters.length)} কাউন্টার
                             </span>
                             <span className="px-2 py-0.5 rounded vms-seatplan-btn text-[10px] font-extrabold">
                               {isOpen ? 'বন্ধ' : 'খুলুন'}
@@ -1270,8 +1120,272 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
                           </div>
                         </button>
                         {isOpen && (
-                          <div className="p-2 space-y-2">
-                            {group.trips.map((trip) => renderLiveTripCard(trip))}
+                          <div className="overflow-x-auto bg-white dark:bg-[#0b162c]">
+                            <table className="w-full border-collapse text-[11px] min-w-[680px]">
+                              <thead>
+                                <tr className="vms-bevel-header border-b border-slate-300 dark:border-[#2a4575]">
+                                  <th className="sticky left-0 z-20 bg-[#edf3ff] dark:bg-[#122548] border-r border-slate-300 dark:border-[#2a4575] py-1.5 px-2 text-left font-extrabold text-slate-900 dark:text-white min-w-[116px] whitespace-nowrap">
+                                    গাড়ি নং
+                                  </th>
+                                  <th className="border-r border-slate-300 dark:border-[#2a4575] py-1.5 px-2 text-center font-extrabold text-slate-900 dark:text-white min-w-[82px] whitespace-nowrap">
+                                    ছাড়ার সময়
+                                  </th>
+                                  {routeCounters.map((cnt, cIdx) => {
+                                    const etaInfo = colEtas[cIdx];
+                                    const isLastCounterDest =
+                                      !needsVirtualDestCol && cIdx === routeCounters.length - 1;
+                                    const serial = formatCounterSerial(cnt, false);
+                                    return (
+                                      <th
+                                        key={cnt.id}
+                                        className="border-r border-slate-300 dark:border-[#2a4575] py-1 px-1.5 text-center align-top min-w-[104px] max-w-[140px]"
+                                      >
+                                        <div className="flex items-center justify-center gap-1">
+                                          <span
+                                            className="w-2 h-2 rounded-full shrink-0"
+                                            style={{ backgroundColor: cnt.seatColor }}
+                                          />
+                                          <span className="font-extrabold text-slate-900 dark:text-white truncate">
+                                            {serial ? `${serial}. ` : ''}
+                                            {cnt.name}
+                                          </span>
+                                        </div>
+                                        <div className="text-[9.5px] font-bold text-slate-500 dark:text-slate-300 font-mono mt-0.5">
+                                          {cIdx === 0
+                                            ? 'মূল পয়েন্ট'
+                                            : isLastCounterDest
+                                            ? `গন্তব্য${etaInfo.minutes !== null ? ` (+${toBengaliDigits(etaInfo.minutes)} মি.)` : ''}`
+                                            : etaInfo.minutes !== null
+                                            ? `+${toBengaliDigits(etaInfo.minutes)} মি.`
+                                            : 'ETA নেই'}
+                                        </div>
+                                      </th>
+                                    );
+                                  })}
+                                  {needsVirtualDestCol && (
+                                    <th className="py-1 px-2 text-center align-top min-w-[96px] bg-slate-100/80 dark:bg-[#0f203d]">
+                                      <div className="font-extrabold text-slate-900 dark:text-[#5ceeff] truncate">
+                                        গন্তব্য ({destName})
+                                      </div>
+                                      <div className="text-[9.5px] font-mono font-bold text-slate-500 dark:text-slate-300 mt-0.5">
+                                        {virtualDestEtaMins !== null
+                                          ? `~+${toBengaliDigits(virtualDestEtaMins)} মি.`
+                                          : 'টার্মিনাল'}
+                                      </div>
+                                    </th>
+                                  )}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200 dark:divide-[#1c335a]">
+                                {group.trips.map((trip, tIdx) => {
+                                  const tripLogs = liveLogs.filter((l) => l.scheduleId === trip.id);
+                                  const logByCounterId: Record<string, CounterDepartureLog> = {};
+                                  tripLogs.forEach((l) => {
+                                    logByCounterId[l.counterId] = l;
+                                  });
+
+                                  const isExpanded = Boolean(expandedTripIds[trip.id]);
+                                  const tripBookings = bookingsByScheduleId[trip.id] || [];
+                                  const bookingStats = isExpanded
+                                    ? computeCounterBookingTimingStats(
+                                        trip,
+                                        routeCounters,
+                                        tripBookings,
+                                        tripLogs,
+                                        matchedRoute
+                                      )
+                                    : null;
+
+                                  const rowBg =
+                                    tIdx % 2 === 0
+                                      ? 'bg-white dark:bg-[#0b162c]'
+                                      : 'bg-slate-50/75 dark:bg-[#0e1c36]';
+
+                                  return (
+                                    <React.Fragment key={trip.id}>
+                                      <tr className={`${rowBg} hover:bg-sky-50/50 dark:hover:bg-[#132544]/70`}>
+                                        <td
+                                          className={`sticky left-0 z-10 ${rowBg} border-r border-slate-200 dark:border-[#1c335a] py-1 px-2 align-middle`}
+                                        >
+                                          <div className="flex items-center justify-between gap-1">
+                                            <div className="min-w-0">
+                                              <div className="font-mono font-extrabold text-[11.5px] text-[#dc2626] dark:text-[#ff7878] truncate">
+                                                {trip.vehicleRegNo || 'গাড়ি নেই'}
+                                              </div>
+                                              <div className="text-[9.5px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+                                                {trip.supervisor || trip.tripNo}
+                                              </div>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleLiveTripExpand(trip)}
+                                              title="আগে vs পরে বুকিং বিশ্লেষণ দেখুন"
+                                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold border shrink-0 cursor-pointer inline-flex items-center gap-0.5 ${
+                                                isExpanded
+                                                  ? 'bg-[#1d4ed8] text-white border-[#1e40af]'
+                                                  : 'bg-slate-100 dark:bg-[#122548] text-slate-700 dark:text-[#5ceeff] border-slate-300 dark:border-[#2a4575]'
+                                              }`}
+                                            >
+                                              <span>বুকিং</span>
+                                              {isExpanded ? (
+                                                <ChevronUp className="w-2.5 h-2.5" />
+                                              ) : (
+                                                <ChevronDown className="w-2.5 h-2.5" />
+                                              )}
+                                            </button>
+                                          </div>
+                                        </td>
+
+                                        <td className="border-r border-slate-200 dark:border-[#1c335a] py-1 px-1.5 text-center align-middle whitespace-nowrap">
+                                          <div className="font-mono font-extrabold text-[11px] text-[#15803d] dark:text-[#22ff66]">
+                                            {formatTime12Hour(trip.departureTime)}
+                                          </div>
+                                          <div className="text-[9.5px] font-mono font-bold text-slate-500 dark:text-slate-400">
+                                            {toBengaliDigits(tripLogs.length)}/{toBengaliDigits(routeCounters.length)} রেকর্ড
+                                          </div>
+                                        </td>
+
+                                        {routeCounters.map((cnt, cIdx) => {
+                                          const log = logByCounterId[cnt.id];
+                                          const etaInfo = colEtas[cIdx];
+                                          const estClock =
+                                            etaInfo.minutes !== null
+                                              ? addMinutesToClock12H(trip.departureTime, etaInfo.minutes)
+                                              : null;
+                                          const allowed = canRecordForCounter(cnt.id);
+
+                                          return (
+                                            <td
+                                              key={cnt.id}
+                                              className="border-r border-slate-200 dark:border-[#1c335a] p-0.5 align-middle text-center"
+                                            >
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setNowModalTarget({
+                                                    schedule: trip,
+                                                    counter: cnt,
+                                                    resolvedEtaMinutes: etaInfo.minutes,
+                                                    isOriginCounter: cIdx === 0,
+                                                  })
+                                                }
+                                                title={
+                                                  log
+                                                    ? `${cnt.name}: ${log.actualDepartureTime} (${log.recordedByName})`
+                                                    : `${cnt.name} — ${allowed ? 'Now Time এন্ট্রি দিন' : 'বিস্তারিত দেখুন'}`
+                                                }
+                                                className={`w-full rounded-md px-1 py-1 text-center transition-colors cursor-pointer ${
+                                                  log
+                                                    ? log.status === 'delayed'
+                                                      ? 'bg-amber-50 hover:bg-amber-100 border border-amber-300/80 dark:bg-amber-950/50 dark:border-amber-700/70'
+                                                      : 'bg-emerald-50 hover:bg-emerald-100 border border-emerald-300/80 dark:bg-emerald-950/50 dark:border-emerald-700/70'
+                                                    : allowed
+                                                    ? 'hover:bg-sky-50 dark:hover:bg-[#173059] border border-transparent hover:border-sky-300 dark:hover:border-[#2a4575]'
+                                                    : 'hover:bg-slate-100 dark:hover:bg-[#132544]'
+                                                }`}
+                                              >
+                                                {log ? (
+                                                  <>
+                                                    <div
+                                                      className={`font-mono font-extrabold text-[11px] leading-tight whitespace-nowrap ${
+                                                        log.status === 'delayed'
+                                                          ? 'text-amber-800 dark:text-amber-300'
+                                                          : 'text-emerald-800 dark:text-[#22ff66]'
+                                                      }`}
+                                                    >
+                                                      {log.actualDepartureTime}
+                                                    </div>
+                                                    <div className="text-[9px] font-semibold text-slate-600 dark:text-slate-300 truncate leading-tight mt-0.5">
+                                                      {log.delayMinutes > 0
+                                                        ? `+${toBengaliDigits(log.delayMinutes)}মি · `
+                                                        : ''}
+                                                      {log.recordedByName}
+                                                    </div>
+                                                  </>
+                                                ) : (
+                                                  <>
+                                                    <div
+                                                      className={`font-mono font-bold text-[10.5px] leading-tight whitespace-nowrap ${
+                                                        estClock
+                                                          ? 'text-slate-700 dark:text-slate-200'
+                                                          : 'text-slate-400 dark:text-slate-500'
+                                                      }`}
+                                                    >
+                                                      {estClock || 'ETA নেই'}
+                                                    </div>
+                                                    <div className="text-[9px] font-semibold text-slate-400 dark:text-slate-400 leading-tight mt-0.5">
+                                                      {allowed ? '+ Now Time' : 'অপেক্ষমাণ'}
+                                                    </div>
+                                                  </>
+                                                )}
+                                              </button>
+                                            </td>
+                                          );
+                                        })}
+
+                                        {needsVirtualDestCol && (
+                                          <td className="p-1 text-center align-middle bg-slate-50/60 dark:bg-[#0f203d]/60 whitespace-nowrap">
+                                            <div className="font-mono font-bold text-[10.5px] text-slate-700 dark:text-slate-200">
+                                              {virtualDestEtaMins !== null
+                                                ? addMinutesToClock12H(trip.departureTime, virtualDestEtaMins)
+                                                : '—'}
+                                            </div>
+                                            <div className="text-[9px] font-semibold text-slate-400">
+                                              আনুমানিক পৌঁছানো
+                                            </div>
+                                          </td>
+                                        )}
+                                      </tr>
+
+                                      {isExpanded && (
+                                        <tr className="bg-[#f8fafc] dark:bg-[#091326]">
+                                          <td
+                                            colSpan={totalGridCols}
+                                            className="px-2.5 py-2 border-t border-slate-200 dark:border-[#1c335a]"
+                                          >
+                                            {loadingBookingsForId === trip.id ? (
+                                              <div className="text-[11px] font-bold text-[#1d4ed8] dark:text-[#5ceeff]">
+                                                কাউন্টারের টিকেট ও বুকিং সময় বিশ্লেষণ লোড হচ্ছে...
+                                              </div>
+                                            ) : (
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="text-[10.5px] font-extrabold text-slate-700 dark:text-slate-200 mr-1">
+                                                  ছাড়ার আগে vs পরে বুকিং ({trip.vehicleRegNo}):
+                                                </span>
+                                                {routeCounters.map((cnt) => {
+                                                  const stat = bookingStats?.[cnt.id];
+                                                  return (
+                                                    <div
+                                                      key={cnt.id}
+                                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-[#2a4575] bg-white dark:bg-[#0f1f3c] text-[10px]"
+                                                    >
+                                                      <span
+                                                        className="w-2 h-2 rounded-full shrink-0"
+                                                        style={{ backgroundColor: cnt.seatColor }}
+                                                      />
+                                                      <span className="font-bold text-slate-800 dark:text-white">
+                                                        {cnt.name}:
+                                                      </span>
+                                                      <span className="font-mono font-bold text-emerald-700 dark:text-[#22ff66]">
+                                                        আগে {toBengaliDigits(stat?.preDepartureSeats || 0)}
+                                                      </span>
+                                                      <span className="text-slate-400">/</span>
+                                                      <span className="font-mono font-bold text-amber-700 dark:text-amber-300">
+                                                        পরে {toBengaliDigits(stat?.postDepartureSeats || 0)}
+                                                      </span>
+                                                    </div>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </React.Fragment>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
                         )}
                       </div>
@@ -1793,6 +1907,8 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
           isOpen={Boolean(nowModalTarget)}
           schedule={nowModalTarget.schedule}
           counter={nowModalTarget.counter}
+          resolvedEtaMinutes={nowModalTarget.resolvedEtaMinutes}
+          isOriginCounter={nowModalTarget.isOriginCounter}
           existingLog={liveLogs.find(
             (l) =>
               l.scheduleId === nowModalTarget.schedule.id &&
@@ -1802,11 +1918,23 @@ export const TimeManagementPage: React.FC<TimeManagementPageProps> = ({ onNaviga
             const trip = nowModalTarget.schedule;
             const tripLogs = liveLogs.filter((l) => l.scheduleId === trip.id);
             const tripBookings = bookingsByScheduleId[trip.id] || [];
+            const matchedRoute =
+              routes.find((r) => r.id === trip.routeId || r.name === trip.routeName) || null;
+            const physical = counters.filter(
+              (c) => c.status === 'active' && c.counterType !== 'road_booking'
+            );
+            const ordered = matchedRoute
+              ? buildRouteCounterPlan(matchedRoute, physical, routes).orderedCounters
+              : [];
+            const listForStats = ordered.some((c) => c.id === nowModalTarget.counter.id)
+              ? ordered
+              : [nowModalTarget.counter];
             const statsMap = computeCounterBookingTimingStats(
               trip,
-              [nowModalTarget.counter],
+              listForStats,
               tripBookings,
-              tripLogs
+              tripLogs,
+              matchedRoute
             );
             return statsMap[nowModalTarget.counter.id];
           })()}

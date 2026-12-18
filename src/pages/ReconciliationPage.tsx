@@ -1481,6 +1481,8 @@ export const ReconciliationPage: React.FC = () => {
         reportTitle="দৈনিক ট্রিপ হিসাব সমন্বয়"
         dateLabel={formatBengaliDate(date)}
         items={whatsappOwnerItems}
+        printableElementId="printable-reconciliation-report"
+        printableOrientation="landscape"
       />
     </div>
   );

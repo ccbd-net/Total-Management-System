@@ -4,11 +4,17 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { formatTaka, toBengaliDigits, formatBengaliDate, formatBengaliDateTime, formatTime12Hour } from '../utils/formatters.ts';
 import { api } from '../services/api.ts';
 import { getBookingTicketPrintParts, stripRouteNumberPrefix } from '../utils/routeSort.ts';
-import { downloadElementAsPDF, openPrintWindow } from '../utils/pdfGenerator.ts';
+import {
+  downloadElementAsPDF,
+  generateElementPngFile,
+  openPrintWindow,
+  shareFilesWithFallback,
+} from '../utils/pdfGenerator.ts';
 import { resolveCompanyPrintLogoUrl } from '../utils/brandAssets.ts';
 import {
   PrinterSettingsModal,
   getStoredPrinterSettings,
+  saveStoredPrinterSettings,
   type PrinterSettings,
 } from './PrinterSettingsModal.tsx';
 import {
@@ -17,10 +23,7 @@ import {
   CheckCircle,
   Sliders,
   Download,
-  Building2,
-  Phone,
-  MapPin,
-  RefreshCw,
+  Share2,
 } from 'lucide-react';
 
 interface ThermalTicketModalProps {
@@ -81,18 +84,51 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
     }
   };
 
+  const handlePaperSizeChange = (nextPaperSize: PrinterSettings['paperSize']) => {
+    const updated: PrinterSettings = { ...printerSettings, paperSize: nextPaperSize };
+    setPrinterSettings(updated);
+    saveStoredPrinterSettings(updated);
+  };
+
   const handleDownloadPDF = async () => {
     try {
+      const pdfFormat: 'a4' | [number, number] =
+        printerSettings.paperSize === 'A4'
+          ? 'a4'
+          : printerSettings.paperSize === '80mm'
+          ? [80, 180]
+          : [58, 180];
       await downloadElementAsPDF(
         'printable-thermal-ticket',
         `Ticket-${booking.ticketNo}.pdf`,
         'portrait',
-        printerSettings.paperSize === '80mm' ? [80, 210] : [58, 220]
+        pdfFormat
       );
     } catch (err) {
       console.error('PDF generation error:', err);
-      // Fallback
       window.print();
+    }
+  };
+
+  const handleShareTicketImage = async () => {
+    try {
+      const paperFormat: 'a4' | [number, number] =
+        printerSettings.paperSize === 'A4'
+          ? 'a4'
+          : printerSettings.paperSize === '80mm'
+          ? [80, 180]
+          : [58, 180];
+      const file = await generateElementPngFile(
+        'printable-thermal-ticket',
+        `Ticket-${booking.ticketNo}.png`,
+        paperFormat,
+        'portrait'
+      );
+      await shareFilesWithFallback(file, {
+        title: `টিকিট — ${booking.ticketNo}`,
+      });
+    } catch (err) {
+      console.error('Ticket image share error:', err);
     }
   };
 
@@ -372,22 +408,22 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-xs p-0 sm:p-4 animate-in fade-in duration-200">
-        <div className="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]">
-          {/* Sticky Header */}
-          <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2 border-b border-[#1e40af]">
+        <div className="vms-seatplan-route-card w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh]">
+          {/* Sticky Bevel Header */}
+          <div className="vms-seatplan-route-header shrink-0 px-3.5 py-2.5 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#1e40af] text-white flex items-center justify-center font-bold shrink-0">
+              <div className="w-8 h-8 rounded-xl vms-seatplan-block flex items-center justify-center shrink-0 text-[#1d4ed8] dark:text-[#00f0ff]">
                 <Printer className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-bold text-sm truncate">
-                  থার্মাল টিকিট প্রিন্ট ও PDF প্রিভিউ
+                <h3 className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
+                  থার্মাল টিকিট প্রিন্ট ও PDF
                 </h3>
-                <div className="text-[11px] text-[#dbeafe] flex items-center gap-1.5 truncate">
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5 truncate font-semibold">
                   <span className="truncate">{companyName}</span>
                   <span>•</span>
-                  <span className="font-bold text-[#93c5fd] shrink-0">
-                    {printerSettings.paperSize} রোল
+                  <span className="font-mono font-extrabold text-[#1d4ed8] dark:text-[#5ceeff] shrink-0">
+                    {booking.ticketNo}
                   </span>
                 </div>
               </div>
@@ -396,27 +432,38 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsPrinterModalOpen(true)}
-                className="px-2.5 py-1.5 bg-[#1e40af] hover:bg-[#1e3a8a] border border-white/20 text-white rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                title="প্রিন্টার নির্বাচন ও সাইজ পরিবর্তন"
+                onClick={handleShareTicketImage}
+                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                title="টিকিটের ইমেজ WhatsApp-এ শেয়ার করুন"
               >
-                <Sliders className="w-3.5 h-3.5 text-white" />
-                <span className="hidden sm:inline">সিলেক্ট প্রিন্টার</span>
+                <Share2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">শেয়ার</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsPrinterModalOpen(true)}
+                className="vms-seatplan-btn px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+                title="প্রিন্টার নির্বাচন ও পেইজ সেটআপ"
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">প্রিন্টার সেটআপ</span>
               </button>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 text-[#dbeafe] hover:text-white rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
+                aria-label="বন্ধ করুন"
+                className="vms-bevel-btn p-1.5 rounded-xl text-slate-700 dark:text-slate-200 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Copy Selector Tabs */}
-          <div className="shrink-0 px-3 sm:px-4 py-2 bg-[#f8fafc] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1 flex-wrap">
+          {/* Copy Selector & Quick Paper Size Toolbar */}
+          <div className="shrink-0 px-3 py-2 bg-[#f8fafc] dark:bg-[#0d1c36] border-b border-slate-200 dark:border-[#1c335a] flex flex-wrap items-center justify-between gap-2">
+            <div className="vms-tab-group p-0.5 rounded-xl flex items-center gap-0.5">
               {[
                 { id: 'BOTH', label: 'উভয় কপি' },
                 { id: 'PASSENGER', label: 'যাত্রী কপি' },
@@ -426,10 +473,8 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setPrintMode(tab.id as PrintMode)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                    printMode === tab.id
-                      ? 'bg-[#1d4ed8] text-white shadow-2xs'
-                      : 'bg-white text-slate-800 hover:bg-[#eff6ff] border border-slate-200'
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold whitespace-nowrap cursor-pointer ${
+                    printMode === tab.id ? 'vms-tab-selected' : 'vms-tab-idle'
                   }`}
                 >
                   {tab.label}
@@ -437,15 +482,26 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
               ))}
             </div>
 
-            <span className="text-[10px] text-slate-600 font-mono">
-              টিকিট: {booking.ticketNo}
-            </span>
+            <div className="vms-tab-group p-0.5 rounded-xl flex items-center gap-0.5" title="পেইজ সাইজ">
+              {(['58mm', '80mm', 'A4'] as const).map((sz) => (
+                <button
+                  key={sz}
+                  type="button"
+                  onClick={() => handlePaperSizeChange(sz)}
+                  className={`px-2 py-1 rounded-lg text-[10.5px] font-mono font-extrabold whitespace-nowrap cursor-pointer ${
+                    printerSettings.paperSize === sz ? 'vms-tab-selected' : 'vms-tab-idle'
+                  }`}
+                >
+                  {sz}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Printable Ticket Preview Canvas */}
+          {/* Printable Ticket Preview Canvas (Inner receipt layout preserved strictly) */}
           <div
             id="printable-thermal-ticket"
-            className="p-3 sm:p-5 overflow-y-auto overscroll-contain bg-[#f8fafc] flex-1 space-y-4"
+            className="p-3 sm:p-5 overflow-y-auto overscroll-contain bg-[#eef2f7] dark:bg-[#091326] flex-1 space-y-4"
           >
             {(printMode === 'BOTH' || printMode === 'PASSENGER') && (
               <div>{renderSingleReceipt('যাত্রী কপি (Passenger Copy)')}</div>
@@ -475,25 +531,25 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
             )}
           </div>
 
-          {/* Sticky Modal Footer */}
-          <div className="shrink-0 px-3 sm:px-4 py-3 bg-[#f8fafc] border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            <div className="text-[11px] text-slate-600 hidden sm:block">
+          {/* Sticky Modal Footer — Clean single-row theme buttons */}
+          <div className="shrink-0 px-3 sm:px-4 py-2.5 bg-[#f8fafc] dark:bg-[#0d1c36] border-t border-slate-200 dark:border-[#1c335a] flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="text-[11px] text-slate-600 dark:text-slate-300 hidden sm:flex items-center gap-1.5 font-semibold shrink-0">
               {hasPrinted ? (
-                <span className="flex items-center gap-1 text-[#1d4ed8] font-bold">
-                  <CheckCircle className="w-4 h-4" /> প্রিন্ট ট্র্যাক সফল হয়েছে
+                <span className="flex items-center gap-1 text-emerald-700 dark:text-[#22ff66] font-extrabold">
+                  <CheckCircle className="w-4 h-4" /> প্রিন্ট সফল হয়েছে
                 </span>
               ) : (
                 <span>
-                  প্রিন্টার: <strong>{printerSettings.paperSize}</strong>
+                  পেপার: <strong className="font-mono text-[#1d4ed8] dark:text-[#5ceeff]">{printerSettings.paperSize}</strong>
                 </span>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+            <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto sm:justify-end">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 hover:bg-[#eff6ff] cursor-pointer"
+                className="vms-bevel-btn min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-center whitespace-nowrap cursor-pointer"
               >
                 বন্ধ
               </button>
@@ -501,9 +557,9 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadPDF}
-                className="min-h-[44px] flex items-center gap-1.5 px-3.5 py-2 bg-[#1e40af] hover:bg-[#1e3a8a] text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-linear-to-b from-[#1e40af] to-[#1e3a8a] border border-[#3b82f6]/50 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_2px_4px_rgba(0,0,0,0.22)] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-[#93c5fd]" />
+                <Download className="w-3.5 h-3.5 shrink-0 text-[#93c5fd]" />
                 <span>PDF ডাউনলোড</span>
               </button>
 
@@ -511,13 +567,13 @@ export const ThermalTicketModal: React.FC<ThermalTicketModalProps> = ({
                 type="button"
                 disabled={isPrinting}
                 onClick={handlePrint}
-                className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
+                className="min-h-[42px] px-3 py-2 rounded-xl bg-linear-to-b from-[#2563eb] to-[#1d4ed8] border border-[#60a5fa]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_4px_rgba(0,0,0,0.25)] hover:brightness-110 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all cursor-pointer disabled:opacity-60"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {isPrinting
                     ? 'প্রিন্ট হচ্ছে...'
-                    : `প্রিন্ট করুন (${printerSettings.paperSize})`}
+                    : `প্রিন্ট (${printerSettings.paperSize})`}
                 </span>
               </button>
             </div>

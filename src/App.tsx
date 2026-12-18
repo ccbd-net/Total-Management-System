@@ -226,7 +226,7 @@ function MainLayout() {
       return true;
     }
     if (isSupervisor) {
-      return tab === 'dashboard' || tab === 'road_booking';
+      return tab === 'dashboard' || tab === 'road_booking' || tab === 'waybill_report';
     }
     if (tab === 'road_booking') {
       return canAccessRoadBooking;
@@ -361,7 +361,9 @@ function MainLayout() {
           <WaybillReportPage
             initialDate={waybillTarget.date}
             initialVehicleRegNo={waybillTarget.vehicleRegNo}
-            onOpenExpenseFactory={() => setCurrentTab('trip_expenses')}
+            onOpenExpenseFactory={
+              isModerator || isAdvisor ? () => setCurrentTab('trip_expenses') : undefined
+            }
           />
         );
       case 'fuel_management':

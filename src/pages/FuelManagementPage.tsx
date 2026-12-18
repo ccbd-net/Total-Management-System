@@ -13,7 +13,9 @@ import {
 import {
   combineRouteNames,
   downloadElementAsPDF,
+  generateElementPngFile,
   printElementById,
+  shareFilesWithFallback,
 } from '../utils/pdfGenerator.ts';
 import { stripRouteNumberPrefix } from '../utils/routeSort.ts';
 import { sortVehiclesAscending, sortSupervisorsBengali } from '../utils/sortUtils.ts';
@@ -602,10 +604,24 @@ export const FuelManagementPage: React.FC = () => {
     }
   };
 
-  const handleShare = () => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(window.location.href);
-      showToast('ফুয়েল লগের লিংক কপি করা হয়েছে!');
+  const handleShare = async () => {
+    try {
+      const file = await generateElementPngFile(
+        'printable-fuel-log-sheet',
+        `Fuel-Logbook-${startDate}-to-${endDate}.png`,
+        'a4',
+        'landscape'
+      );
+      const res = await shareFilesWithFallback(file, {
+        title: `ফুয়েল লগ — ${formatBengaliDate(startDate)}`,
+      });
+      if (res === 'shared') {
+        showToast('ফুয়েল লগ ইমেজ সফলভাবে শেয়ার হয়েছে!');
+      } else if (res === 'downloaded') {
+        showToast('ফুয়েল লগ ইমেজ ডাউনলোড হয়েছে! WhatsApp-এ সরাসরি Attach করুন।');
+      }
+    } catch {
+      showToast('ফুয়েল লগ ইমেজ তৈরি করা যায়নি।');
     }
   };
 
@@ -1653,6 +1669,8 @@ export const FuelManagementPage: React.FC = () => {
         reportTitle="ফুয়েল লগ ও +/- মূল্য হিসাব"
         dateLabel={`${formatBengaliDate(startDate)} থেকে ${formatBengaliDate(endDate)}`}
         items={whatsappOwnerItems}
+        printableElementId="printable-fuel-log-sheet"
+        printableOrientation="landscape"
       />
     </div>
   );

@@ -149,9 +149,10 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
   initialVehicleRegNo,
   onOpenExpenseFactory,
 }) => {
-  const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin, isManager1Only } =
+  const { user, isSystemDeveloper, isMasterAdmin, isModerator, isCompanyAdmin, isManager1Only, isSupervisor } =
     useAuth();
-  const canEdit = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin));
+  const canEdit = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin || isSupervisor));
+  const canManageCategories = Boolean(!isSystemDeveloper && (isMasterAdmin || isModerator || isCompanyAdmin));
   const isMasterAdminLockControl = Boolean(!isSystemDeveloper && isManager1Only);
 
   const [date, setDate] = useState<string>(initialDate || getTodayDhakaDate());
@@ -1287,7 +1288,7 @@ export const WaybillReportPage: React.FC<WaybillReportPageProps> = ({
               <span className="vms-neon-label">অফিস প্রিসেট</span>
             </button>
 
-            {canEdit && (
+            {canManageCategories && (
               <button
                 type="button"
                 onClick={() => setShowCatManager(true)}

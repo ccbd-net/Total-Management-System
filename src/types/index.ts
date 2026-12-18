@@ -154,6 +154,12 @@ export interface CounterGeoPoint {
   updatedAt?: string;
 }
 
+export interface CounterRouteMeta {
+  routeIds?: string[];
+  serialNumber?: number;
+  updatedAt?: string;
+}
+
 export type SeatCapacity = 40 | 42 | 44 | 45 | 46;
 
 export interface Vehicle {

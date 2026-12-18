@@ -32,6 +32,7 @@ import {
   sortCountersBySerial,
 } from '../utils/counterSort';
 import { sortRoutesByNumber } from '../utils/routeSort';
+import { haversineDistanceKm } from '../utils/departureTiming';
 
 const GOOGLE_MAPS_API_KEY = (import.meta as any).env?.VITE_GOOGLE_MAPS_API_KEY || '';
 const GMP_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
@@ -623,7 +624,10 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
   );
 
   const allActiveSorted = useMemo(
-    () => sortCountersBySerial(counters.filter((c) => c.status === 'active')),
+    () =>
+      sortCountersBySerial(
+        counters.filter((c) => c.status === 'active' && c.counterType !== 'road_booking')
+      ),
     [counters]
   );
 
@@ -852,36 +856,111 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
     }
   };
 
+  const computeFallbackFromGps = () => {
+    const pinned = orderedCounters.filter((c) => isCounterGeoPinned(c));
+    if (pinned.length < 2) {
+      setSaveFeedback({
+        type: 'error',
+        text: 'GPS থেকে সময় হিসাব করতে কমপক্ষে ২টি কাউন্টারে (যেমন: ১ম মাস্টার ও গন্তব্য) Lat/Lng সেট থাকতে হবে।',
+      });
+      return;
+    }
+    const nextMetrics: Record<string, CounterComputedMetric> = {};
+    let cumMins = 0;
+    let cumKm = 0;
+    pinned.forEach((c, idx) => {
+      if (idx === 0) {
+        nextMetrics[c.id] = {
+          counterId: c.id,
+          cumulativeMinutes: 0,
+          cumulativeDistanceKm: 0,
+          legMinutes: 0,
+          legDistanceKm: 0,
+        };
+        return;
+      }
+      const prev = pinned[idx - 1];
+      const straightKm = haversineDistanceKm(
+        Number(prev.lat),
+        Number(prev.lng),
+        Number(c.lat),
+        Number(c.lng)
+      );
+      const legKm = Number((straightKm * 1.25).toFixed(1));
+      const legMins = Math.max(2, Math.round((legKm / 42) * 60));
+      cumKm = Number((cumKm + legKm).toFixed(1));
+      cumMins += legMins;
+      nextMetrics[c.id] = {
+        counterId: c.id,
+        cumulativeMinutes: cumMins,
+        cumulativeDistanceKm: cumKm,
+        legMinutes: legMins,
+        legDistanceKm: legKm,
+      };
+    });
+    handleComputed(nextMetrics, { totalDistanceKm: cumKm, totalMinutes: cumMins });
+    setSaveFeedback({
+      type: 'success',
+      text: `GPS পিন দূরত্ব অনুযায়ী ${toBengaliDigits(pinned.length)}টি কাউন্টারের আনুমানিক সময় ও কিমি হিসাব করা হয়েছে।`,
+    });
+  };
+
   const handleSaveEtas = async () => {
     setSavingEtas(true);
     setSaveFeedback(null);
     try {
+      const originCounter = orderedCounters[0];
       const updates: Array<{
         counterId: string;
         estimatedMinutesFromOrigin: number;
         estimatedDistanceKm?: number;
       }> = orderedCounters
-        .filter((c) => {
-          const d = draftEtas[c.id];
-          return (
-            isCounterGeoPinned(c) ||
-            (d && (d.minutes.trim() !== '' || d.distanceKm.trim() !== ''))
-          );
-        })
-        .map((c) => {
+        .map((c, idx) => {
           const d = draftEtas[c.id] || { minutes: '', distanceKm: '' };
+          let minsVal = d.minutes.trim() !== '' ? Number(d.minutes) : NaN;
+          let kmVal = d.distanceKm.trim() !== '' ? Number(d.distanceKm) : NaN;
+
+          if (idx === 0) {
+            return {
+              counterId: c.id,
+              estimatedMinutesFromOrigin: 0,
+              estimatedDistanceKm: 0,
+            };
+          }
+
+          // Auto-fill from GPS Haversine if user left non-origin counter blank or 0
+          if (
+            (!Number.isFinite(minsVal) || minsVal <= 0) &&
+            isCounterGeoPinned(originCounter) &&
+            isCounterGeoPinned(c)
+          ) {
+            const roadKm = Number(
+              (
+                haversineDistanceKm(
+                  Number(originCounter.lat),
+                  Number(originCounter.lng),
+                  Number(c.lat),
+                  Number(c.lng)
+                ) * 1.25
+              ).toFixed(1)
+            );
+            if (roadKm > 0) {
+              kmVal = Number.isFinite(kmVal) && kmVal > 0 ? kmVal : roadKm;
+              minsVal = Math.max(2, Math.round((roadKm / 42) * 60));
+            }
+          }
+
+          if (!Number.isFinite(minsVal) && !Number.isFinite(kmVal)) {
+            return null;
+          }
+
           return {
             counterId: c.id,
-            estimatedMinutesFromOrigin: Math.max(
-              0,
-              Math.round(Number(d.minutes || 0))
-            ),
-            estimatedDistanceKm: Math.max(
-              0,
-              Number(Number(d.distanceKm || 0).toFixed(2))
-            ),
+            estimatedMinutesFromOrigin: Math.max(0, Math.round(Number(minsVal || 0))),
+            estimatedDistanceKm: Math.max(0, Number(Number(kmVal || 0).toFixed(2))),
           };
-        });
+        })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
       if (updates.length === 0) {
         setSaveFeedback({
@@ -968,6 +1047,17 @@ export const GoogleRouteEtaPlanner: React.FC<GoogleRouteEtaPlannerProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {pinnedCounters.length >= 2 && (
+              <button
+                type="button"
+                onClick={computeFallbackFromGps}
+                className="vms-bevel-btn min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold text-emerald-700 dark:text-[#22ff66] inline-flex items-center gap-1.5 cursor-pointer"
+                title="GPS Lat/Lng থেকে আনুমানিক কিমি ও সময় পূরণ করুন"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span>GPS থেকে অটো হিসাব</span>
+              </button>
+            )}
             {pinnedCounters.length >= 2 && GOOGLE_MAPS_API_KEY && (
               <button
                 type="button"

@@ -564,6 +564,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         item.id === 'dashboard' ||
         item.id === 'switchboard' ||
         item.id === 'road_booking' ||
+        item.id === 'waybill_report' ||
         item.id === 'time_management' ||
         item.id === 'team_messaging' ||
         item.id === 'app_guide'

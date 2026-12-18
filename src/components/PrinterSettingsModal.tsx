@@ -104,49 +104,52 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh]">
-        {/* Sticky Header */}
-        <div className="shrink-0 px-4 py-3 bg-[#1d4ed8] text-white flex items-center justify-between gap-2 border-b border-[#1e40af]">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs p-0 sm:p-4 animate-in fade-in duration-200">
+      <div className="vms-seatplan-route-card w-full max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[88dvh]">
+        {/* Sticky Bevel Header */}
+        <div className="vms-seatplan-route-header shrink-0 px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#1e40af] text-white flex items-center justify-center font-bold shrink-0">
+            <div className="w-9 h-9 rounded-xl vms-seatplan-block flex items-center justify-center shrink-0 text-[#1d4ed8] dark:text-[#00f0ff]">
               <Printer className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-bold text-sm sm:text-base truncate">এড প্রিন্টার ও প্রিন্ট কনফিগারেশন</h3>
-              <p className="text-[11px] text-[#dbeafe] truncate">
-                ৫৮ মিমি / ৮০ মিমি পিওএস থার্মাল ও এ৪ প্রিন্টার সেটিংস
+              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+                প্রিন্টার ও পেইজ সেটআপ
+              </h3>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                ৫৮ মিমি / ৮০ মিমি পিওএস থার্মাল ও A4 প্রিন্টার সেটিংস
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-[#dbeafe] hover:text-white rounded-lg hover:bg-white/15 transition-colors cursor-pointer shrink-0"
+            aria-label="বন্ধ করুন"
+            className="vms-bevel-btn p-1.5 rounded-xl text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 text-xs text-slate-900">
+        <div className="flex-1 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 text-xs bg-white dark:bg-[#0b162c] text-slate-900 dark:text-slate-100">
           {savedSuccess && (
-            <div className="p-3 bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a] font-bold rounded-xl flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#1d4ed8]" />
+            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-[#22ff66] font-extrabold rounded-xl flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>প্রিন্টার সেটিংস সফলভাবে সংরক্ষিত হয়েছে!</span>
             </div>
           )}
 
           {/* Paper Size */}
           <div>
-            <label className="block text-xs font-bold text-slate-900 mb-2">
+            <label className="block text-xs font-extrabold text-slate-900 dark:text-white mb-2">
               ১. প্রিন্টার ও কাগজের সাইজ নির্বাচন (Printer Paper Size)
             </label>
             <div className="grid grid-cols-3 gap-2">
               {[
                 { id: '58mm', title: '৫৮ মিমি থার্মাল', desc: 'মিনি পিওএস রোল' },
                 { id: '80mm', title: '৮০ মিমি থার্মাল', desc: 'স্ট্যান্ডার্ড পিওএস' },
-                { id: 'A4', title: 'A4 / A5 লেটারহেড', desc: 'অফিস ডেক্সটপ প্রিন্টার' },
+                { id: 'A4', title: 'A4 / A5 পেইজ', desc: 'অফিস ডেস্কটপ প্রিন্টার' },
               ].map((p) => {
                 const isSelected = settings.paperSize === p.id;
                 return (
@@ -154,17 +157,19 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
                     key={p.id}
                     type="button"
                     onClick={() => setSettings({ ...settings, paperSize: p.id as any })}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl text-left transition-all cursor-pointer ${
                       isSelected
-                        ? 'border-[#1d4ed8] bg-[#eff6ff] text-[#1e3a8a] font-bold ring-2 ring-[#1d4ed8]/20'
-                        : 'border-slate-200 hover:border-[#1d4ed8] bg-[#f8fafc] text-slate-800'
+                        ? 'vms-tab-selected ring-2 ring-[#1d4ed8]/25 dark:ring-[#00f0ff]/30 font-extrabold'
+                        : 'vms-bevel-btn text-slate-800 dark:text-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-bold text-[11px] sm:text-xs">{p.title}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />}
+                    <div className="flex items-center justify-between mb-1 gap-1">
+                      <span className="font-extrabold text-[11px] sm:text-xs">{p.title}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </div>
-                    <div className="text-[10px] text-slate-600 font-normal">{p.desc}</div>
+                    <div className={`text-[10px] font-medium ${isSelected ? 'opacity-90' : 'text-slate-500 dark:text-slate-400'}`}>
+                      {p.desc}
+                    </div>
                   </button>
                 );
               })}
@@ -173,7 +178,7 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
 
           {/* Copy Option */}
           <div>
-            <label className="block text-xs font-bold text-slate-900 mb-2">
+            <label className="block text-xs font-extrabold text-slate-900 dark:text-white mb-2">
               ২. ডিফল্ট প্রিন্ট কপি (Default Copies)
             </label>
             <div className="grid grid-cols-3 gap-2">
@@ -188,17 +193,19 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
                     key={c.id}
                     type="button"
                     onClick={() => setSettings({ ...settings, defaultCopy: c.id as any })}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`p-2.5 rounded-xl text-left transition-all cursor-pointer ${
                       isSelected
-                        ? 'border-[#1d4ed8] bg-[#eff6ff] text-[#1e3a8a] font-bold ring-2 ring-[#1d4ed8]/20'
-                        : 'border-slate-200 hover:border-[#1d4ed8] bg-[#f8fafc] text-slate-800'
+                        ? 'vms-tab-selected ring-2 ring-[#1d4ed8]/25 dark:ring-[#00f0ff]/30 font-extrabold'
+                        : 'vms-bevel-btn text-slate-800 dark:text-slate-200'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-bold text-[11px] sm:text-xs">{c.title}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-[#1d4ed8] shrink-0" />}
+                    <div className="flex items-center justify-between mb-1 gap-1">
+                      <span className="font-extrabold text-[11px] sm:text-xs">{c.title}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </div>
-                    <div className="text-[10px] text-slate-600 font-normal">{c.desc}</div>
+                    <div className={`text-[10px] font-medium ${isSelected ? 'opacity-90' : 'text-slate-500 dark:text-slate-400'}`}>
+                      {c.desc}
+                    </div>
                   </button>
                 );
               })}
@@ -206,11 +213,11 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
           </div>
 
           {/* Toggles */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-200">
-            <label className="flex items-center justify-between p-3 bg-[#f8fafc] rounded-xl border border-slate-200 cursor-pointer">
+          <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-[#1c335a]">
+            <label className="flex items-center justify-between p-3 bg-[#f8fafc] dark:bg-[#0f1f3c] rounded-xl border border-slate-200 dark:border-[#2a4575] cursor-pointer">
               <div>
-                <div className="font-bold text-slate-900">স্বয়ংক্রিয় প্রিন্ট ডায়লগ (Auto Print)</div>
-                <div className="text-[10px] text-slate-600">
+                <div className="font-extrabold text-slate-900 dark:text-white">স্বয়ংক্রিয় প্রিন্ট ডায়লগ (Auto Print)</div>
+                <div className="text-[10px] text-slate-600 dark:text-slate-300">
                   সিট বুকিং নিশ্চিত হওয়ার সাথে সাথে প্রিন্ট উইন্ডো চালু হবে
                 </div>
               </div>
@@ -222,10 +229,10 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
               />
             </label>
 
-            <label className="flex items-center justify-between p-3 bg-[#f8fafc] rounded-xl border border-slate-200 cursor-pointer">
+            <label className="flex items-center justify-between p-3 bg-[#f8fafc] dark:bg-[#0f1f3c] rounded-xl border border-slate-200 dark:border-[#2a4575] cursor-pointer">
               <div>
-                <div className="font-bold text-slate-900">কোম্পানি লোগো ও হেডার প্যাড প্রিন্ট</div>
-                <div className="text-[10px] text-slate-600">
+                <div className="font-extrabold text-slate-900 dark:text-white">কোম্পানি লোগো ও হেডার প্যাড প্রিন্ট</div>
+                <div className="text-[10px] text-slate-600 dark:text-slate-300">
                   টিকিট ও রিপোর্টের উপরে কোম্পানির আসল নাম ও লোগো প্রদর্শন
                 </div>
               </div>
@@ -239,19 +246,19 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
           </div>
 
           {/* Notice info */}
-          <div className="p-3 bg-[#eff6ff] border border-[#bfdbfe] rounded-xl text-[11px] text-[#1e3a8a] leading-relaxed">
+          <div className="p-3 bg-[#eff6ff] dark:bg-[#0f203d] border border-[#bfdbfe] dark:border-[#2a4575] rounded-xl text-[11px] text-[#1e3a8a] dark:text-[#93c5fd] leading-relaxed">
             <strong>প্রিন্টার কানেকশন গাইড:</strong> ইউএসবি বা ব্লুটুথ থার্মাল প্রিন্টারটি আপনার পিসি/মোবাইলে কানেক্ট রাখুন। প্রিন্ট বাটনে চাপ দিলে সিস্টেম আপনার নির্বাচিত পেপার সাইজে বাংলা ফন্ট বিকৃত না করে সরাসরি প্রিন্ট করবে।
           </div>
         </div>
 
         {/* Sticky Footer */}
-        <div className="shrink-0 px-4 py-3 bg-[#f8fafc] border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="shrink-0 px-4 py-3 bg-[#f8fafc] dark:bg-[#0d1c36] border-t border-slate-200 dark:border-[#1c335a] flex items-center justify-between gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={handleTestPrint}
-            className="min-h-[44px] flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-200 hover:bg-[#eff6ff] text-slate-900 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+            className="vms-bevel-btn min-h-[42px] flex items-center gap-1.5 px-3 py-2 text-[#1d4ed8] dark:text-[#5ceeff] font-extrabold rounded-xl text-xs whitespace-nowrap cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5 text-[#1d4ed8]" />
+            <Printer className="w-3.5 h-3.5" />
             <span>টেস্ট প্রিন্ট</span>
           </button>
 
@@ -259,14 +266,14 @@ export const PrinterSettingsModal: React.FC<PrinterSettingsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-4 py-2 bg-white border border-slate-200 text-slate-800 hover:bg-[#eff6ff] font-bold rounded-xl text-xs transition-colors cursor-pointer"
+              className="vms-bevel-btn min-h-[42px] px-4 py-2 text-slate-700 dark:text-slate-200 font-extrabold rounded-xl text-xs whitespace-nowrap cursor-pointer"
             >
               বাতিল
             </button>
             <button
               type="button"
               onClick={handleSave}
-              className="min-h-[44px] flex items-center gap-1.5 px-4 py-2 bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-bold rounded-xl text-xs shadow-xs transition-all cursor-pointer"
+              className="min-h-[42px] flex items-center gap-1.5 px-4 py-2 rounded-xl bg-linear-to-b from-[#2563eb] to-[#1d4ed8] border border-[#60a5fa]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_4px_rgba(0,0,0,0.25)] hover:brightness-110 text-white font-extrabold text-xs whitespace-nowrap transition-all cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               <span>সংরক্ষণ করুন</span>

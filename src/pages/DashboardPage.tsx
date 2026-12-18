@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../services/api.ts';
 import type {
   AnalyticsSummary,
@@ -18,6 +18,7 @@ import {
 } from '../utils/formatters.ts';
 import { WeeklyTrendsChart } from '../components/WeeklyTrendsChart.tsx';
 import { DashboardTripChartModal } from '../components/DashboardTripChartModal.tsx';
+import { DashboardTripChartImageDrawer } from '../components/DashboardTripChartImageDrawer.tsx';
 import { DateInput } from '../components/DateInput.tsx';
 import { getWeekStartSaturday, addDaysToDateStr } from '../components/WeeklyScheduleTimeline.tsx';
 import {
@@ -106,6 +107,17 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
 
   // Interactive Trip Chart modal/drawer state
   const [tripChartModalOpen, setTripChartModalOpen] = useState<boolean>(false);
+  const [tripChartModalDate, setTripChartModalDate] = useState<string>('');
+  const [tripChartModalDirection, setTripChartModalDirection] = useState<'UP' | 'DOWN' | 'BOTH'>('BOTH');
+  const [drawerExpandSignal, setDrawerExpandSignal] = useState<number>(0);
+  const chartDrawerRef = useRef<HTMLDivElement | null>(null);
+
+  const handleOpenChartDrawer = () => {
+    setDrawerExpandSignal((prev) => prev + 1);
+    setTimeout(() => {
+      chartDrawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   // CRITICAL: Both Vehicle List & Counter List start auto-hidden / collapsed by default
   const [vehicleListOpen, setVehicleListOpen] = useState<boolean>(false);
@@ -253,7 +265,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
     if (isSupervisor) {
       return {
         title: 'সুপারভাইজার ড্যাশবোর্ড',
-        subtitle: 'দৈনিক সক্রিয় ট্রিপ, নোটিশ বোর্ড ও ডিজিটাল ট্রিপ চার্ট',
+        subtitle: 'সকল কাউন্টারের আসন ও ভাড়া, ওয়েবিল ও ডিজিটাল ট্রিপ চার্ট',
       };
     }
     if (isAdvisor) {
@@ -393,6 +405,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
     );
   };
 
+  const canSeeCounterMoney =
+    isSupervisor || isCompanyMasterAdmin || isAdvisor || isBookingPoint || isCoordinator;
+  const showTotalCollectionKpi = !isChecker;
+
   const renderCounterSubTable = (
     title: string,
     rows: AnalyticsCounterRow[],
@@ -401,6 +417,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
   ) => {
     const sumSeats = rows.reduce((acc, c) => acc + (c.seatsSold || 0), 0);
     const sumBookings = rows.reduce((acc, c) => acc + (c.bookingsCount || 0), 0);
+    const sumRevenue = rows.reduce((acc, c) => acc + (c.totalRevenue || 0), 0);
     const denom = sumSeats > 0 ? sumSeats : 1;
 
     return (
@@ -423,6 +440,9 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                 <th className="py-1.5 px-1.5 text-center font-bold border-r border-[#b6c5d8] dark:border-[#4163a1]">কোড</th>
                 <th className="py-1.5 px-1.5 text-right font-bold border-r border-[#b6c5d8] dark:border-[#4163a1]">বিক্রিত আসন</th>
                 <th className="py-1.5 px-2 text-right font-bold border-r border-[#b6c5d8] dark:border-[#4163a1]">বুকিং</th>
+                {canSeeCounterMoney && (
+                  <th className="py-1.5 px-2 text-right font-bold border-r border-[#b6c5d8] dark:border-[#4163a1]">টাকা</th>
+                )}
                 <th className="py-1.5 px-1.5 text-right font-bold w-10">%</th>
               </tr>
             </thead>
@@ -456,6 +476,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                       <td className="py-1.5 px-2 text-right font-bold text-slate-950 dark:text-white border-r border-[#b6c5d8] dark:border-[#4163a1] whitespace-nowrap">
                         {toBengaliDigits(cnt.bookingsCount || 0)}
                       </td>
+                      {canSeeCounterMoney && (
+                        <td className="py-1.5 px-2 text-right font-extrabold text-[#00a854] dark:text-[#00ff7f] border-r border-[#b6c5d8] dark:border-[#4163a1] whitespace-nowrap">
+                          {formatTaka(cnt.totalRevenue || 0)}
+                        </td>
+                      )}
                       <td className="py-1.5 px-1.5 text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {toBengaliDigits(sumSeats > 0 ? share : 0)}%
                       </td>
@@ -464,7 +489,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                 })
               ) : (
                 <tr>
-                  <td colSpan={6} className="py-4 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                  <td
+                    colSpan={canSeeCounterMoney ? 7 : 6}
+                    className="py-4 text-center text-[11px] text-slate-500 dark:text-slate-400"
+                  >
                     {emptyText}
                   </td>
                 </tr>
@@ -482,6 +510,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
                   <td className="py-1.5 px-2 text-right font-bold border-r border-[#b6c5d8] dark:border-[#4163a1] whitespace-nowrap">
                     {toBengaliDigits(sumBookings)}
                   </td>
+                  {canSeeCounterMoney && (
+                    <td className="py-1.5 px-2 text-right font-black text-[#00a854] dark:text-[#00ff7f] border-r border-[#b6c5d8] dark:border-[#4163a1] whitespace-nowrap">
+                      {formatTaka(sumRevenue)}
+                    </td>
+                  )}
                   <td className="py-1.5 px-1.5 text-right">১০০%</td>
                 </tr>
               </tfoot>
@@ -724,7 +757,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
 
           <button
             type="button"
-            onClick={() => setTripChartModalOpen(true)}
+            onClick={handleOpenChartDrawer}
             className="vms-bevel-card vms-glow-blue rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all col-span-2 lg:col-span-1"
           >
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
@@ -734,10 +767,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             <div className="px-2.5 py-2 flex items-center justify-between gap-1">
               <div>
                 <div className="text-xs sm:text-sm font-black text-slate-950 dark:text-white leading-tight">
-                  চার্ট দেখুন
+                  চার্ট ইমেজ দেখুন
                 </div>
                 <div className="text-[9.5px] text-slate-600 dark:text-slate-300 mt-0.5">
-                  PDF ও PNG ডাউনলোড
+                  ড্রয়ার প্রিভিউ ও PNG/PDF
                 </div>
               </div>
               <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
@@ -805,7 +838,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           {/* 5. Clickable ডিজিটাল ট্রিপ চার্ট */}
           <button
             type="button"
-            onClick={() => setTripChartModalOpen(true)}
+            onClick={handleOpenChartDrawer}
             className="vms-bevel-card vms-glow-blue rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all col-span-2 lg:col-span-1"
           >
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
@@ -815,10 +848,10 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             <div className="px-2.5 py-2 flex items-center justify-between gap-1">
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-black text-slate-950 dark:text-white leading-tight truncate">
-                  ট্রিপ চার্ট দেখুন
+                  চার্ট ইমেজ দেখুন
                 </div>
                 <div className="text-[9.5px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
-                  PDF ও PNG ডাউনলোড
+                  ড্রয়ার প্রিভিউ ও PNG/PDF
                 </div>
               </div>
               <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
@@ -826,7 +859,11 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div
+          className={`grid grid-cols-2 sm:grid-cols-3 ${
+            showTotalCollectionKpi ? 'lg:grid-cols-4 xl:grid-cols-7' : 'lg:grid-cols-6'
+          } gap-2`}
+        >
           {/* 1. Total Bookings */}
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
@@ -855,10 +892,26 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             </div>
           </div>
 
-          {/* 3. Clickable ডিজিটাল ট্রিপ চার্ট (Zero Money!) */}
+          {/* 3. Total Collection (Supervisor & Management, hidden for Checker) */}
+          {showTotalCollectionKpi && (
+            <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
+              <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
+                <span className="text-[10.5px] font-bold truncate">মোট কালেকশন</span>
+                <TrendingUp className="w-3.5 h-3.5 shrink-0 text-[#00a854] dark:text-[#00ff7f]" />
+              </div>
+              <div className="px-2.5 py-2 flex items-baseline justify-between gap-1">
+                <span className="text-sm sm:text-base font-black text-[#00a854] dark:text-[#00ff7f] tabular-nums truncate">
+                  {formatTaka(summary?.totalCollections || 0)}
+                </span>
+                <span className="text-[10px] text-slate-600 dark:text-slate-400 truncate">মোট টাকা</span>
+              </div>
+            </div>
+          )}
+
+          {/* 4. Clickable ডিজিটাল ট্রিপ চার্ট */}
           <button
             type="button"
-            onClick={() => setTripChartModalOpen(true)}
+            onClick={handleOpenChartDrawer}
             className="vms-bevel-card vms-glow-blue rounded-xl overflow-hidden flex flex-col text-left cursor-pointer hover:brightness-105 transition-all"
           >
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
@@ -868,17 +921,17 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             <div className="px-2.5 py-2 flex items-center justify-between gap-1">
               <div className="min-w-0">
                 <div className="text-xs sm:text-sm font-black text-slate-950 dark:text-white leading-tight truncate">
-                  ট্রিপ চার্ট দেখুন
+                  চার্ট ইমেজ দেখুন
                 </div>
                 <div className="text-[9.5px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
-                  PDF ও PNG ডাউনলোড
+                  ড্রয়ার প্রিভিউ ও PNG/PDF
                 </div>
               </div>
               <ArrowUpRight className="w-4 h-4 shrink-0 text-[#0284c7] dark:text-[#00f0ff]" />
             </div>
           </button>
 
-          {/* 4. Active Trips */}
+          {/* 5. Active Trips */}
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">সক্রিয় ট্রিপ</span>
@@ -892,7 +945,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             </div>
           </div>
 
-          {/* 5. নাইট হোল্ড ট্রিপ */}
+          {/* 6. নাইট হোল্ড ট্রিপ */}
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">নাইট হোল্ড ট্রিপ</span>
@@ -918,7 +971,7 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             </div>
           </div>
 
-          {/* 6. এভেইলেবল গাড়ি */}
+          {/* 7. এভেইলেবল গাড়ি */}
           <div className="vms-bevel-card rounded-xl overflow-hidden flex flex-col">
             <div className="vms-bevel-header px-2.5 py-1.5 flex items-center justify-between gap-1">
               <span className="text-[10.5px] font-bold truncate">এভেইলেবল গাড়ি</span>
@@ -935,6 +988,20 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
             </div>
           </div>
         </div>
+      )}
+
+      {/* Direct Digital Trip Chart Image Drawer (Visible for all company users including Drivers) */}
+      {!isDeveloperOverview && (
+        <DashboardTripChartImageDrawer
+          selectedDate={selectedDate || getTodayDhakaDate()}
+          forceExpandSignal={drawerExpandSignal}
+          containerRef={chartDrawerRef}
+          onOpenFullModal={(targetDate, dir) => {
+            setTripChartModalDate(targetDate);
+            setTripChartModalDirection(dir);
+            setTripChartModalOpen(true);
+          }}
+        />
       )}
 
       {/* Developer Overview Table OR Collapsible Company Sheets + Vehicle Trip Bar Chart */}
@@ -1387,7 +1454,8 @@ export const DashboardPage: React.FC<{ onNavigateTo: (tab: NavTab) => void }> = 
       {/* Interactive Trip Chart Drawer / Modal (PDF & PNG Export) */}
       <DashboardTripChartModal
         isOpen={tripChartModalOpen}
-        initialDate={selectedDate || getTodayDhakaDate()}
+        initialDate={tripChartModalDate || selectedDate || getTodayDhakaDate()}
+        initialDirection={tripChartModalDirection}
         onClose={() => setTripChartModalOpen(false)}
       />
     </div>

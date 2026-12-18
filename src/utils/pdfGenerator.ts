@@ -115,11 +115,13 @@ function getIsolatedDocumentStyles(
   let wrapperPadding = '10px 12px';
 
   if (paperSize === '58mm') {
-    pageCss = '@page { size: 58mm auto; margin: 0.5mm; }';
-    containerWidth = '54mm';
+    pageCss = '@page { size: 58mm auto; margin: 1mm; }';
+    containerWidth = '55mm';
+    wrapperPadding = '2px 3px';
   } else if (paperSize === '80mm') {
-    pageCss = '@page { size: 80mm auto; margin: 1mm; }';
-    containerWidth = '74mm';
+    pageCss = '@page { size: 80mm auto; margin: 1.5mm; }';
+    containerWidth = '76mm';
+    wrapperPadding = '4px 6px';
   } else if (paperSize === 'legal-portrait') {
     pageCss = '@page { size: legal portrait; margin: 4mm; }';
     containerWidth = '100%';
@@ -204,6 +206,20 @@ function getIsolatedDocumentStyles(
       font-weight: 800 !important;
       word-break: break-word !important;
     }
+    ${
+      paperSize === '58mm' || paperSize === '80mm'
+        ? `
+    .receipt-content {
+      max-width: 100% !important;
+      width: 100% !important;
+      box-shadow: none !important;
+    }
+    .tear-divider {
+      max-width: 100% !important;
+    }
+    `
+        : ''
+    }
 
     /* General Report Tables - border-collapse: separate prevents html2canvas border/glyph overlap */
     table {
@@ -221,6 +237,10 @@ function getIsolatedDocumentStyles(
       margin-bottom: 10px;
       font-size: 12.5px !important;
       line-height: 1.38 !important;
+    }
+    table.report-table tr {
+      break-inside: avoid !important;
+      page-break-inside: avoid !important;
     }
     table.report-table th,
     table.report-table td {
@@ -739,8 +759,13 @@ async function renderHtmlToCanvasCore(
   paperFormat: 'a4' | 'legal' | [number, number] = 'a4',
   scale: number = 2.2
 ): Promise<HTMLCanvasElement> {
-  const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = Array.isArray(paperFormat)
-    ? '80mm'
+  const isThermalArray = Array.isArray(paperFormat);
+  const is58Thermal = isThermalArray && paperFormat[0] <= 62;
+
+  const paperSize: '58mm' | '80mm' | 'A4' | 'A4-landscape' | 'legal-portrait' | 'legal-landscape' = isThermalArray
+    ? is58Thermal
+      ? '58mm'
+      : '80mm'
     : paperFormat === 'legal' && orientation === 'landscape'
     ? 'legal-landscape'
     : paperFormat === 'legal'
@@ -749,8 +774,10 @@ async function renderHtmlToCanvasCore(
     ? 'A4-landscape'
     : 'A4';
 
-  const targetWidth = Array.isArray(paperFormat)
-    ? 320
+  const targetWidth = isThermalArray
+    ? is58Thermal
+      ? 306
+      : 380
     : paperFormat === 'legal' && orientation === 'landscape'
     ? 1680
     : paperFormat === 'legal'
@@ -777,6 +804,8 @@ async function renderHtmlToCanvasCore(
       throw new Error('Could not initialize rendering frame.');
     }
 
+    const rootPadding = isThermalArray ? '6px 8px' : '10px 14px';
+
     iframeDoc.open();
     iframeDoc.write(`
       <!DOCTYPE html>
@@ -787,7 +816,7 @@ async function renderHtmlToCanvasCore(
           <style>${cssText}</style>
         </head>
         <body style="margin:0;padding:0;background:#ffffff;width:${targetWidth}px;">
-          <div id="isolated-pdf-root" class="print-wrapper" style="width:${targetWidth}px;max-width:${targetWidth}px;padding:10px 14px;background:#ffffff;">
+          <div id="isolated-pdf-root" class="print-wrapper" style="width:${targetWidth}px;max-width:${targetWidth}px;padding:${rootPadding};background:#ffffff;">
             ${htmlContent}
           </div>
         </body>
@@ -804,9 +833,13 @@ async function renderHtmlToCanvasCore(
     const rootEl = iframeDoc.getElementById('isolated-pdf-root') || iframeDoc.body;
     const captureWidth = Math.max(targetWidth, rootEl.scrollWidth || targetWidth);
     const captureHeight = Math.max(100, rootEl.scrollHeight || rootEl.offsetHeight);
+    const safeScale = Math.min(
+      scale,
+      Math.max(1.0, Math.floor((11000 / Math.max(1, captureHeight)) * 100) / 100)
+    );
 
     return await html2canvas(rootEl, {
-      scale,
+      scale: safeScale,
       useCORS: true,
       logging: false,
       backgroundColor: '#ffffff',
@@ -873,9 +906,88 @@ export async function renderHtmlStringToImageData(
   };
 }
 
+function buildSinglePagePdfDoc(
+  canvas: HTMLCanvasElement,
+  orientation: 'portrait' | 'landscape' = 'portrait',
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
+): jsPDF {
+  const imgData = canvas.toDataURL('image/jpeg', 0.95);
+
+  if (Array.isArray(paperFormat)) {
+    const rollWidthMm = paperFormat[0];
+    const margin = 1.5;
+    const printableWidth = rollWidthMm - margin * 2;
+    const imgHeight = (canvas.height * printableWidth) / canvas.width;
+    const dynamicRollHeight = Math.max(paperFormat[1], Math.ceil(imgHeight + margin * 2));
+    const rollOrientation: 'portrait' | 'landscape' =
+      rollWidthMm >= dynamicRollHeight ? 'landscape' : 'portrait';
+
+    const doc = new jsPDF({
+      orientation: rollOrientation,
+      unit: 'mm',
+      format: [rollWidthMm, dynamicRollHeight],
+    });
+    doc.addImage(imgData, 'JPEG', margin, margin, printableWidth, imgHeight);
+    return doc;
+  }
+
+  const baseWidth =
+    paperFormat === 'legal'
+      ? orientation === 'landscape'
+        ? 355.6
+        : 215.9
+      : orientation === 'landscape'
+      ? 297
+      : 210;
+  const baseHeight =
+    paperFormat === 'legal'
+      ? orientation === 'landscape'
+        ? 215.9
+        : 355.6
+      : orientation === 'landscape'
+      ? 210
+      : 297;
+  const margin = paperFormat === 'legal' ? 2.5 : 4;
+  const printableWidth = baseWidth - margin * 2;
+  const imgHeight = (canvas.height * printableWidth) / canvas.width;
+
+  // Always keep entire PDF content on 1 single continuous page regardless of height (zero row slicing/duplication)
+  const dynamicPageHeight = Math.max(baseHeight, Math.ceil(imgHeight + margin * 2));
+  const effectiveOrientation: 'portrait' | 'landscape' =
+    baseWidth >= dynamicPageHeight ? 'landscape' : 'portrait';
+
+  const doc = new jsPDF({
+    orientation: effectiveOrientation,
+    unit: 'mm',
+    format: [baseWidth, dynamicPageHeight],
+  });
+  doc.addImage(imgData, 'JPEG', margin, margin, printableWidth, imgHeight);
+  return doc;
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Could not encode PNG image.'));
+    }, 'image/png');
+  });
+}
+
+export function downloadBlobFile(file: Blob, fileName: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 /**
- * Downloads ONLY a specific DOM element as a crisp PDF inside a clean isolated iframe
- * (100% immune to Tailwind v4 oklch crashes & never falls back to full-page screen capture!)
+ * Downloads ONLY a specific DOM element as a crisp single-page PDF inside a clean isolated iframe
+ * (100% immune to Tailwind v4 oklch crashes & never splits/duplicates rows across page breaks!)
  */
 export async function downloadElementAsPDF(
   elementId: string,
@@ -884,50 +996,102 @@ export async function downloadElementAsPDF(
   paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
 ) {
   const canvas = await renderElementToIsolatedCanvas(elementId, orientation, paperFormat);
-  const imgData = canvas.toDataURL('image/jpeg', 0.96);
+  const doc = buildSinglePagePdfDoc(canvas, orientation, paperFormat);
+  doc.save(fileName);
+}
 
-  const doc = new jsPDF({
-    orientation,
-    unit: 'mm',
-    format: paperFormat,
-  });
+/**
+ * Generates a single-page PDF File object for native WhatsApp/Share Sheet sharing
+ */
+export async function generateElementPdfFile(
+  elementId: string,
+  fileName: string,
+  orientation: 'portrait' | 'landscape' = 'portrait',
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
+): Promise<File> {
+  const canvas = await renderElementToIsolatedCanvas(elementId, orientation, paperFormat);
+  const doc = buildSinglePagePdfDoc(canvas, orientation, paperFormat);
+  const pdfBlob = doc.output('blob');
+  const safeName = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  return new File([pdfBlob], safeName, { type: 'application/pdf' });
+}
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = Array.isArray(paperFormat) ? 2 : paperFormat === 'legal' ? 2.5 : 4;
-  const printableWidth = pageWidth - margin * 2;
-  const printableHeight = pageHeight - margin * 2;
+/**
+ * Generates a crisp PNG Image File object from an element for WhatsApp/Share Sheet sharing
+ */
+export async function generateElementPngFile(
+  elementId: string,
+  fileName: string,
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4',
+  orientation: 'portrait' | 'landscape' = 'portrait'
+): Promise<File> {
+  const canvas = await renderElementToIsolatedCanvas(elementId, orientation, paperFormat);
+  const blob = await canvasToPngBlob(canvas);
+  const safeName = fileName.toLowerCase().endsWith('.png') ? fileName : `${fileName}.png`;
+  return new File([blob], safeName, { type: 'image/png' });
+}
 
-  const imgWidth = printableWidth;
-  const imgHeight = (canvas.height * imgWidth) / canvas.width;
+/**
+ * Generates a single-page PDF File from standalone pure-HEX HTML
+ */
+export async function generateHtmlPdfFile(
+  htmlContent: string,
+  fileName: string,
+  orientation: 'portrait' | 'landscape' = 'portrait',
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4'
+): Promise<File> {
+  const canvas = await renderHtmlToCanvasCore(htmlContent, orientation, paperFormat, 2.2);
+  const doc = buildSinglePagePdfDoc(canvas, orientation, paperFormat);
+  const pdfBlob = doc.output('blob');
+  const safeName = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  return new File([pdfBlob], safeName, { type: 'application/pdf' });
+}
 
-  if (imgHeight <= printableHeight) {
-    doc.addImage(imgData, 'JPEG', margin, margin, imgWidth, imgHeight);
-  } else if (
-    paperFormat === 'legal' &&
-    orientation === 'portrait' &&
-    imgHeight <= printableHeight * 1.28
-  ) {
-    // Auto-fit slightly tall Legal Portrait sheets onto 1 crisp single page
-    const scale = printableHeight / imgHeight;
-    const scaledWidth = imgWidth * scale;
-    const offsetX = margin + (printableWidth - scaledWidth) / 2;
-    doc.addImage(imgData, 'JPEG', offsetX, margin, scaledWidth, printableHeight);
-  } else {
-    let heightLeft = imgHeight;
-    let position = margin;
-    doc.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-    heightLeft -= printableHeight;
+/**
+ * Generates a PNG Image File from standalone pure-HEX HTML
+ */
+export async function generateHtmlPngFile(
+  htmlContent: string,
+  fileName: string,
+  paperFormat: 'a4' | 'legal' | [number, number] = 'a4',
+  orientation: 'portrait' | 'landscape' = 'portrait'
+): Promise<File> {
+  const canvas = await renderHtmlToCanvasCore(htmlContent, orientation, paperFormat, 2.2);
+  const blob = await canvasToPngBlob(canvas);
+  const safeName = fileName.toLowerCase().endsWith('.png') ? fileName : `${fileName}.png`;
+  return new File([blob], safeName, { type: 'image/png' });
+}
 
-    while (heightLeft > 1) {
-      position -= printableHeight;
-      doc.addPage();
-      doc.addImage(imgData, 'JPEG', margin, position, imgWidth, imgHeight);
-      heightLeft -= printableHeight;
+/**
+ * Shares an Image/PDF File directly via the OS Share Sheet (WhatsApp, Telegram, etc.).
+ * Never converts the report into a plain text link; if native file sharing is unsupported
+ * in the current browser/iframe, cleanly downloads the file so the user can attach it directly.
+ */
+export async function shareFilesWithFallback(
+  file: File,
+  options?: { title?: string }
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const shareData: ShareData = {
+      files: [file],
+      title: options?.title || file.name,
+    };
+    const canShareFiles =
+      typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] });
+    if (canShareFiles) {
+      try {
+        await navigator.share(shareData);
+        return 'shared';
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          return 'cancelled';
+        }
+      }
     }
   }
 
-  doc.save(fileName);
+  downloadBlobFile(file, file.name);
+  return 'downloaded';
 }
 
 /**
@@ -952,20 +1116,39 @@ export async function downloadElementAsPNG(
 /**
  * Downloads high quality Bus Ticket PDF with company logo & pure Bengali
  */
-export async function downloadTicketPDF(booking: Booking, companyName?: string) {
+export async function downloadTicketPDF(booking: Booking, _companyName?: string) {
   const element = document.getElementById('printable-thermal-ticket');
+  let preferredPaper: '58mm' | '80mm' | 'A4' = '58mm';
+  try {
+    const raw = localStorage.getItem('bus_printer_settings');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.paperSize === '80mm' || parsed?.paperSize === 'A4' || parsed?.paperSize === '58mm') {
+        preferredPaper = parsed.paperSize;
+      }
+    }
+  } catch {
+    // keep default 58mm
+  }
+
   if (element) {
     try {
+      const pdfFormat: 'a4' | [number, number] =
+        preferredPaper === 'A4'
+          ? 'a4'
+          : preferredPaper === '80mm'
+          ? [80, 180]
+          : [58, 180];
       await downloadElementAsPDF(
         'printable-thermal-ticket',
         `Ticket-${booking.ticketNo}.pdf`,
         'portrait',
-        [80, 200]
+        pdfFormat
       );
       return;
     } catch (err) {
       console.warn('Canvas PDF failed, falling back to isolated print:', err);
-      openPrintWindow(element.innerHTML, `Ticket-${booking.ticketNo}`, '80mm');
+      openPrintWindow(element.innerHTML, `Ticket-${booking.ticketNo}`, preferredPaper);
       return;
     }
   }
